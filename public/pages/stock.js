@@ -1089,8 +1089,15 @@ async function openCategoriesDialog() {
     host.innerHTML = categoryPanelMarkup(categories);
 
     const drawer = host.querySelector('[data-stock-drawer]');
+    const backdrop = host.querySelector('[data-stock-backdrop]');
 
-    drawer?.focus();
+    requestAnimationFrame(() => {
+      if (!drawer || !host.contains(drawer)) return;
+
+      backdrop?.classList.add('is-open');
+      drawer.classList.add('is-open');
+      drawer.focus();
+    });
 
   } catch (error) {
     console.error('Misk categories:', error);
@@ -1213,7 +1220,16 @@ async function refreshCategoriesDialog() {
 
   host.innerHTML = categoryPanelMarkup(categories);
 
-  host.querySelector('[data-stock-drawer]')?.focus();
+  const drawer = host.querySelector('[data-stock-drawer]');
+  const backdrop = host.querySelector('[data-stock-backdrop]');
+
+  requestAnimationFrame(() => {
+    if (!drawer || !host.contains(drawer)) return;
+
+    backdrop?.classList.add('is-open');
+    drawer.classList.add('is-open');
+    drawer.focus();
+  });
 }
 
 function drawerMarkup(product, initialTab) {
