@@ -1,0 +1,4263 @@
+/* worker.js */
+
+const SESSION_COOKIE = "misk_session";
+const SESSION_MAX_AGE = 2592000;
+const PBKDF2_ITERATIONS = 100000;
+const PBKDF2_KEY_LENGTH = 64;
+const EGYPT_TIME_ZONE = "Africa/Cairo";
+
+const JSON_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store"
+};
+
+const CAIRO_TZ = "Africa/Cairo";
+
+function n(value, fallback = 0) {
+  const result = Number(value);
+  return Number.isFinite(result) ? result : fallback;
+}
+
+function positive(value) {
+  const result = Number(value);
+  return Number.isFinite(result) && result > 0 ? result : null;
+}
+
+function cairoParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: CAIRO_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(date);
+
+  const result = {};
+
+  for (const part of parts) {
+    if (part.type !== "literal") result[part.type] = part.value;
+  }
+
+  return result;
+}
+
+function cairoDate(date = new Date()) {
+  const p = cairoParts(date);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+function cairoMonth(date = new Date()) {
+  return cairoDate(date).slice(0, 7);
+}
+
+function validMonth(value) {
+  return typeof value === "string" &&
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+
+function shiftIsoDate(dateString, days) {
+  const [year, month, day] = dateString.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+
+  return [
+    date.getUTCFullYear(),
+    String(date.getUTCMonth() + 1).padStart(2, "0"),
+    String(date.getUTCDate()).padStart(2, "0")
+  ].join("-");
+}
+
+function monthDays(month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+}
+
+/*
+ * يحوّل منتصف الليل في القاهرة إلى UTC.
+ * يبدأ بتقدير UTC ثم يصحح الفرق الفعلي الذي تعرضه Intl،
+ * وبالتالي لا يفترض أن القاهرة ثابتة على UTC+2.
+ */
+function cairoMidnightUtc(dateString) {
+  const [year, month, day] = dateString.split("-").map(Number);
+  const target = Date.UTC(year, month - 1, day);
+  let guess = target;
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: CAIRO_TZ,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(new Date(guess));
+
+    const p = {};
+
+    for (const part of parts) {
+      if (part.type !== "literal") p[part.type] = part.value;
+    }
+
+    const represented = Date.UTC(
+      Number(p.year),
+      Number(p.month) - 1,
+      Number(p.day),
+      Number(p.hour),
+      Number(p.minute),
+      Number(p.second)
+    );
+
+    const correction = target - represented;
+    guess += correction;
+
+    if (correction === 0) break;
+  }
+
+  return new Date(guess).toISOString();
+}
+
+function cairoRange(fromDate, untilDateExclusive) {
+  return {
+    from: cairoMidnightUtc(fromDate),
+    until: cairoMidnightUtc(untilDateExclusive)
+  };
+}
+
+function dateRangeForMonth(month) {
+  const fromDate = `${month}-01`;
+  const untilDate = `${shiftIsoDate(fromDate, monthDays(month))}`;
+
+  return cairoRange(fromDate, untilDate);
+}
+
+function dateRangeForToday() {
+  const today = cairoDate();
+  return cairoRange(today, shiftIsoDate(today, 1));
+}
+
+function dateRangeForLastDays(count) {
+  const today = cairoDate();
+  const from = shiftIsoDate(today, -(count - 1));
+
+  return {
+    fromDate: from,
+    today,
+    ...cairoRange(from, shiftIsoDate(today, 1))
+  };
+}
+
+function rows(result) {
+  return result?.results || [];
+}
+
+function sumBy(items, key) {
+  return items.reduce((total, item) => total + n(item[key]), 0);
+}
+
+function makeDayList(from, today) {
+  const result = [];
+  let current = from;
+
+  while (current <= today) {
+    result.push(current);
+    current = shiftIsoDate(current, 1);
+  }
+
+  return result;
+}
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      ...JSON_HEADERS,
+      ...extraHeaders
+    }
+  });
+}
+
+function errorResponse(error, status) {
+  return json({ error }, status);
+}
+
+function getCookie(request, name) {
+  const cookieHeader = request.headers.get("Cookie") || "";
+
+  for (const part of cookieHeader.split(";")) {
+    const separator = part.indexOf("=");
+
+    if (separator === -1) continue;
+
+    const key = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+
+    if (key === name) {
+      return value;
+    }
+  }
+
+  return null;
+}
+
+function randomHex(byteLength) {
+  const bytes = crypto.getRandomValues(
+    new Uint8Array(byteLength)
+  );
+
+  return Array.from(bytes, byte =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+}
+
+function base64ToBytes(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let index = 0; index < binary.length; index++) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return bytes;
+}
+
+function constantTimeEqual(a, b) {
+  const left = new Uint8Array(a);
+  const right = new Uint8Array(b);
+
+  let difference = left.length ^ right.length;
+  const length = Math.max(left.length, right.length);
+
+  for (let index = 0; index < length; index++) {
+    difference |=
+      (left[index % (left.length || 1)] || 0) ^
+      (right[index % (right.length || 1)] || 0);
+  }
+
+  return difference === 0;
+}
+
+async function verifyPassword(password, encodedHash) {
+  if (
+    typeof password !== "string" ||
+    typeof encodedHash !== "string"
+  ) {
+    return false;
+  }
+
+  const parts = encodedHash.split("$");
+
+  if (parts.length !== 4 || parts[0] !== "pbkdf2") {
+    return false;
+  }
+
+  const iterations = Number(parts[1]);
+
+  if (
+    !Number.isInteger(iterations) ||
+    iterations !== PBKDF2_ITERATIONS
+  ) {
+    return false;
+  }
+
+  let salt;
+  let expectedHash;
+
+  try {
+    salt = base64ToBytes(parts[2]);
+    expectedHash = base64ToBytes(parts[3]);
+  } catch {
+    return false;
+  }
+
+  if (
+    salt.length < 8 ||
+    expectedHash.length !== PBKDF2_KEY_LENGTH
+  ) {
+    return false;
+  }
+
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+
+  const derivedBits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt,
+      iterations,
+      hash: "SHA-256"
+    },
+    keyMaterial,
+    PBKDF2_KEY_LENGTH * 8
+  );
+
+  return constantTimeEqual(
+    new Uint8Array(derivedBits),
+    expectedHash
+  );
+}
+
+async function readJson(request) {
+  try {
+    const contentType = request.headers.get("content-type") || "";
+
+    if (!contentType.toLowerCase().includes("application/json")) {
+      return null;
+    }
+
+    const value = await request.json();
+
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return null;
+    }
+
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+function numberValue(value, fallback = 0) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
+function positiveNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0
+    ? number
+    : null;
+}
+
+function egyptDateParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: EGYPT_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(date);
+
+  const result = {};
+
+  for (const part of parts) {
+    if (part.type !== "literal") {
+      result[part.type] = part.value;
+    }
+  }
+
+  return result;
+}
+
+function todayString() {
+  const parts = egyptDateParts();
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function currentMonthString() {
+  const parts = egyptDateParts();
+  return `${parts.year}-${parts.month}`;
+}
+
+function monthStart(month) {
+  return `${month}-01`;
+}
+
+function nextMonth(month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const date = new Date(Date.UTC(year, monthNumber, 1));
+
+  return [
+    date.getUTCFullYear(),
+    String(date.getUTCMonth() + 1).padStart(2, "0")
+  ].join("-");
+}
+
+function daysAgoIso(days) {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString();
+}
+
+function parseItems(value) {
+  if (!Array.isArray(value)) return null;
+
+  if (value.length > 500) return null;
+
+  const items = [];
+
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return null;
+    }
+
+    const name = String(item.name ?? "").trim();
+    const type = String(item.type ?? "").trim();
+    const qty = positiveNumber(item.qty);
+    const price = numberValue(item.price, NaN);
+    const cost = numberValue(item.cost, 0);
+
+    if (
+      !name ||
+      !type ||
+      !qty ||
+      !Number.isFinite(price) ||
+      price < 0 ||
+      !Number.isFinite(cost) ||
+      cost < 0
+    ) {
+      return null;
+    }
+
+    const productId = item.product_id == null
+      ? null
+      : Number(item.product_id);
+
+    if (
+      productId !== null &&
+      (!Number.isInteger(productId) || productId <= 0)
+    ) {
+      return null;
+    }
+
+    items.push({
+      product_id: productId,
+      type,
+      name,
+      qty,
+      price,
+      cost,
+      oils: item.oils ?? null,
+      bottle_id: item.bottle_id ?? null,
+      bag_qty: item.bag_qty == null
+        ? null
+        : numberValue(item.bag_qty, 0),
+      alcohol_g: item.alcohol_g == null
+        ? null
+        : numberValue(item.alcohol_g, 0)
+    });
+  }
+
+  return items;
+}
+
+async function requireSession(request, env) {
+  const token = getCookie(request, SESSION_COOKIE);
+
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) {
+    return false;
+  }
+
+  const now = new Date().toISOString();
+
+  const session = await env.DB.prepare(`
+    SELECT token
+    FROM sessions
+    WHERE token = ?
+      AND expires_at > ?
+    LIMIT 1
+  `).bind(token, now).first();
+
+  return Boolean(session);
+}
+
+
+// القيمة ممكن تكون متخزنة نص خام أو JSON.stringify (بعلامات) — بنوحّدها
+function normalizeCredentialValue(value) {
+  if (typeof value !== "string") return "";
+
+  const trimmed = value.trim();
+
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (typeof parsed === "string") return parsed;
+    } catch (error) {
+      return trimmed.slice(1, -1);
+    }
+  }
+
+  return trimmed;
+}
+
+async function getAdminCreds(env) {
+  let username = env.ADMIN_USERNAME || "";
+  let hash = env.ADMIN_PASSWORD_HASH || "";
+
+  try {
+    const credRows = await env.DB.prepare(`
+      SELECT key, value FROM settings
+      WHERE key IN ('admin_username', 'admin_password_hash')
+    `).all();
+
+    for (const row of rows(credRows)) {
+      const value = normalizeCredentialValue(row.value);
+
+      if (row.key === "admin_username" && value) username = value;
+      if (row.key === "admin_password_hash" && value) hash = value;
+    }
+  } catch (error) {
+    console.error("Misk: admin creds read failed.", error);
+  }
+
+  return { username, hash };
+}
+
+async function verifyAdminPassword(env, password) {
+  const creds = await getAdminCreds(env);
+
+  if (!creds.hash || typeof password !== "string") return false;
+
+  return verifyPassword(password, creds.hash);
+}
+
+
+async function productUsage(env, productId) {
+  const row = await env.DB.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM sale_items
+        WHERE product_id = ?1 OR bottle_id = ?1 OR bag_id = ?1 OR alcohol_id = ?1) AS sale_lines,
+      (SELECT COUNT(*) FROM return_items WHERE product_id = ?1) AS return_lines,
+      (SELECT COUNT(*) FROM purchase_items WHERE product_id = ?1) AS purchase_lines,
+      (SELECT COUNT(*) FROM stock_movements WHERE product_id = ?1) AS movements
+  `).bind(productId).first();
+
+  return {
+    sale_lines: n(row?.sale_lines),
+    return_lines: n(row?.return_lines),
+    purchase_lines: n(row?.purchase_lines),
+    movements: n(row?.movements)
+  };
+}
+
+async function productDeletePreview(request, env, id) {
+  if (!/^\d+$/.test(id)) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const productId = Number(id);
+
+  const product = await env.DB.prepare(
+    "SELECT id, name, unit, stock_qty, active FROM products WHERE id = ? LIMIT 1"
+  ).bind(productId).first();
+
+  if (!product) return errorResponse("not_found", 404);
+
+  const usage = await productUsage(env, productId);
+  const total =
+    usage.sale_lines + usage.return_lines + usage.purchase_lines + usage.movements;
+
+  return json({
+    product: {
+      id: product.id,
+      name: product.name,
+      unit: product.unit,
+      stock_qty: n(product.stock_qty),
+      active: n(product.active) ? 1 : 0
+    },
+    usage,
+    can_delete: total === 0,
+    recommendation: total === 0
+      ? "الصنف مالوش أي حركة — ينفع يتحذف نهائيًا."
+      : "الصنف عليه حركة — الأفضل إيقافه بدل حذفه عشان التقارير القديمة تفضل سليمة."
+  });
+}
+
+async function setProductStatus(request, env, id) {
+  if (!/^\d+$/.test(id)) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const body = await readJson(request);
+
+  if (!body || typeof body.active !== "boolean") {
+    return errorResponse("invalid_request", 400);
+  }
+
+  const productId = Number(id);
+  const active = body.active ? 1 : 0;
+  const now = new Date().toISOString();
+
+  const result = await env.DB.prepare(
+    "UPDATE products SET active = ?, updated_at = ? WHERE id = ?"
+  ).bind(active, now, productId).run();
+
+  if (!result.meta.changes) {
+    const exists = await env.DB.prepare(
+      "SELECT 1 AS found FROM products WHERE id = ?"
+    ).bind(productId).first();
+
+    if (!exists) return errorResponse("not_found", 404);
+  }
+
+  return json({ ok: true, product_id: productId, active });
+}
+
+async function deleteProduct(request, env, id) {
+  if (!/^\d+$/.test(id)) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const productId = Number(id);
+
+  const exists = await env.DB.prepare(
+    "SELECT 1 AS found FROM products WHERE id = ?1"
+  ).bind(productId).first();
+
+  if (!exists) return errorResponse("not_found", 404);
+
+  const usage = await productUsage(env, productId);
+  const total =
+    usage.sale_lines + usage.return_lines + usage.purchase_lines + usage.movements;
+
+  if (total > 0) {
+    return json({
+      error: "product_in_use",
+      usage,
+      recommendation: "استخدم الإيقاف بدل الحذف."
+    }, 409);
+  }
+
+  await env.DB.prepare("DELETE FROM products WHERE id = ?1").bind(productId).run();
+
+  return json({ ok: true, deleted: true });
+}
+
+async function login(request, env) {
+  const body = await readJson(request);
+
+  if (
+    !body ||
+    typeof body.username !== "string" ||
+    typeof body.password !== "string"
+  ) {
+    return errorResponse("invalid_credentials", 401);
+  }
+
+  const creds = await getAdminCreds(env);
+
+  const usernameOk =
+    Boolean(creds.username) &&
+    body.username.trim().toLowerCase() === creds.username.trim().toLowerCase();
+
+  const passwordOk =
+    usernameOk &&
+    Boolean(creds.hash) &&
+    (await verifyPassword(body.password, creds.hash));
+
+  // رسالة واحدة عامة: مش بنقول أنهي واحد الغلط
+  if (!usernameOk || !passwordOk) {
+    return errorResponse("invalid_credentials", 401);
+  }
+
+  const token = randomHex(32);
+  const now = new Date();
+  const expiresAt = new Date(
+    now.getTime() + SESSION_MAX_AGE * 1000
+  ).toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO sessions (token, created_at, expires_at)
+    VALUES (?, ?, ?)
+  `).bind(
+    token,
+    now.toISOString(),
+    expiresAt
+  ).run();
+
+  return json(
+    { ok: true },
+    200,
+    {
+      "set-cookie":
+        `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE}`
+    }
+  );
+}
+
+async function getState(env) {
+  const today = cairoDate();
+  const month = cairoMonth();
+  const todayRange = dateRangeForToday();
+  const monthRange = dateRangeForMonth(month);
+
+  const [
+    settingsResult,
+    productsResult,
+    todaySalesResult,
+    todayExpensesResult,
+    todaySalesTotals,
+    monthSalesTotals,
+    todayExpenseTotals,
+    monthExpenseTotals,
+    categoriesResult,
+    daysResult,
+    customersResult,
+    creditTotals,
+    collectedToday
+  ] = await Promise.all([
+    env.DB.prepare(`
+      SELECT key, value
+      FROM settings
+    `).all(),
+
+    env.DB.prepare(`
+      SELECT
+        id, name, kind, unit, stock_qty,
+        cost_per_unit, avg_cost, last_cost,
+        sale_price, size_ml,
+        category, min_qty,
+        pack_unit, pack_factor, pack_price, allow_pack_break,
+        active
+      FROM products
+      ORDER BY active DESC, id DESC
+    `).all(),
+
+    env.DB.prepare(`
+      SELECT id, created_at, total, cost, profit
+      FROM sales
+      WHERE created_at >= ? AND created_at < ?
+      ORDER BY created_at DESC, id DESC
+    `).bind(todayRange.from, todayRange.until).all(),
+
+    env.DB.prepare(`
+      SELECT id, category, amount, note, created_at
+      FROM expenses
+      WHERE created_at >= ? AND created_at < ?
+      ORDER BY created_at DESC, id DESC
+    `).bind(todayRange.from, todayRange.until).all(),
+
+    env.DB.prepare(`
+      SELECT
+        COALESCE(SUM(total), 0) AS sales,
+        COALESCE(SUM(cost), 0) AS cost
+      FROM sales
+      WHERE created_at >= ? AND created_at < ?
+    `).bind(todayRange.from, todayRange.until).first(),
+
+    env.DB.prepare(`
+      SELECT
+        COALESCE(SUM(total), 0) AS sales,
+        COALESCE(SUM(cost), 0) AS cost
+      FROM sales
+      WHERE created_at >= ? AND created_at < ?
+    `).bind(monthRange.from, monthRange.until).first(),
+
+    env.DB.prepare(`
+      SELECT COALESCE(SUM(amount), 0) AS expenses
+      FROM expenses
+      WHERE created_at >= ? AND created_at < ?
+    `).bind(todayRange.from, todayRange.until).first(),
+
+    env.DB.prepare(`
+      SELECT COALESCE(SUM(amount), 0) AS expenses
+      FROM expenses
+      WHERE created_at >= ? AND created_at < ?
+    `).bind(monthRange.from, monthRange.until).first(),
+
+    env.DB.prepare(`
+      SELECT name
+      FROM expense_categories
+      ORDER BY name COLLATE NOCASE
+    `).all(),
+
+    env.DB.prepare(`
+      SELECT day
+      FROM (
+        SELECT date(created_at) AS day
+        FROM sales
+        WHERE created_at >= ? AND created_at < ?
+        UNION
+        SELECT date(created_at) AS day
+        FROM expenses
+        WHERE created_at >= ? AND created_at < ?
+      )
+      ORDER BY day ASC
+    `).bind(
+      cairoMidnightUtc(shiftIsoDate(today, -13)),
+      todayRange.until,
+      cairoMidnightUtc(shiftIsoDate(today, -13)),
+      todayRange.until
+    ).all(),
+
+    env.DB.prepare(`
+      SELECT id, name, phone, balance
+      FROM customers
+      ORDER BY name COLLATE NOCASE ASC
+    `).all(),
+
+    env.DB.prepare(`
+      SELECT
+        COALESCE(SUM(remaining), 0) AS outstanding,
+        COUNT(DISTINCT CASE WHEN remaining > 0 THEN customer_id END) AS debtors
+      FROM sales
+      WHERE customer_id IS NOT NULL
+    `).first(),
+
+    env.DB.prepare(`
+      SELECT COALESCE(SUM(amount), 0) AS total
+      FROM customer_payments
+      WHERE created_at >= ? AND created_at < ?
+    `).bind(todayRange.from, todayRange.until).first()
+  ]);
+
+  const settings = {};
+
+  for (const row of rows(settingsResult)) {
+    if (
+      row.key === "admin_password" ||
+      row.key === "ADMIN_PASSWORD_HASH" ||
+      row.key.toLowerCase().startsWith("admin_") ||
+      row.key.toLowerCase().includes("password") ||
+      row.key.toLowerCase().includes("secret")
+    ) {
+      continue;
+    }
+
+    try {
+      settings[row.key] = JSON.parse(row.value);
+    } catch {
+      settings[row.key] = row.value;
+    }
+  }
+
+  const salesRows = rows(todaySalesResult);
+  let saleItems = [];
+
+  if (salesRows.length) {
+    const placeholders = salesRows.map(() => "?").join(",");
+
+    const itemsResult = await env.DB.prepare(`
+      SELECT sale_id, name
+      FROM sale_items
+      WHERE sale_id IN (${placeholders})
+      ORDER BY id ASC
+    `).bind(...salesRows.map(sale => sale.id)).all();
+
+    saleItems = rows(itemsResult);
+  }
+
+  const namesBySale = new Map();
+
+  for (const item of saleItems) {
+    if (!namesBySale.has(item.sale_id)) {
+      namesBySale.set(item.sale_id, []);
+    }
+
+    namesBySale.get(item.sale_id).push(item.name);
+  }
+
+  const salesToday = salesRows.map(sale => ({
+    id: sale.id,
+    at: sale.created_at,
+    total: n(sale.total),
+    cost: n(sale.cost),
+    profit: n(sale.profit),
+    items: (namesBySale.get(sale.id) || []).join("، ")
+  }));
+
+  const expensesToday = rows(todayExpensesResult).map(expense => ({
+    id: expense.id,
+    category: expense.category,
+    amount: n(expense.amount),
+    note: expense.note,
+    at: expense.created_at
+  }));
+
+  const returnsTodayResult = await env.DB.prepare(`
+    SELECT id, sale_id, total, cost, reason, created_at
+    FROM returns
+    WHERE created_at >= ? AND created_at < ?
+    ORDER BY created_at DESC, id DESC
+  `).bind(todayRange.from, todayRange.until).all();
+
+  const returnsMonthTotals = await env.DB.prepare(`
+    SELECT
+      COALESCE(SUM(total), 0) AS total,
+      COALESCE(SUM(cost), 0) AS cost,
+      COUNT(*) AS count
+    FROM returns
+    WHERE created_at >= ? AND created_at < ?
+  `).bind(monthRange.from, monthRange.until).first();
+
+  const returnsToday = rows(returnsTodayResult).map(item => ({
+    id: item.id,
+    sale_id: item.sale_id,
+    total: n(item.total),
+    cost: n(item.cost),
+    reason: item.reason,
+    at: item.created_at
+  }));
+
+  const returnsTodayTotal = returnsToday.reduce(
+    (total, item) => total + item.total,
+    0
+  );
+
+  const returnsTodayCost = returnsToday.reduce(
+    (total, item) => total + item.cost,
+    0
+  );
+
+  const returnsMonthTotal = n(returnsMonthTotals?.total);
+  const returnsMonthCost = n(returnsMonthTotals?.cost);
+
+  const todaySales = n(todaySalesTotals?.sales) - returnsTodayTotal;
+  const todayCost = n(todaySalesTotals?.cost) - returnsTodayCost;
+  const todayExpenses = n(todayExpenseTotals?.expenses);
+  const monthSales = n(monthSalesTotals?.sales) - returnsMonthTotal;
+  const monthCost = n(monthSalesTotals?.cost) - returnsMonthCost;
+  const monthExpenses = n(monthExpenseTotals?.expenses);
+
+  return {
+    settings,
+    today: {
+      day: today,
+      month
+    },
+    products: rows(productsResult).map(product => ({
+      id: product.id,
+      name: product.name,
+      kind: product.kind,
+      unit: product.unit,
+      stock_qty: n(product.stock_qty),
+      cost_per_unit: n(product.cost_per_unit),
+      avg_cost: n(product.avg_cost),
+      last_cost: n(product.last_cost),
+      sale_price: n(product.sale_price),
+      size_ml: product.size_ml == null ? null : n(product.size_ml),
+      category: product.category,
+      min_qty: n(product.min_qty),
+      pack_unit: product.pack_unit || "",
+      pack_factor: n(product.pack_factor),
+      pack_price: n(product.pack_price),
+      allow_pack_break: n(product.allow_pack_break) ? 1 : 0,
+      active: n(product.active) ? 1 : 0
+    })),
+    totals: {
+      today: {
+        net: todaySales - todayCost - todayExpenses,
+        sales: todaySales,
+        cost: todayCost,
+        expenses: todayExpenses
+      },
+      month: {
+        net: monthSales - monthCost - monthExpenses,
+        sales: monthSales,
+        cost: monthCost,
+        expenses: monthExpenses
+      },
+      returns: {
+        today: returnsTodayTotal,
+        month: returnsMonthTotal,
+        count_today: returnsToday.length,
+        count_month: n(returnsMonthTotals?.count)
+      },
+      credit: {
+        outstanding: money2(n(creditTotals?.outstanding)),
+        debtors: n(creditTotals?.debtors),
+        customers: rows(customersResult).length,
+        collected_today: money2(n(collectedToday?.total))
+      }
+    },
+    customers: rows(customersResult).map(row => ({
+      id: row.id,
+      name: row.name,
+      phone: row.phone,
+      balance: n(row.balance)
+    })),
+    sales_today: salesToday,
+    returns_today: returnsToday,
+    expenses_today: expensesToday,
+    expense_categories: rows(categoriesResult),
+    days: rows(daysResult).map(row => row.day)
+  };
+}
+
+
+async function saveState(request, env) {
+  const body = await readJson(request);
+
+  if (
+    !body ||
+    !body.settings ||
+    typeof body.settings !== "object" ||
+    Array.isArray(body.settings) ||
+    !Array.isArray(body.products)
+  ) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  const statements = [];
+  const now = new Date().toISOString();
+
+  for (const [key, value] of Object.entries(body.settings)) {
+    const normalizedKey = key.toLowerCase();
+
+    if (
+      key.length > 100 ||
+      normalizedKey.startsWith("admin_") ||
+      normalizedKey.includes("password") ||
+      normalizedKey.includes("secret")
+    ) {
+      continue;
+    }
+
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO settings (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+          value = excluded.value,
+          updated_at = excluded.updated_at
+      `).bind(key, JSON.stringify(value), now)
+    );
+  }
+
+  for (const product of body.products) {
+    if (
+      !product ||
+      typeof product !== "object" ||
+      Array.isArray(product) ||
+      !String(product.name ?? "").trim()
+    ) {
+      return errorResponse("invalid_product", 400);
+    }
+
+    const id = product.id == null ? null : Number(product.id);
+    const kind = String(product.kind ?? "");
+
+    if (
+      (id !== null && (!Number.isInteger(id) || id <= 0)) ||
+      !["oil", "bottle", "supply", "resale"].includes(kind)
+    ) {
+      return errorResponse("invalid_product", 400);
+    }
+
+    const unit = String(product.unit ?? "");
+    const name = String(product.name).trim();
+    const stockQty = n(product.stock_qty, NaN);
+    const costPerUnit = n(product.cost_per_unit, NaN);
+    const salePrice = n(product.sale_price, NaN);
+    const sizeMl = product.size_ml == null
+      ? null
+      : n(product.size_ml, NaN);
+    const category = String(product.category ?? "");
+    const minQty = n(product.min_qty, 0);
+    const packUnit = String(product.pack_unit ?? "").trim();
+    const packFactor = n(product.pack_factor, 0);
+    const packPrice = n(product.pack_price, 0);
+    const allowPackBreak = n(product.allow_pack_break) ? 1 : 0;
+
+    if (
+      !Number.isFinite(stockQty) ||
+      !Number.isFinite(costPerUnit) ||
+      !Number.isFinite(salePrice) ||
+      !Number.isFinite(minQty) ||
+      (sizeMl !== null && !Number.isFinite(sizeMl)) ||
+      stockQty < 0 ||
+      costPerUnit < 0 ||
+      salePrice < 0 ||
+      minQty < 0 ||
+      (sizeMl !== null && sizeMl < 0) ||
+      !Number.isFinite(packFactor) ||
+      !Number.isFinite(packPrice) ||
+      packFactor < 0 ||
+      packPrice < 0 ||
+      (packFactor > 0 && !packUnit) ||
+      (packFactor > 0 && packFactor < 1)
+    ) {
+      return errorResponse("invalid_product", 400);
+    }
+
+    if (id === null) {
+      statements.push(
+        env.DB.prepare(`
+          INSERT INTO products (
+            name, kind, unit, stock_qty,
+            cost_per_unit, sale_price, size_ml,
+            category, min_qty,
+            pack_unit, pack_factor, pack_price, allow_pack_break,
+            created_at, updated_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).bind(
+          name,
+          kind,
+          unit,
+          stockQty,
+          costPerUnit,
+          salePrice,
+          sizeMl,
+          category,
+          minQty,
+          packUnit,
+          packFactor,
+          packPrice,
+          allowPackBreak,
+          now,
+          now
+        )
+      );
+    } else {
+      statements.push(
+        env.DB.prepare(`
+          INSERT INTO products (
+            id, name, kind, unit, stock_qty,
+            cost_per_unit, sale_price, size_ml,
+            category, min_qty,
+            pack_unit, pack_factor, pack_price, allow_pack_break,
+            created_at, updated_at
+          )
+          VALUES (
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            COALESCE(
+              (SELECT created_at FROM products WHERE id = ?),
+              ?
+            ),
+            ?
+          )
+          ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            kind = excluded.kind,
+            unit = excluded.unit,
+            stock_qty = products.stock_qty,
+            cost_per_unit = excluded.cost_per_unit,
+            sale_price = excluded.sale_price,
+            size_ml = excluded.size_ml,
+            category = excluded.category,
+            min_qty = excluded.min_qty,
+            pack_unit = excluded.pack_unit,
+            pack_factor = excluded.pack_factor,
+            pack_price = excluded.pack_price,
+            allow_pack_break = excluded.allow_pack_break,
+            updated_at = excluded.updated_at
+        `).bind(
+          id,
+          name,
+          kind,
+          unit,
+          stockQty,
+          costPerUnit,
+          salePrice,
+          sizeMl,
+          category,
+          minQty,
+          packUnit,
+          packFactor,
+          packPrice,
+          allowPackBreak,
+          id,
+          now,
+          now
+        )
+      );
+    }
+  }
+
+  if (statements.length) {
+    await env.DB.batch(statements);
+  }
+
+  return json({ ok: true });
+}
+
+
+
+async function getSale(request, env, id) {
+  const sale = await env.DB.prepare(`
+    SELECT
+      s.id, s.created_at, s.total, s.subtotal, s.cost, s.profit,
+      s.discount, s.override, s.customer_id, s.paid, s.remaining,
+      c.name AS customer_name, c.phone AS customer_phone
+    FROM sales s
+    LEFT JOIN customers c ON c.id = s.customer_id
+    WHERE s.id = ?
+  `).bind(id).first();
+
+  if (!sale) return errorResponse("not_found", 404);
+
+  const itemsResult = await env.DB.prepare(`
+    SELECT si.id, si.name, si.type, si.qty, si.price, si.cost, si.line_total,
+           si.product_id, si.unit_kind, si.factor, si.base_qty,
+           p.unit AS base_unit, p.pack_unit AS pack_unit
+    FROM sale_items si
+    LEFT JOIN products p ON p.id = si.product_id
+    WHERE si.sale_id = ?
+    ORDER BY si.id ASC
+  `).bind(id).all();
+
+  return json({
+    sale: {
+      id: sale.id,
+      at: sale.created_at,
+      total: sale.total,
+      subtotal: sale.subtotal,
+      cost: sale.cost,
+      profit: sale.profit,
+      discount: sale.discount,
+      override: Boolean(sale.override),
+      customer_id: sale.customer_id,
+      customer_name: sale.customer_name || null,
+      customer_phone: sale.customer_phone || "",
+      paid: n(sale.paid),
+      remaining: n(sale.remaining)
+    },
+    items: rows(itemsResult).map(item => ({
+      id: item.id,
+      name: item.name,
+      type: item.type,
+      qty: item.qty,
+      price: item.price,
+      cost: item.cost,
+      line_total: item.line_total,
+      product_id: item.product_id,
+      unit_kind: item.unit_kind || "base",
+      factor: n(item.factor) || 1,
+      base_qty: n(item.base_qty) || n(item.qty),
+      unit_label: item.unit_kind === "pack"
+        ? (item.pack_unit || "علبة")
+        : (item.base_unit || "قطعة")
+    }))
+  });
+}
+
+
+function money2(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+// مكونات البند اللي لازم ترجع للمخزون لما يترجع منه كمية
+function returnRequirements(item, qty) {
+  const requirements = [];
+
+  const push = (productId, amount) => {
+    const id = Number(productId);
+    const value = Number(amount);
+
+    if (!Number.isInteger(id) || id <= 0) return;
+    if (!Number.isFinite(value) || value <= 0) return;
+
+    requirements.push({ product_id: id, qty: value });
+  };
+
+  if (item.type === "item") {
+    push(item.product_id, qty);
+    return requirements;
+  }
+
+  push(item.bottle_id, qty);
+
+  let oils = [];
+
+  try {
+    oils = JSON.parse(item.oils || "[]");
+  } catch {
+    oils = [];
+  }
+
+  if (Array.isArray(oils)) {
+    for (const oil of oils) {
+      push(oil?.product_id, n(oil?.grams) * qty);
+    }
+  }
+
+  push(item.alcohol_id, n(item.alcohol_g) * qty);
+  push(item.bag_id, n(item.bag_qty) * qty);
+
+  return requirements;
+}
+
+
+function purchaseNumber(now) {
+  const day = cairoDate(new Date(now)).replace(/-/g, "");
+  return `P-${day}-${randomHex(3).toUpperCase()}`;
+}
+
+async function currencyValue(env) {
+  const row = await env.DB.prepare(
+    "SELECT value FROM settings WHERE key = 'currency' LIMIT 1"
+  ).first();
+
+  if (!row) return "";
+
+  try {
+    return JSON.parse(row.value);
+  } catch {
+    return row.value || "";
+  }
+}
+
+async function listSuppliers(request, env) {
+  const result = await env.DB.prepare(`
+    SELECT
+      s.id, s.name, s.phone, s.note, s.created_at, s.updated_at,
+      COUNT(p.id) AS purchases_count,
+      COALESCE(SUM(p.remaining), 0) AS balance,
+      MAX(p.purchase_date) AS last_purchase_date
+    FROM suppliers s
+    LEFT JOIN purchases p
+      ON p.supplier_id = s.id AND p.status <> 'canceled'
+    GROUP BY s.id
+    ORDER BY s.name COLLATE NOCASE ASC
+  `).all();
+
+  return json({
+    currency: await currencyValue(env),
+    suppliers: rows(result).map(row => ({
+      id: row.id,
+      name: row.name,
+      phone: row.phone,
+      note: row.note,
+      balance: n(row.balance),
+      purchases_count: n(row.purchases_count),
+      last_purchase_date: row.last_purchase_date || null,
+      created_at: row.created_at,
+      updated_at: row.updated_at
+    }))
+  });
+}
+
+async function createSupplier(request, env) {
+  const body = await readJson(request);
+
+  if (!body) return errorResponse("invalid_request", 400);
+
+  const name = String(body.name ?? "").trim();
+
+  if (!name || name.length > 120) {
+    return errorResponse("invalid_name", 400);
+  }
+
+  const phone = String(body.phone ?? "").trim().slice(0, 40);
+  const note = String(body.note ?? "").trim().slice(0, 300);
+  const now = new Date().toISOString();
+
+  const result = await env.DB.prepare(`
+    INSERT INTO suppliers (name, phone, note, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).bind(name, phone, note, now, now).run();
+
+  return json({
+    ok: true,
+    supplier: {
+      id: Number(result.meta?.last_row_id || 0),
+      name,
+      phone,
+      note
+    }
+  });
+}
+
+async function listPurchases(url, env) {
+  const limitParam = Number(url.searchParams.get("limit"));
+  const limit = Number.isInteger(limitParam) && limitParam > 0
+    ? Math.min(limitParam, 50)
+    : 20;
+
+  const purchasesResult = await env.DB.prepare(`
+    SELECT
+      p.id, p.number, p.supplier_id, p.purchase_date,
+      p.subtotal, p.discount, p.total, p.paid, p.remaining,
+      p.payment_method, p.status, p.note, p.created_at,
+      s.name AS supplier_name
+    FROM purchases p
+    LEFT JOIN suppliers s ON s.id = p.supplier_id
+    ORDER BY p.created_at DESC, p.id DESC
+    LIMIT ?
+  `).bind(limit).all();
+
+  const purchases = rows(purchasesResult);
+  const currency = await currencyValue(env);
+
+  if (!purchases.length) {
+    const emptySuppliers = await env.DB.prepare(
+      "SELECT id, name, phone FROM suppliers ORDER BY name COLLATE NOCASE ASC"
+    ).all();
+    const emptyProducts = await env.DB.prepare(
+      "SELECT id, name, unit, stock_qty, cost_per_unit, avg_cost FROM products ORDER BY name COLLATE NOCASE ASC"
+    ).all();
+
+    return json({
+      currency,
+      purchases: [],
+      suppliers: rows(emptySuppliers),
+      products: rows(emptyProducts)
+    });
+  }
+
+  const ids = purchases.map(item => item.id);
+
+  const itemsResult = await env.DB.prepare(`
+    SELECT
+      pi.id, pi.purchase_id, pi.product_id, pi.qty,
+      pi.received_qty, pi.unit_cost, pi.line_total,
+      pr.name AS product_name, pr.unit
+    FROM purchase_items pi
+    LEFT JOIN products pr ON pr.id = pi.product_id
+    WHERE pi.purchase_id IN (${ids.map(() => "?").join(",")})
+    ORDER BY pi.id ASC
+  `).bind(...ids).all();
+
+  const itemsByPurchase = new Map();
+
+  for (const item of rows(itemsResult)) {
+    if (!itemsByPurchase.has(item.purchase_id)) {
+      itemsByPurchase.set(item.purchase_id, []);
+    }
+
+    itemsByPurchase.get(item.purchase_id).push({
+      id: item.id,
+      product_id: item.product_id,
+      name: item.product_name || "",
+      unit: item.unit || "",
+      qty: n(item.qty),
+      received_qty: n(item.received_qty),
+      unit_cost: n(item.unit_cost),
+      line_total: n(item.line_total)
+    });
+  }
+
+  const supplierRows = await env.DB.prepare(
+    "SELECT id, name, phone FROM suppliers ORDER BY name COLLATE NOCASE ASC"
+  ).all();
+
+  const productRows = await env.DB.prepare(
+    "SELECT id, name, unit, stock_qty, cost_per_unit, avg_cost FROM products ORDER BY name COLLATE NOCASE ASC"
+  ).all();
+
+  return json({
+    currency,
+    suppliers: rows(supplierRows),
+    products: rows(productRows),
+    purchases: purchases.map(item => ({
+      id: item.id,
+      number: item.number,
+      supplier_id: item.supplier_id,
+      supplier_name: item.supplier_name || "",
+      purchase_date: item.purchase_date,
+      subtotal: n(item.subtotal),
+      discount: n(item.discount),
+      total: n(item.total),
+      paid: n(item.paid),
+      remaining: n(item.remaining),
+      payment_method: item.payment_method,
+      status: item.status,
+      note: item.note,
+      at: item.created_at,
+      items: itemsByPurchase.get(item.id) || []
+    }))
+  });
+}
+
+
+async function updateSupplier(request, env, id) {
+  const supplierId = Number(id);
+
+  if (!Number.isInteger(supplierId) || supplierId <= 0) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const existing = await env.DB.prepare(
+    "SELECT id FROM suppliers WHERE id = ?"
+  ).bind(supplierId).first();
+
+  if (!existing) return errorResponse("not_found", 404);
+
+  const body = await readJson(request);
+  if (!body) return errorResponse("invalid_request", 400);
+
+  const name = body.name == null
+    ? null
+    : String(body.name).trim();
+
+  if (name !== null && (!name || name.length > 120)) {
+    return errorResponse("invalid_name", 400);
+  }
+
+  const phone = body.phone == null ? null : String(body.phone).trim().slice(0, 40);
+  const note = body.note == null ? null : String(body.note).trim().slice(0, 300);
+  const now = new Date().toISOString();
+
+  await env.DB.prepare(`
+    UPDATE suppliers
+    SET name = COALESCE(?, name),
+        phone = COALESCE(?, phone),
+        note = COALESCE(?, note),
+        updated_at = ?
+    WHERE id = ?
+  `).bind(name, phone, note, now, supplierId).run();
+
+  return json({ ok: true, supplier: { id: supplierId } });
+}
+
+async function deleteSupplier(request, env, id) {
+  const supplierId = Number(id);
+
+  if (!Number.isInteger(supplierId) || supplierId <= 0) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const existing = await env.DB.prepare(
+    "SELECT id FROM suppliers WHERE id = ?"
+  ).bind(supplierId).first();
+
+  if (!existing) return errorResponse("not_found", 404);
+
+  const used = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM purchases WHERE supplier_id = ?"
+  ).bind(supplierId).first();
+
+  if (n(used?.count) > 0) {
+    return errorResponse("supplier_in_use", 409);
+  }
+
+  await env.DB.prepare("DELETE FROM suppliers WHERE id = ?").bind(supplierId).run();
+
+  return json({ ok: true });
+}
+
+async function recalcCustomerBalance(env, customerId) {
+  const id = Number(customerId);
+
+  if (!Number.isInteger(id) || id <= 0) return;
+
+  await env.DB.prepare(`
+    UPDATE customers
+    SET balance = COALESCE((
+      SELECT SUM(remaining) FROM sales WHERE customer_id = ?
+    ), 0),
+    updated_at = ?
+    WHERE id = ?
+  `).bind(id, new Date().toISOString(), id).run();
+}
+
+// المرتجع بيقلل اللي على العميل من الفاتورة الآجلة
+async function adjustSaleCreditAfterReturn(env, saleId) {
+  const sale = await env.DB.prepare(`
+    SELECT id, total, paid, remaining, customer_id
+    FROM sales
+    WHERE id = ?
+  `).bind(saleId).first();
+
+  if (!sale) return;
+
+  const returnedRow = await env.DB.prepare(`
+    SELECT COALESCE(SUM(total), 0) AS returned
+    FROM returns
+    WHERE sale_id = ? AND status <> 'canceled'
+  `).bind(saleId).first();
+
+  const net = Math.max(0, money2(n(sale.total) - n(returnedRow?.returned)));
+  const paid = money2(Math.min(n(sale.paid), net));
+  const remaining = money2(Math.max(0, net - paid));
+
+  if (
+    paid !== money2(n(sale.paid)) ||
+    remaining !== money2(n(sale.remaining))
+  ) {
+    await env.DB.prepare(`
+      UPDATE sales
+      SET paid = ?, remaining = ?
+      WHERE id = ?
+    `).bind(paid, remaining, saleId).run();
+  }
+
+  if (sale.customer_id) {
+    await recalcCustomerBalance(env, sale.customer_id);
+  }
+}
+
+async function listCustomers(env) {
+  const result = await env.DB.prepare(`
+    SELECT
+      c.id, c.name, c.phone, c.note, c.balance,
+      c.created_at, c.updated_at,
+      COUNT(s.id) AS sales_count,
+      COALESCE(SUM(s.remaining), 0) AS outstanding,
+      MAX(s.created_at) AS last_sale_at
+    FROM customers c
+    LEFT JOIN sales s ON s.customer_id = c.id
+    GROUP BY c.id
+    ORDER BY c.name COLLATE NOCASE ASC
+  `).all();
+
+  const customers = rows(result);
+
+  return json({
+    currency: await currencyValue(env),
+    total_outstanding: money2(
+      customers.reduce((total, row) => total + n(row.outstanding), 0)
+    ),
+    customers: customers.map(row => ({
+      id: row.id,
+      name: row.name,
+      phone: row.phone,
+      note: row.note,
+      balance: n(row.outstanding),
+      sales_count: n(row.sales_count),
+      last_sale_at: row.last_sale_at || null,
+      created_at: row.created_at,
+      updated_at: row.updated_at
+    }))
+  });
+}
+
+async function createCustomer(request, env) {
+  const body = await readJson(request);
+
+  if (!body) return errorResponse("invalid_request", 400);
+
+  const name = String(body.name ?? "").trim();
+
+  if (!name || name.length > 120) {
+    return errorResponse("invalid_name", 400);
+  }
+
+  const phone = String(body.phone ?? "").trim().slice(0, 40);
+  const note = String(body.note ?? "").trim().slice(0, 300);
+  const now = new Date().toISOString();
+
+  const result = await env.DB.prepare(`
+    INSERT INTO customers (name, phone, note, balance, created_at, updated_at)
+    VALUES (?, ?, ?, 0, ?, ?)
+  `).bind(name, phone, note, now, now).run();
+
+  return json({
+    ok: true,
+    customer: {
+      id: Number(result.meta?.last_row_id || 0),
+      name,
+      phone,
+      note,
+      balance: 0
+    }
+  });
+}
+
+async function updateCustomer(request, env, id) {
+  const customerId = Number(id);
+
+  if (!Number.isInteger(customerId) || customerId <= 0) {
+    return errorResponse("not_found", 404);
+  }
+
+  const body = await readJson(request);
+
+  if (!body) return errorResponse("invalid_request", 400);
+
+  const existing = await env.DB.prepare(
+    "SELECT id FROM customers WHERE id = ? LIMIT 1"
+  ).bind(customerId).first();
+
+  if (!existing) return errorResponse("not_found", 404);
+
+  const name = String(body.name ?? "").trim();
+
+  if (!name || name.length > 120) {
+    return errorResponse("invalid_name", 400);
+  }
+
+  const phone = String(body.phone ?? "").trim().slice(0, 40);
+  const note = String(body.note ?? "").trim().slice(0, 300);
+
+  await env.DB.prepare(`
+    UPDATE customers
+    SET name = ?, phone = ?, note = ?, updated_at = ?
+    WHERE id = ?
+  `).bind(name, phone, note, new Date().toISOString(), customerId).run();
+
+  return json({ ok: true, customer: { id: customerId, name, phone, note } });
+}
+
+async function deleteCustomer(env, id) {
+  const customerId = Number(id);
+
+  if (!Number.isInteger(customerId) || customerId <= 0) {
+    return errorResponse("not_found", 404);
+  }
+
+  const used = await env.DB.prepare(
+    "SELECT COUNT(*) AS total FROM sales WHERE customer_id = ?"
+  ).bind(customerId).first();
+
+  if (n(used?.total) > 0) {
+    return errorResponse("customer_in_use", 409);
+  }
+
+  await env.DB.prepare("DELETE FROM customers WHERE id = ?")
+    .bind(customerId).run();
+
+  return json({ ok: true });
+}
+
+async function getCustomer(env, id) {
+  const customerId = Number(id);
+
+  if (!Number.isInteger(customerId) || customerId <= 0) {
+    return errorResponse("not_found", 404);
+  }
+
+  const customer = await env.DB.prepare(`
+    SELECT id, name, phone, note, balance, created_at, updated_at
+    FROM customers
+    WHERE id = ?
+  `).bind(customerId).first();
+
+  if (!customer) return errorResponse("not_found", 404);
+
+  const [salesResult, paymentsResult, totals] = await Promise.all([
+    env.DB.prepare(`
+      SELECT id, created_at, total, paid, remaining, profit
+      FROM sales
+      WHERE customer_id = ?
+      ORDER BY created_at DESC, id DESC
+      LIMIT 50
+    `).bind(customerId).all(),
+
+    env.DB.prepare(`
+      SELECT id, sale_id, amount, method, note, created_at
+      FROM customer_payments
+      WHERE customer_id = ?
+      ORDER BY created_at DESC, id DESC
+      LIMIT 50
+    `).bind(customerId).all(),
+
+    env.DB.prepare(`
+      SELECT
+        COALESCE(SUM(total), 0) AS sales_total,
+        COALESCE(SUM(remaining), 0) AS outstanding,
+        COUNT(*) AS sales_count
+      FROM sales
+      WHERE customer_id = ?
+    `).bind(customerId).first()
+  ]);
+
+  return json({
+    currency: await currencyValue(env),
+    customer: {
+      id: customer.id,
+      name: customer.name,
+      phone: customer.phone,
+      note: customer.note,
+      balance: n(customer.balance),
+      created_at: customer.created_at,
+      updated_at: customer.updated_at
+    },
+    totals: {
+      sales_total: money2(n(totals?.sales_total)),
+      outstanding: money2(n(totals?.outstanding)),
+      sales_count: n(totals?.sales_count)
+    },
+    sales: rows(salesResult).map(sale => ({
+      id: sale.id,
+      at: sale.created_at,
+      total: n(sale.total),
+      paid: n(sale.paid),
+      remaining: n(sale.remaining),
+      profit: n(sale.profit)
+    })),
+    payments: rows(paymentsResult).map(payment => ({
+      id: payment.id,
+      sale_id: payment.sale_id,
+      amount: n(payment.amount),
+      method: payment.method,
+      note: payment.note,
+      at: payment.created_at
+    }))
+  });
+}
+
+async function paySale(request, env, id) {
+  const body = await readJson(request);
+
+  if (!body) return errorResponse("invalid_request", 400);
+
+  const sale = await env.DB.prepare(`
+    SELECT id, total, paid, remaining, customer_id
+    FROM sales
+    WHERE id = ?
+  `).bind(id).first();
+
+  if (!sale) return errorResponse("not_found", 404);
+
+  if (!sale.customer_id) {
+    return errorResponse("no_customer", 409);
+  }
+
+  const remaining = money2(n(sale.remaining));
+
+  if (remaining <= 0) {
+    return errorResponse("nothing_due", 409);
+  }
+
+  const amount = money2(n(body.amount, NaN));
+
+  if (!Number.isFinite(amount) || amount <= 0 || amount > remaining) {
+    return errorResponse("invalid_amount", 400);
+  }
+
+  const method = String(body.method || "cash");
+
+  if (method !== "cash" && method !== "transfer") {
+    return errorResponse("invalid_method", 400);
+  }
+
+  const note = String(body.note ?? "").trim().slice(0, 300);
+  const now = new Date().toISOString();
+  const newPaid = money2(n(sale.paid) + amount);
+  const newRemaining = money2(remaining - amount);
+
+  await env.DB.batch([
+    env.DB.prepare(`
+      UPDATE sales
+      SET paid = ?, remaining = ?
+      WHERE id = ?
+    `).bind(newPaid, newRemaining, sale.id),
+
+    env.DB.prepare(`
+      INSERT INTO customer_payments (
+        customer_id, sale_id, amount, method, note, created_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).bind(sale.customer_id, sale.id, amount, method, note, now)
+  ]);
+
+  await recalcCustomerBalance(env, sale.customer_id);
+
+  const customer = await env.DB.prepare(
+    "SELECT balance FROM customers WHERE id = ?"
+  ).bind(sale.customer_id).first();
+
+  return json({
+    ok: true,
+    sale: {
+      id: sale.id,
+      paid: newPaid,
+      remaining: newRemaining
+    },
+    customer: {
+      id: sale.customer_id,
+      balance: n(customer?.balance)
+    }
+  });
+}
+
+async function getPurchase(env, id) {
+  const purchaseId = Number(id);
+
+  if (!Number.isInteger(purchaseId) || purchaseId <= 0) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const purchase = await env.DB.prepare(`
+    SELECT
+      p.*, s.name AS supplier_name
+    FROM purchases p
+    LEFT JOIN suppliers s ON s.id = p.supplier_id
+    WHERE p.id = ?
+    LIMIT 1
+  `).bind(purchaseId).first();
+
+  if (!purchase) return errorResponse("not_found", 404);
+
+  const itemsResult = await env.DB.prepare(`
+    SELECT
+      pi.id, pi.product_id, pi.qty, pi.received_qty,
+      pi.unit_cost, pi.line_total, pr.name AS product_name, pr.unit
+    FROM purchase_items pi
+    LEFT JOIN products pr ON pr.id = pi.product_id
+    WHERE pi.purchase_id = ?
+    ORDER BY pi.id ASC
+  `).bind(purchaseId).all();
+
+  return json({
+    currency: await currencyValue(env),
+    purchase: {
+      id: purchase.id,
+      number: purchase.number,
+      supplier_id: purchase.supplier_id,
+      supplier_name: purchase.supplier_name || "",
+      purchase_date: purchase.purchase_date,
+      subtotal: n(purchase.subtotal),
+      discount: n(purchase.discount),
+      total: n(purchase.total),
+      paid: n(purchase.paid),
+      remaining: n(purchase.remaining),
+      payment_method: purchase.payment_method,
+      status: purchase.status,
+      note: purchase.note,
+      at: purchase.created_at,
+      items: rows(itemsResult).map(item => ({
+        id: item.id,
+        product_id: item.product_id,
+        name: item.product_name || "",
+        unit: item.unit || "",
+        qty: n(item.qty),
+        received_qty: n(item.received_qty),
+        unit_cost: n(item.unit_cost),
+        line_total: n(item.line_total)
+      }))
+    }
+  });
+}
+
+async function createPurchase(request, env) {
+  const body = await readJson(request);
+
+  if (
+    !body ||
+    !Array.isArray(body.items) ||
+    body.items.length === 0 ||
+    body.items.length > 100
+  ) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  const supplierId = body.supplier_id == null ? null : Number(body.supplier_id);
+
+  if (supplierId !== null) {
+    const supplier = await env.DB.prepare(
+      "SELECT id FROM suppliers WHERE id = ?"
+    ).bind(supplierId).first();
+
+    if (!supplier) return errorResponse("supplier_not_found", 404);
+  }
+
+  const paymentMethod = String(body.payment_method || "cash");
+
+  if (!["cash", "credit", "transfer"].includes(paymentMethod)) {
+    return errorResponse("invalid_payment_method", 400);
+  }
+
+  const discount = n(body.discount, 0);
+
+  if (!Number.isFinite(discount) || discount < 0) {
+    return errorResponse("invalid_discount", 400);
+  }
+
+  const lines = [];
+  let subtotal = 0;
+
+  for (const raw of body.items) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return errorResponse("invalid_item", 400);
+    }
+
+    const productId = Number(raw.product_id);
+    const qty = Number(raw.qty);
+    const unitCost = Number(raw.unit_cost);
+
+    if (
+      !Number.isInteger(productId) || productId <= 0 ||
+      !Number.isFinite(qty) || qty <= 0 ||
+      !Number.isFinite(unitCost) || unitCost < 0
+    ) {
+      return errorResponse("invalid_item", 400);
+    }
+
+    const product = await env.DB.prepare(
+      "SELECT id FROM products WHERE id = ?"
+    ).bind(productId).first();
+
+    if (!product) return errorResponse("invalid_product", 400);
+
+    const lineTotal = money2(qty * unitCost);
+    subtotal = money2(subtotal + lineTotal);
+    lines.push({ product_id: productId, qty, unit_cost: unitCost, line_total: lineTotal });
+  }
+
+  if (discount > subtotal) {
+    return errorResponse("invalid_discount", 400);
+  }
+
+  const total = money2(subtotal - discount);
+  const paidRaw = body.paid == null ? total : Number(body.paid);
+
+  if (!Number.isFinite(paidRaw) || paidRaw < 0 || paidRaw > total) {
+    return errorResponse("invalid_paid", 400);
+  }
+
+  const paid = money2(paidRaw);
+  const remaining = money2(total - paid);
+  const now = new Date().toISOString();
+  const purchaseDate = String(body.purchase_date || cairoDate(new Date(now)));
+  const note = String(body.note ?? "").trim().slice(0, 300);
+  const number = String(body.number || "").trim().slice(0, 40) || purchaseNumber(now);
+
+  const statements = [
+    env.DB.prepare(`
+      INSERT INTO purchases (
+        number, supplier_id, purchase_date, subtotal, discount,
+        total, paid, remaining, payment_method, status, note,
+        created_at, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)
+    `).bind(
+      number, supplierId, purchaseDate, subtotal, discount,
+      total, paid, remaining, paymentMethod, note, now, now
+    )
+  ];
+
+  for (const line of lines) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO purchase_items (
+          purchase_id, product_id, qty, received_qty, unit_cost, line_total
+        )
+        SELECT id, ?, ?, 0, ?, ? FROM purchases WHERE created_at = ?
+      `).bind(
+        line.product_id, line.qty, line.unit_cost, line.line_total, now
+      )
+    );
+  }
+
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    console.error("Misk: create purchase failed.", error);
+    return errorResponse("purchase_failed", 500);
+  }
+
+  const created = await env.DB.prepare(`
+    SELECT id FROM purchases WHERE created_at = ? ORDER BY id DESC LIMIT 1
+  `).bind(now).first();
+
+  return json({
+    ok: true,
+    purchase: {
+      id: created?.id || null,
+      number,
+      total,
+      paid,
+      remaining
+    }
+  });
+}
+
+async function receivePurchase(request, env, id, url) {
+  const purchaseId = Number(id);
+
+  if (!Number.isInteger(purchaseId) || purchaseId <= 0) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const purchase = await env.DB.prepare(
+    "SELECT id, status FROM purchases WHERE id = ?"
+  ).bind(purchaseId).first();
+
+  if (!purchase) return errorResponse("not_found", 404);
+
+  if (purchase.status === "canceled") {
+    return errorResponse("purchase_canceled", 409);
+  }
+
+  const rawBody = await request.text().catch(() => "");
+  let body = null;
+
+  if (rawBody.trim()) {
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return errorResponse("invalid_request", 400);
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return errorResponse("invalid_request", 400);
+    }
+  }
+
+  const requested = body && Array.isArray(body.items) ? body.items : null;
+
+  const itemsResult = await env.DB.prepare(`
+    SELECT id, product_id, qty, received_qty, unit_cost
+    FROM purchase_items
+    WHERE purchase_id = ?
+    ORDER BY id ASC
+  `).bind(purchaseId).all();
+
+  const items = rows(itemsResult);
+
+  if (!items.length) return errorResponse("not_found", 404);
+
+  const now = new Date().toISOString();
+  const statements = [];
+  const received = [];
+
+  for (const item of items) {
+    const outstanding = money2(n(item.qty) - n(item.received_qty));
+
+    if (outstanding <= 0) continue;
+
+    let amount = outstanding;
+
+    if (requested) {
+      const match = requested.find(entry =>
+        Number(entry?.id ?? entry?.purchase_item_id) === Number(item.id)
+      );
+      amount = match ? Number(match.qty) : 0;
+
+      if (!Number.isFinite(amount) || amount < 0) {
+        return errorResponse("invalid_qty", 400);
+      }
+
+      if (amount > outstanding + 1e-9) {
+        return json({
+          error: "invalid_qty",
+          purchase_item_id: item.id,
+          outstanding
+        }, 409);
+      }
+    }
+
+    if (amount <= 0) continue;
+
+    const product = await env.DB.prepare(`
+      SELECT id, stock_qty, cost_per_unit, avg_cost, last_cost
+      FROM products WHERE id = ?
+    `).bind(item.product_id).first();
+
+    if (!product) return errorResponse("invalid_product", 400);
+
+    const oldQty = n(product.stock_qty);
+    const oldAvg = n(product.avg_cost) || n(product.cost_per_unit);
+    const unitCost = n(item.unit_cost);
+    const newQty = money2(oldQty + amount);
+    const newAvg = newQty > 0
+      ? money2(((oldQty * oldAvg) + (amount * unitCost)) / newQty)
+      : unitCost;
+
+    statements.push(
+      env.DB.prepare(`
+        UPDATE purchase_items
+        SET received_qty = received_qty + ?
+        WHERE id = ?
+      `).bind(amount, item.id)
+    );
+
+    statements.push(
+      env.DB.prepare(`
+        UPDATE products
+        SET stock_qty = ?,
+            avg_cost = ?,
+            last_cost = ?,
+            updated_at = ?
+        WHERE id = ?
+      `).bind(newQty, newAvg, unitCost, now, item.product_id)
+    );
+
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO stock_movements (
+          product_id, movement_type, qty, unit_cost,
+          reference_id, note, created_at
+        )
+        VALUES (?, 'purchase', ?, ?, ?, 'purchase', ?)
+      `).bind(
+        item.product_id, amount, unitCost,
+        `purchase:${purchaseId}`, now
+      )
+    );
+
+    received.push({
+      purchase_item_id: item.id,
+      product_id: item.product_id,
+      qty: amount,
+      unit_cost: unitCost,
+      new_avg_cost: newAvg
+    });
+  }
+
+  if (!received.length) {
+    return json({ ok: true, received: [], status: purchase.status });
+  }
+
+  statements.push(
+    env.DB.prepare(`
+      UPDATE purchases
+      SET status = CASE
+            WHEN (SELECT COUNT(*) FROM purchase_items
+                  WHERE purchase_id = ?1 AND received_qty < qty) = 0
+            THEN 'received'
+            ELSE 'partial'
+          END,
+          updated_at = ?2
+      WHERE id = ?1
+    `).bind(purchaseId, now)
+  );
+
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    console.error("Misk: receive purchase failed.", error);
+    return errorResponse("receive_failed", 500);
+  }
+
+  const updated = await env.DB.prepare(
+    "SELECT status FROM purchases WHERE id = ?"
+  ).bind(purchaseId).first();
+
+  return json({ ok: true, received, status: updated?.status || "partial" });
+}
+
+async function cancelPurchase(request, env, id) {
+  const purchaseId = Number(id);
+
+  if (!Number.isInteger(purchaseId) || purchaseId <= 0) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const purchase = await env.DB.prepare(
+    "SELECT id, status FROM purchases WHERE id = ?"
+  ).bind(purchaseId).first();
+
+  if (!purchase) return errorResponse("not_found", 404);
+
+  const receivedAny = await env.DB.prepare(`
+    SELECT COUNT(*) AS count
+    FROM purchase_items
+    WHERE purchase_id = ? AND received_qty > 0
+  `).bind(purchaseId).first();
+
+  if (n(receivedAny?.count) > 0) {
+    return errorResponse("purchase_has_receipts", 409);
+  }
+
+  const now = new Date().toISOString();
+
+  await env.DB.prepare(`
+    UPDATE purchases
+    SET status = 'canceled', updated_at = ?
+    WHERE id = ?
+  `).bind(now, purchaseId).run();
+
+  return json({ ok: true, status: "canceled" });
+}
+
+async function listSales(url, env) {
+  const limitParam = Number(url.searchParams.get("limit"));
+  const limit = Number.isInteger(limitParam) && limitParam > 0
+    ? Math.min(limitParam, 50)
+    : 20;
+
+  const salesResult = await env.DB.prepare(`
+    SELECT
+      s.id, s.created_at, s.total, s.cost, s.profit, s.discount,
+      s.customer_id, s.paid, s.remaining,
+      c.name AS customer_name
+    FROM sales s
+    LEFT JOIN customers c ON c.id = s.customer_id
+    ORDER BY s.created_at DESC, s.id DESC
+    LIMIT ?
+  `).bind(limit).all();
+
+  const sales = rows(salesResult);
+
+  if (!sales.length) {
+    return json({ sales: [] });
+  }
+
+  const placeholders = sales.map(() => "?").join(",");
+
+  const itemsResult = await env.DB.prepare(`
+    SELECT
+      si.id, si.sale_id, si.product_id, si.type, si.name, si.qty,
+      si.price, si.cost, si.line_total,
+      si.unit_kind, si.factor, si.base_qty,
+      p.unit AS base_unit, p.pack_unit AS pack_unit
+    FROM sale_items si
+    LEFT JOIN products p ON p.id = si.product_id
+    WHERE si.sale_id IN (${placeholders})
+    ORDER BY si.id ASC
+  `).bind(...sales.map(sale => sale.id)).all();
+
+  const returnedResult = await env.DB.prepare(`
+    SELECT ri.sale_item_id, COALESCE(SUM(ri.qty), 0) AS returned
+    FROM return_items ri
+    JOIN returns r ON r.id = ri.return_id
+    WHERE r.sale_id IN (${placeholders})
+    GROUP BY ri.sale_item_id
+  `).bind(...sales.map(sale => sale.id)).all();
+
+  const returnedMap = new Map(
+    rows(returnedResult).map(row => [Number(row.sale_item_id), n(row.returned)])
+  );
+
+  const itemsBySale = new Map();
+
+  for (const item of rows(itemsResult)) {
+    if (!itemsBySale.has(item.sale_id)) {
+      itemsBySale.set(item.sale_id, []);
+    }
+
+    const returnedQty = returnedMap.get(Number(item.id)) || 0;
+
+    itemsBySale.get(item.sale_id).push({
+      id: Number(item.id),
+      product_id: item.product_id,
+      type: item.type,
+      name: item.name,
+      qty: n(item.qty),
+      price: n(item.price),
+      cost: n(item.cost),
+      line_total: n(item.line_total),
+      unit_kind: item.unit_kind || "base",
+      factor: n(item.factor) || 1,
+      base_qty: n(item.base_qty) || n(item.qty),
+      unit_label: item.unit_kind === "pack"
+        ? (item.pack_unit || "علبة")
+        : (item.base_unit || "قطعة"),
+      returned: returnedQty,
+      available: Math.max(0, money2(n(item.qty) - returnedQty))
+    });
+  }
+
+  return json({
+    sales: sales.map(sale => ({
+      id: sale.id,
+      at: sale.created_at,
+      total: n(sale.total),
+      cost: n(sale.cost),
+      profit: n(sale.profit),
+      customer_id: sale.customer_id,
+      customer_name: sale.customer_name || null,
+      paid: n(sale.paid),
+      remaining: n(sale.remaining),
+      items: itemsBySale.get(sale.id) || []
+    }))
+  });
+}
+
+async function listReturns(url, env) {
+  const limitParam = Number(url.searchParams.get("limit"));
+  const limit = Number.isInteger(limitParam) && limitParam > 0
+    ? Math.min(limitParam, 50)
+    : 20;
+
+  const returnsResult = await env.DB.prepare(`
+    SELECT id, sale_id, total, cost, reason, status, created_at
+    FROM returns
+    ORDER BY created_at DESC, id DESC
+    LIMIT ?
+  `).bind(limit).all();
+
+  const returns = rows(returnsResult);
+
+  if (!returns.length) {
+    return json({ returns: [] });
+  }
+
+  const placeholders = returns.map(() => "?").join(",");
+
+  const itemsResult = await env.DB.prepare(`
+    SELECT return_id, sale_item_id, name, qty, price, cost, restocked
+    FROM return_items
+    WHERE return_id IN (${placeholders})
+    ORDER BY id ASC
+  `).bind(...returns.map(item => item.id)).all();
+
+  const itemsByReturn = new Map();
+
+  for (const item of rows(itemsResult)) {
+    if (!itemsByReturn.has(item.return_id)) {
+      itemsByReturn.set(item.return_id, []);
+    }
+
+    itemsByReturn.get(item.return_id).push({
+      sale_item_id: Number(item.sale_item_id),
+      name: item.name,
+      qty: n(item.qty),
+      price: n(item.price),
+      cost: n(item.cost),
+      restocked: Boolean(item.restocked)
+    });
+  }
+
+  return json({
+    returns: returns.map(item => ({
+      id: item.id,
+      sale_id: item.sale_id,
+      at: item.created_at,
+      total: n(item.total),
+      cost: n(item.cost),
+      reason: item.reason,
+      status: item.status,
+      items: itemsByReturn.get(item.id) || []
+    }))
+  });
+}
+
+async function createReturn(request, env) {
+  const body = await readJson(request);
+
+  if (
+    !body ||
+    typeof body.sale_id !== "string" ||
+    !body.sale_id.trim() ||
+    !Array.isArray(body.items) ||
+    body.items.length === 0
+  ) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  if (body.items.length > 100) {
+    return errorResponse("too_many_items", 400);
+  }
+
+  const reason = String(body.reason ?? "").trim();
+
+  if (!reason || reason.length > 300) {
+    return errorResponse("invalid_reason", 400);
+  }
+
+  const saleId = body.sale_id.trim();
+
+  const sale = await env.DB.prepare(`
+    SELECT id, created_at
+    FROM sales
+    WHERE id = ?
+    LIMIT 1
+  `).bind(saleId).first();
+
+  if (!sale) {
+    return errorResponse("sale_not_found", 404);
+  }
+
+  const itemsResult = await env.DB.prepare(`
+    SELECT
+      id, sale_id, product_id, type, name, qty,
+      price, cost, line_total,
+      oils, bottle_id, bag_qty, bag_id,
+      alcohol_g, alcohol_id,
+      unit_kind, factor, base_qty
+    FROM sale_items
+    WHERE sale_id = ?
+  `).bind(saleId).all();
+
+  const saleItems = new Map(
+    rows(itemsResult).map(item => [Number(item.id), item])
+  );
+
+  const returnedResult = await env.DB.prepare(`
+    SELECT ri.sale_item_id, COALESCE(SUM(ri.qty), 0) AS returned
+    FROM return_items ri
+    JOIN returns r ON r.id = ri.return_id
+    WHERE r.sale_id = ? AND r.status = 'posted'
+    GROUP BY ri.sale_item_id
+  `).bind(saleId).all();
+
+  const returnedMap = new Map(
+    rows(returnedResult).map(row => [Number(row.sale_item_id), n(row.returned)])
+  );
+
+  const lines = [];
+  let total = 0;
+  let totalCost = 0;
+
+  for (const raw of body.items) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return errorResponse("invalid_item", 400);
+    }
+
+    const saleItemId = Number(raw.sale_item_id);
+    const qty = Number(raw.qty);
+
+    if (
+      !Number.isInteger(saleItemId) ||
+      saleItemId <= 0 ||
+      !Number.isFinite(qty) ||
+      qty <= 0
+    ) {
+      return errorResponse("invalid_item", 400);
+    }
+
+    const item = saleItems.get(saleItemId);
+
+    if (!item) {
+      return errorResponse("invalid_item", 400);
+    }
+
+    const sold = n(item.qty);
+    const already = returnedMap.get(saleItemId) || 0;
+    const available = money2(sold - already);
+
+    if (qty > available + 1e-9) {
+      return json({
+        error: "invalid_return_qty",
+        sale_item_id: saleItemId,
+        name: item.name,
+        sold,
+        returned: already,
+        available: Math.max(0, available)
+      }, 409);
+    }
+
+    const unitPrice = n(item.price);
+    const factor = n(item.factor) || 1;
+    const baseQty = money2(qty * factor);
+    // sale_items.cost مخزّن كتكلفة الوحدة الأساسية، فتكلفة البند المرتجع = تكلفة الوحدة × الكمية بالوحدة الأساسية
+    const lineCost = money2(n(item.cost) * baseQty);
+
+    lines.push({
+      item,
+      qty: money2(qty),
+      baseQty,
+      factor,
+      unit_kind: item.unit_kind || "base",
+      price: unitPrice,
+      cost: lineCost
+    });
+
+    total = money2(total + unitPrice * qty);
+    totalCost = money2(totalCost + lineCost);
+  }
+
+  const returnId = randomHex(16);
+  const now = new Date().toISOString();
+
+  const statements = [
+    env.DB.prepare(`
+      INSERT INTO returns (
+        id, sale_id, total, cost, reason, status, created_at
+      )
+      VALUES (?, ?, ?, ?, ?, 'posted', ?)
+    `).bind(returnId, saleId, total, totalCost, reason, now)
+  ];
+
+  const requiredByProduct = new Map();
+
+  for (const line of lines) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO return_items (
+          return_id, sale_item_id, product_id, type,
+          name, qty, price, cost, restocked,
+          unit_kind, factor, base_qty,
+          created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+      `).bind(
+        returnId,
+        Number(line.item.id),
+        line.item.product_id,
+        line.item.type,
+        line.item.name,
+        line.qty,
+        line.price,
+        line.cost,
+        line.unit_kind,
+        line.factor,
+        line.baseQty,
+        now
+      )
+    );
+
+    const restockQty = line.item.type === "item" ? line.baseQty : line.qty;
+
+    for (const requirement of returnRequirements(line.item, restockQty)) {
+      const existing = requiredByProduct.get(requirement.product_id);
+
+      requiredByProduct.set(requirement.product_id, {
+        product_id: requirement.product_id,
+        qty: money2((existing?.qty || 0) + requirement.qty)
+      });
+    }
+  }
+
+  const productIds = [...requiredByProduct.keys()];
+  const productsResult = productIds.length
+    ? await env.DB.prepare(`
+        SELECT id, name, cost_per_unit
+        FROM products
+        WHERE id IN (${productIds.map(() => "?").join(",")})
+      `).bind(...productIds).all()
+    : { results: [] };
+
+  const productMap = new Map(
+    rows(productsResult).map(product => [Number(product.id), product])
+  );
+
+  for (const requirement of requiredByProduct.values()) {
+    const product = productMap.get(requirement.product_id);
+
+    if (!product) continue;
+
+    statements.push(
+      env.DB.prepare(`
+        UPDATE products
+        SET stock_qty = stock_qty + ?,
+            updated_at = ?
+        WHERE id = ?
+      `).bind(requirement.qty, now, requirement.product_id)
+    );
+
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO stock_movements (
+          product_id, movement_type, qty,
+          unit_cost, reference_id, note, created_at
+        )
+        VALUES (?, 'return', ?, ?, ?, ?, ?)
+      `).bind(
+        requirement.product_id,
+        requirement.qty,
+        n(product.cost_per_unit),
+        returnId,
+        "return",
+        now
+      )
+    );
+  }
+
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    console.error("Misk: create return failed.", error);
+    return errorResponse("return_failed", 500);
+  }
+
+  await adjustSaleCreditAfterReturn(env, saleId);
+
+  return json({
+    ok: true,
+    return: {
+      id: returnId,
+      sale_id: saleId,
+      total,
+      cost: totalCost,
+      reason,
+      at: now,
+      items: lines.map(line => ({
+        sale_item_id: Number(line.item.id),
+        name: line.item.name,
+        qty: line.qty,
+        price: line.price,
+        cost: line.cost
+      }))
+    }
+  });
+}
+
+async function createSale(request, env) {
+  const body = await readJson(request);
+
+  if (!body || !Array.isArray(body.items) || body.items.length === 0) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  if (body.items.length > 100) {
+    return errorResponse("too_many_items", 400);
+  }
+
+  const discount = n(body.discount, 0);
+
+  if (!Number.isFinite(discount) || discount < 0) {
+    return errorResponse("invalid_discount", 400);
+  }
+
+  const override = body.override === true;
+
+  if (override) {
+    const validAdmin = await verifyAdminPassword(
+      env,
+      typeof body.admin_password === "string"
+        ? body.admin_password
+        : ""
+    );
+
+    if (!validAdmin) {
+      return errorResponse("invalid_credentials", 401);
+    }
+  }
+
+  const normalizedItems = [];
+  const requiredByProduct = new Map();
+  const productIds = new Set();
+
+  function addRequirement(productId, amount, expectedKind) {
+    const id = Number(productId);
+    const qty = Number(amount);
+
+    if (
+      !Number.isInteger(id) ||
+      id <= 0 ||
+      !Number.isFinite(qty) ||
+      qty <= 0
+    ) {
+      throw new Error("invalid_component");
+    }
+
+    productIds.add(id);
+
+    const existing = requiredByProduct.get(id);
+
+    if (existing && existing.kind !== expectedKind) {
+      throw new Error("invalid_component_kind");
+    }
+
+    requiredByProduct.set(id, {
+      product_id: id,
+      qty: (existing?.qty || 0) + qty,
+      kind: expectedKind
+    });
+  }
+
+  try {
+    for (const raw of body.items) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return errorResponse("invalid_item", 400);
+      }
+
+      const type = String(raw.type || "");
+      const qty = positive(raw.qty);
+      const price = n(raw.price, NaN);
+      const isPackItem = type === "item" && raw.unit === "pack";
+
+      if (
+        !qty ||
+        (!isPackItem && !Number.isFinite(price)) ||
+        (Number.isFinite(price) && price < 0) ||
+        (type !== "item" && type !== "bottle")
+      ) {
+        return errorResponse("invalid_item", 400);
+      }
+
+      if (type === "item") {
+        const productId = Number(raw.product_id);
+
+        if (!Number.isInteger(productId) || productId <= 0) {
+          return errorResponse("invalid_product", 400);
+        }
+
+        // الوحدة: أساسية (قطعة) أو كبيرة (علبة/دستة) — التحويل بيتحسب في السيرفر
+        const unitKind = raw.unit === "pack" ? "pack" : "base";
+
+        productIds.add(productId);
+
+        normalizedItems.push({
+          type,
+          product_id: productId,
+          qty,
+          price,
+          unit_kind: unitKind,
+          factor: 1,
+          base_qty: 0,
+          oils: [],
+          bottle_id: null,
+          bag_qty: 0,
+          bag_id: null,
+          alcohol_g: 0,
+          alcohol_id: null
+        });
+
+        continue;
+      }
+
+      const bottleId = Number(raw.bottle_id);
+
+      if (!Number.isInteger(bottleId) || bottleId <= 0) {
+        return errorResponse("invalid_bottle", 400);
+      }
+
+      addRequirement(bottleId, qty, "bottle");
+
+      const oils = Array.isArray(raw.oils) ? raw.oils : [];
+
+      if (oils.length > 50) {
+        return errorResponse("invalid_oils", 400);
+      }
+
+      const normalizedOils = [];
+
+      for (const oil of oils) {
+        const grams = positive(oil?.grams);
+
+        if (!grams) {
+          return errorResponse("invalid_oils", 400);
+        }
+
+        addRequirement(
+          oil.product_id,
+          grams * qty,
+          "oil"
+        );
+
+        normalizedOils.push({
+          product_id: Number(oil.product_id),
+          grams
+        });
+      }
+
+      const alcoholGrams = n(raw.alcohol_g);
+      const bagQty = n(raw.bag_qty);
+
+      if (
+        !Number.isFinite(alcoholGrams) ||
+        alcoholGrams < 0 ||
+        !Number.isFinite(bagQty) ||
+        bagQty < 0
+      ) {
+        return errorResponse("invalid_components", 400);
+      }
+
+      const alcoholId = alcoholGrams > 0
+        ? Number(raw.alcohol_id)
+        : null;
+
+      const bagId = bagQty > 0
+        ? Number(raw.bag_id)
+        : null;
+
+      if (alcoholGrams > 0) {
+        if (!Number.isInteger(alcoholId) || alcoholId <= 0) {
+          return errorResponse("invalid_alcohol", 400);
+        }
+
+        addRequirement(
+          alcoholId,
+          alcoholGrams * qty,
+          "supply"
+        );
+      }
+
+      if (bagQty > 0) {
+        if (!Number.isInteger(bagId) || bagId <= 0) {
+          return errorResponse("invalid_bag", 400);
+        }
+
+        addRequirement(
+          bagId,
+          bagQty * qty,
+          "supply"
+        );
+      }
+
+      normalizedItems.push({
+        type,
+        product_id: null,
+        qty,
+        price,
+        unit_kind: "base",
+        factor: 1,
+        base_qty: qty,
+        oils: normalizedOils,
+        bottle_id: bottleId,
+        bag_qty: bagQty,
+        bag_id: bagId,
+        alcohol_g: alcoholGrams,
+        alcohol_id: alcoholId
+      });
+    }
+  } catch {
+    return errorResponse("invalid_components", 400);
+  }
+
+  const ids = [...productIds];
+  const placeholders = ids.map(() => "?").join(",");
+
+  const productResult = await env.DB.prepare(`
+    SELECT
+      id, name, kind, unit, stock_qty,
+      cost_per_unit, avg_cost, sale_price, category,
+      pack_unit, pack_factor, pack_price, allow_pack_break,
+      active
+    FROM products
+    WHERE id IN (${placeholders})
+  `).bind(...ids).all();
+
+  const productMap = new Map(
+    rows(productResult).map(product => [product.id, product])
+  );
+
+  // الصنف الموقوف مايتباعش
+  for (const product of productMap.values()) {
+    if (n(product.active) === 0) {
+      return json({
+        error: "product_inactive",
+        product_id: product.id,
+        name: product.name
+      }, 409);
+    }
+  }
+
+  // تحويل كل بند للوحدة الأساسية قبل أي حساب مخزون أو فلوس
+  for (const item of normalizedItems) {
+    if (item.type !== "item") {
+      item.factor = 1;
+      item.base_qty = item.qty;
+      continue;
+    }
+
+    const product = productMap.get(item.product_id);
+
+    if (!product) {
+      return errorResponse("invalid_product_component", 400);
+    }
+
+    const packFactor = n(product.pack_factor);
+    const hasPack =
+      packFactor > 0 && String(product.pack_unit || "").trim() !== "";
+
+    if (item.unit_kind === "pack") {
+      if (!hasPack) {
+        return errorResponse("invalid_unit", 400);
+      }
+
+      // ممنوع كسر العلبة: الكمية بالوحدة الكبيرة عدد صحيح
+      if (!Number.isInteger(item.qty)) {
+        return errorResponse("invalid_qty", 400);
+      }
+
+      item.factor = packFactor;
+
+      if (!Number.isFinite(item.price)) {
+        item.price = n(product.pack_price);
+      }
+    } else {
+      item.factor = 1;
+    }
+
+    item.base_qty = item.qty * item.factor;
+
+    addRequirement(item.product_id, item.base_qty, "resale");
+  }
+
+  const problems = [];
+
+  for (const requirement of requiredByProduct.values()) {
+    const product = productMap.get(requirement.product_id);
+
+    if (!product || product.kind !== requirement.kind) {
+      return errorResponse("invalid_product_component", 400);
+    }
+
+    const available = n(product.stock_qty);
+
+    if (!override && available < requirement.qty) {
+      problems.push({
+        product_id: product.id,
+        name: product.name,
+        available,
+        requested: requirement.qty
+      });
+    }
+  }
+
+  if (problems.length) {
+    return json({
+      error: "insufficient_stock",
+      problems
+    }, 409);
+  }
+
+  let subtotal = 0;
+  let totalCost = 0;
+
+  const saleLines = [];
+
+  for (const item of normalizedItems) {
+    let lineCost = 0;
+    let lineName = "";
+
+    if (item.type === "item") {
+      const product = productMap.get(item.product_id);
+
+      lineCost = n(product.avg_cost) || n(product.cost_per_unit);
+      lineName = product.name;
+    } else {
+      const bottle = productMap.get(item.bottle_id);
+
+      lineCost += n(bottle.avg_cost) || n(bottle.cost_per_unit);
+
+      for (const oil of item.oils) {
+        const product = productMap.get(oil.product_id);
+        lineCost += oil.grams * (n(product.avg_cost) || n(product.cost_per_unit));
+      }
+
+      if (item.alcohol_g > 0) {
+        const alcohol = productMap.get(item.alcohol_id);
+        lineCost += item.alcohol_g * (n(alcohol.avg_cost) || n(alcohol.cost_per_unit));
+      }
+
+      if (item.bag_qty > 0) {
+        const bag = productMap.get(item.bag_id);
+        lineCost += item.bag_qty * (n(bag.avg_cost) || n(bag.cost_per_unit));
+      }
+
+      lineName = "تركيبة";
+    }
+
+    const lineTotal = item.qty * item.price;
+    const extendedCost = item.base_qty * lineCost;
+
+    subtotal += lineTotal;
+    totalCost += extendedCost;
+
+    saleLines.push({
+      ...item,
+      name: lineName,
+      cost: lineCost,
+      line_total: lineTotal
+    });
+  }
+
+  if (discount > subtotal) {
+    return errorResponse("invalid_discount", 400);
+  }
+
+  const total = subtotal - discount;
+  const profit = total - totalCost;
+
+  const customerId = body.customer_id === undefined ||
+    body.customer_id === null ||
+    body.customer_id === ""
+    ? null
+    : Number(body.customer_id);
+
+  if (
+    customerId !== null &&
+    (!Number.isInteger(customerId) || customerId <= 0)
+  ) {
+    return errorResponse("invalid_customer", 400);
+  }
+
+  if (customerId !== null) {
+    const customer = await env.DB.prepare(
+      "SELECT id FROM customers WHERE id = ? LIMIT 1"
+    ).bind(customerId).first();
+
+    if (!customer) return errorResponse("invalid_customer", 400);
+  }
+
+  const paidInput = body.paid === undefined ||
+    body.paid === null ||
+    body.paid === ""
+    ? total
+    : n(body.paid, NaN);
+
+  if (!Number.isFinite(paidInput) || paidInput < 0 || paidInput > total) {
+    return errorResponse("invalid_paid", 400);
+  }
+
+  const paid = money2(paidInput);
+  const remaining = money2(total - paid);
+
+  if (remaining > 0 && customerId === null) {
+    return errorResponse("customer_required", 400);
+  }
+
+  const saleId = randomHex(16);
+  const now = new Date().toISOString();
+
+  const statements = [
+    env.DB.prepare(`
+      INSERT INTO sales (
+        id, created_at, total, subtotal,
+        cost, profit, discount, override,
+        customer_id, paid, remaining
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      saleId,
+      now,
+      total,
+      subtotal,
+      totalCost,
+      profit,
+      discount,
+      override ? 1 : 0,
+      customerId,
+      paid,
+      remaining
+    )
+  ];
+
+  for (const item of saleLines) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO sale_items (
+          sale_id, product_id, type, name,
+          qty, price, cost, line_total,
+          oils, bottle_id, bag_qty, bag_id,
+          alcohol_g, alcohol_id,
+          unit_kind, factor, base_qty
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(
+        saleId,
+        item.product_id,
+        item.type,
+        item.name,
+        item.qty,
+        item.price,
+        item.cost,
+        item.line_total,
+        JSON.stringify(item.oils),
+        item.bottle_id,
+        item.bag_qty,
+        item.bag_id,
+        item.alcohol_g,
+        item.alcohol_id,
+        item.unit_kind || "base",
+        item.factor || 1,
+        item.base_qty || item.qty
+      )
+    );
+  }
+
+  for (const requirement of requiredByProduct.values()) {
+    const product = productMap.get(requirement.product_id);
+
+    statements.push(
+      env.DB.prepare(`
+        UPDATE products
+        SET stock_qty = CASE
+          WHEN ? = 1 THEN MAX(0, stock_qty - ?)
+          ELSE stock_qty - ?
+        END,
+        updated_at = ?
+        WHERE id = ?
+      `).bind(
+        override ? 1 : 0,
+        requirement.qty,
+        requirement.qty,
+        now,
+        requirement.product_id
+      )
+    );
+
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO stock_movements (
+          product_id, movement_type, qty,
+          unit_cost, reference_id, note, created_at
+        )
+        VALUES (?, 'sale', ?, ?, ?, ?, ?)
+      `).bind(
+        requirement.product_id,
+        -requirement.qty,
+        n(product.cost_per_unit),
+        saleId,
+        override ? "sale_override" : "sale",
+        now
+      )
+    );
+  }
+
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    const message = String(error?.message || "");
+
+    if (
+      message.includes("negative_stock") ||
+      message.includes("CHECK constraint failed")
+    ) {
+      return json({
+        error: "insufficient_stock",
+        problems: [...requiredByProduct.values()].map(requirement => {
+          const product = productMap.get(requirement.product_id);
+
+          return {
+            product_id: requirement.product_id,
+            name: product?.name || "",
+            available: n(product?.stock_qty),
+            requested: requirement.qty
+          };
+        })
+      }, 409);
+    }
+
+    throw error;
+  }
+
+  if (customerId !== null) {
+    if (paid > 0) {
+      await env.DB.prepare(`
+        INSERT INTO customer_payments (
+          customer_id, sale_id, amount, method, note, created_at
+        )
+        VALUES (?, ?, ?, 'cash', 'دفعة مع الفاتورة', ?)
+      `).bind(customerId, saleId, paid, now).run();
+    }
+
+    await recalcCustomerBalance(env, customerId);
+  }
+
+  return json({
+    ok: true,
+    sale: {
+      id: saleId,
+      total,
+      cost: totalCost,
+      profit,
+      customer_id: customerId,
+      paid,
+      remaining
+    }
+  });
+}
+
+
+async function createExpense(request, env) {
+  const body = await readJson(request);
+
+  if (!body) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  const category = String(body.category ?? "").trim();
+  const amount = positiveNumber(body.amount);
+  const note = String(body.note ?? "").trim();
+
+  if (!category || !amount) {
+    return errorResponse("invalid_expense", 400);
+  }
+
+  const now = new Date().toISOString();
+
+  const result = await env.DB.prepare(`
+    INSERT INTO expenses (
+      category, amount, note, created_at
+    )
+    VALUES (?, ?, ?, ?)
+  `).bind(
+    category,
+    amount,
+    note,
+    now
+  ).run();
+
+  return json({
+    ok: true,
+    expense: {
+      id: result.meta.last_row_id,
+      category,
+      amount,
+      note,
+      created_at: now
+    }
+  });
+}
+
+async function deleteExpense(id, env) {
+  if (!/^\d+$/.test(id)) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const result = await env.DB.prepare(`
+    DELETE FROM expenses
+    WHERE id = ?
+  `).bind(Number(id)).run();
+
+  if (!result.meta.changes) {
+    return errorResponse("not_found", 404);
+  }
+
+  return json({ ok: true });
+}
+
+// ===== جرد وتعديل رصيد مسبب + سجل حركة الصنف =====
+
+async function listProductMovements(request, env, id) {
+  if (!/^\d+$/.test(id)) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const productId = Number(id);
+
+  const product = await env.DB.prepare(
+    "SELECT id, name, unit, stock_qty, cost_per_unit, avg_cost FROM products WHERE id = ? LIMIT 1"
+  ).bind(productId).first();
+
+  if (!product) return errorResponse("not_found", 404);
+
+  const url = new URL(request.url);
+  const limitParam = Number(url.searchParams.get("limit"));
+  const limit = Number.isInteger(limitParam) && limitParam > 0
+    ? Math.min(limitParam, 200)
+    : 50;
+
+  const result = await env.DB.prepare(`
+    SELECT id, movement_type, qty, unit_cost, reference_id, note, created_at
+    FROM stock_movements
+    WHERE product_id = ?
+    ORDER BY created_at DESC, id DESC
+    LIMIT ?
+  `).bind(productId, limit).all();
+
+  return json({
+    product: {
+      id: product.id,
+      name: product.name,
+      unit: product.unit,
+      stock_qty: n(product.stock_qty),
+      cost_per_unit: n(product.cost_per_unit),
+      avg_cost: n(product.avg_cost)
+    },
+    movements: rows(result).map(row => ({
+      id: row.id,
+      type: row.movement_type,
+      qty: n(row.qty),
+      unit_cost: row.unit_cost == null ? null : n(row.unit_cost),
+      reference_id: row.reference_id || "",
+      note: row.note || "",
+      at: row.created_at
+    }))
+  });
+}
+
+async function adjustStock(request, env, id) {
+  if (!/^\d+$/.test(id)) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const body = await readJson(request);
+
+  if (!body) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  const reason = String(body.reason == null ? "" : body.reason).trim();
+
+  // سبب إجباري: من 3 لـ120 حرف
+  if (reason.length < 3 || reason.length > 120) {
+    return errorResponse("reason_required", 400);
+  }
+
+  const productId = Number(id);
+
+  const product = await env.DB.prepare(`
+    SELECT id, name, unit, stock_qty, cost_per_unit
+    FROM products
+    WHERE id = ?
+    LIMIT 1
+  `).bind(productId).first();
+
+  if (!product) return errorResponse("not_found", 404);
+
+  const oldQty = n(product.stock_qty);
+  const hasNewQty = body.new_qty !== undefined && body.new_qty !== null && body.new_qty !== "";
+  const hasDelta = body.delta !== undefined && body.delta !== null && body.delta !== "";
+
+  if (hasNewQty === hasDelta) {
+    return errorResponse("invalid_adjust", 400);
+  }
+
+  let newQty;
+
+  if (hasNewQty) {
+    newQty = n(body.new_qty, NaN);
+    if (!Number.isFinite(newQty) || newQty < 0) {
+      return errorResponse("invalid_adjust", 400);
+    }
+  } else {
+    const delta = n(body.delta, NaN);
+    if (!Number.isFinite(delta) || delta === 0) {
+      return errorResponse("invalid_adjust", 400);
+    }
+    newQty = oldQty + delta;
+    if (newQty < 0) {
+      return errorResponse("insufficient_stock", 409);
+    }
+  }
+
+  newQty = Math.round((newQty + Number.EPSILON) * 1000) / 1000;
+
+  if (newQty === oldQty) {
+    return errorResponse("no_change", 400);
+  }
+
+  const diff = Math.round((newQty - oldQty + Number.EPSILON) * 1000) / 1000;
+  const now = new Date().toISOString();
+
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?"
+    ).bind(newQty, now, productId),
+    env.DB.prepare(`
+      INSERT INTO stock_movements (
+        product_id, movement_type, qty, unit_cost, reference_id, note, created_at
+      )
+      VALUES (?, 'adjustment', ?, ?, ?, ?, ?)
+    `).bind(
+      productId,
+      diff,
+      n(product.cost_per_unit),
+      null,
+      reason,
+      now
+    )
+  ]);
+
+  return json({
+    ok: true,
+    product_id: productId,
+    old_qty: oldQty,
+    new_qty: newQty,
+    diff,
+    reason
+  });
+}
+
+async function stockIn(request, id, env) {
+  if (!/^\d+$/.test(id)) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const body = await readJson(request);
+
+  if (!body) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  const qty = positive(body.qty);
+  const unitCost = n(body.unit_cost, NaN);
+
+  if (
+    !qty ||
+    !Number.isFinite(unitCost) ||
+    unitCost < 0
+  ) {
+    return errorResponse("invalid_stock_in", 400);
+  }
+
+  const productId = Number(id);
+
+  const product = await env.DB.prepare(`
+    SELECT
+      id, name, kind, unit, stock_qty,
+      cost_per_unit, avg_cost, last_cost, sale_price, size_ml,
+      category, min_qty
+    FROM products
+    WHERE id = ?
+    LIMIT 1
+  `).bind(productId).first();
+
+  if (!product) {
+    return errorResponse("not_found", 404);
+  }
+
+  const oldQty = n(product.stock_qty);
+  const oldCost = n(product.cost_per_unit);
+  const oldAvg = n(product.avg_cost) || oldCost;
+  const newQty = oldQty + qty;
+
+  const newCost = newQty > 0
+    ? ((oldQty * oldCost) + (qty * unitCost)) / newQty
+    : unitCost;
+
+  const newAvg = newQty > 0
+    ? ((oldQty * oldAvg) + (qty * unitCost)) / newQty
+    : unitCost;
+
+  const now = new Date().toISOString();
+
+  await env.DB.batch([
+    env.DB.prepare(`
+      UPDATE products
+      SET stock_qty = ?,
+          cost_per_unit = ?,
+          avg_cost = ?,
+          last_cost = ?,
+          updated_at = ?
+      WHERE id = ?
+    `).bind(
+      newQty,
+      newCost,
+      newAvg,
+      unitCost,
+      now,
+      productId
+    ),
+
+    env.DB.prepare(`
+      INSERT INTO stock_movements (
+        product_id, movement_type, qty,
+        unit_cost, reference_id, note, created_at
+      )
+      VALUES (?, 'stock_in', ?, ?, NULL, ?, ?)
+    `).bind(
+      productId,
+      qty,
+      unitCost,
+      "stock_in",
+      now
+    )
+  ]);
+
+  return json({
+    ok: true,
+    product: {
+      ...product,
+      stock_qty: newQty,
+      cost_per_unit: newCost
+    }
+  });
+}
+
+
+async function handleApi(request, env) {
+  const url = new URL(request.url);
+  const pathname = url.pathname;
+  const method = request.method.toUpperCase();
+
+  if (pathname === "/api/login" && method === "POST") {
+    return login(request, env);
+  }
+
+  if (!(await requireSession(request, env))) {
+    return errorResponse("unauthorized", 401);
+  }
+
+  const productDeleteMatch = pathname.match(/^\/api\/products\/(\d+)$/);
+  if (productDeleteMatch && method === "DELETE") {
+    return deleteProduct(request, env, productDeleteMatch[1]);
+  }
+
+  if (pathname === "/api/sales" && method === "GET") {
+    return listSales(url, env);
+  }
+
+  if (pathname === "/api/returns" && method === "GET") {
+    return listReturns(url, env);
+  }
+
+  if (pathname === "/api/returns" && method === "POST") {
+    return createReturn(request, env);
+  }
+
+  if (pathname === "/api/suppliers" && method === "GET") {
+    return listSuppliers(request, env);
+  }
+
+  if (pathname === "/api/suppliers" && method === "POST") {
+    return createSupplier(request, env);
+  }
+
+  if (pathname === "/api/customers" && method === "GET") {
+    return listCustomers(env);
+  }
+
+  if (pathname === "/api/customers" && method === "POST") {
+    return createCustomer(request, env);
+  }
+
+  const customerItemMatch = pathname.match(/^\/api\/customers\/(\d+)$/);
+
+  if (customerItemMatch && method === "GET") {
+    return getCustomer(env, customerItemMatch[1]);
+  }
+
+  if (customerItemMatch && method === "PUT") {
+    return updateCustomer(request, env, customerItemMatch[1]);
+  }
+
+  if (customerItemMatch && method === "DELETE") {
+    return deleteCustomer(env, customerItemMatch[1]);
+  }
+
+  const salePayMatch = pathname.match(/^\/api\/sales\/([A-Za-z0-9-]+)\/pay$/);
+
+  if (salePayMatch && method === "POST") {
+    return paySale(request, env, salePayMatch[1]);
+  }
+
+  if (pathname === "/api/purchases" && method === "GET") {
+    return listPurchases(url, env);
+  }
+
+  if (pathname === "/api/purchases" && method === "POST") {
+    return createPurchase(request, env);
+  }
+
+  const purchaseDetailMatch = pathname.match(/^\/api\/purchases\/(\d+)$/);
+
+  if (purchaseDetailMatch && method === "GET") {
+    return getPurchase(env, purchaseDetailMatch[1]);
+  }
+
+  const supplierItemMatch = pathname.match(/^\/api\/suppliers\/(\d+)$/);
+
+  if (supplierItemMatch && method === "PUT") {
+    return updateSupplier(request, env, supplierItemMatch[1]);
+  }
+
+  if (supplierItemMatch && method === "DELETE") {
+    return deleteSupplier(request, env, supplierItemMatch[1]);
+  }
+
+  const purchaseReceiveMatch = pathname.match(
+    /^\/api\/purchases\/(\d+)\/receive$/
+  );
+
+  if (purchaseReceiveMatch && method === "POST") {
+    return receivePurchase(request, env, purchaseReceiveMatch[1], url);
+  }
+
+  const purchaseCancelMatch = pathname.match(
+    /^\/api\/purchases\/(\d+)\/cancel$/
+  );
+
+  if (purchaseCancelMatch && method === "POST") {
+    return cancelPurchase(request, env, purchaseCancelMatch[1]);
+  }
+
+  if (pathname === "/api/state" && method === "GET") {
+    return json(await getState(env));
+  }
+
+  if (pathname === "/api/state" && method === "POST") {
+    return saveState(request, env);
+  }
+
+  const saleMatch = pathname.match(/^\/api\/sales\/([A-Za-z0-9-]+)$/);
+  if (saleMatch && method === "GET") {
+    return getSale(request, env, saleMatch[1]);
+  }
+
+  if (pathname === "/api/sales" && method === "POST") {
+    return createSale(request, env);
+  }
+
+  if (pathname === "/api/reports" && method === "GET") {
+    return getReports(env);
+  }
+
+  if (pathname === "/api/report" && method === "GET") {
+    return getReport(url, env);
+  }
+
+  if (pathname === "/api/expenses" && method === "POST") {
+    return createExpense(request, env);
+  }
+
+  const expenseMatch = pathname.match(/^\/api\/expenses\/(\d+)$/);
+
+  if (expenseMatch && method === "DELETE") {
+    return deleteExpense(expenseMatch[1], env);
+  }
+
+  const movementsMatch = pathname.match(
+    /^\/api\/products\/(\d+)\/movements$/
+  );
+
+  if (movementsMatch && method === "GET") {
+    return listProductMovements(request, env, movementsMatch[1]);
+  }
+
+  const previewMatch = pathname.match(
+    /^\/api\/products\/(\d+)\/delete-preview$/
+  );
+
+  if (previewMatch && method === "GET") {
+    return productDeletePreview(request, env, previewMatch[1]);
+  }
+
+  const statusMatch = pathname.match(
+    /^\/api\/products\/(\d+)\/status$/
+  );
+
+  if (statusMatch && method === "POST") {
+    return setProductStatus(request, env, statusMatch[1]);
+  }
+
+  const adjustMatch = pathname.match(
+    /^\/api\/products\/(\d+)\/adjust$/
+  );
+
+  if (adjustMatch && method === "POST") {
+    return adjustStock(request, env, adjustMatch[1]);
+  }
+
+  const stockInMatch = pathname.match(
+    /^\/api\/products\/(\d+)\/stock-in$/
+  );
+
+  if (stockInMatch && method === "POST") {
+    return stockIn(request, stockInMatch[1], env);
+  }
+
+  return errorResponse("not_found", 404);
+}
+
+async function buildReport(env, selectedMonth, rangeMode) {
+  const today = cairoDate();
+  const currentMonth = cairoMonth();
+  const month = selectedMonth || currentMonth;
+
+  const monthRange = dateRangeForMonth(month);
+  const todayRange = dateRangeForToday();
+
+  const fromDate = rangeMode === "last14"
+    ? shiftIsoDate(today, -13)
+    : `${month}-01`;
+
+  const untilDate = rangeMode === "last14"
+    ? shiftIsoDate(today, 1)
+    : shiftIsoDate(`${month}-01`, monthDays(month));
+
+  const range = rangeMode === "last14"
+    ? cairoRange(fromDate, untilDate)
+    : monthRange;
+
+  const [
+    salesResult,
+    expensesResult,
+    monthListResult,
+    productsResult,
+    movementsResult,
+    lowStockResult,
+    todaySalesResult,
+    todayExpenseResult
+  ] = await Promise.all([
+    env.DB.prepare(`
+      SELECT id, created_at, total, cost, profit
+      FROM sales
+      WHERE created_at >= ? AND created_at < ?
+      ORDER BY created_at ASC
+    `).bind(range.from, range.until).all(),
+
+    env.DB.prepare(`
+      SELECT id, category, amount, created_at
+      FROM expenses
+      WHERE created_at >= ? AND created_at < ?
+      ORDER BY created_at ASC
+    `).bind(range.from, range.until).all(),
+
+    env.DB.prepare(`
+      SELECT DISTINCT substr(created_at, 1, 7) AS month
+      FROM sales
+      UNION
+      SELECT DISTINCT substr(created_at, 1, 7) AS month
+      FROM expenses
+      ORDER BY month DESC
+    `).all(),
+
+    env.DB.prepare(`
+      SELECT id, kind, stock_qty, cost_per_unit, min_qty
+      FROM products
+    `).all(),
+
+    env.DB.prepare(`
+      SELECT product_id, movement_type, qty
+      FROM stock_movements
+      WHERE created_at >= ? AND created_at < ?
+    `).bind(range.from, range.until).all(),
+
+    env.DB.prepare(`
+      SELECT name, stock_qty, unit, min_qty
+      FROM products
+      WHERE stock_qty <= min_qty
+      ORDER BY stock_qty ASC, name ASC
+    `).all(),
+
+    env.DB.prepare(`
+      SELECT
+        COALESCE(SUM(total), 0) AS s,
+        COALESCE(SUM(cost), 0) AS c,
+        COUNT(*) AS count
+      FROM sales
+      WHERE created_at >= ? AND created_at < ?
+    `).bind(todayRange.from, todayRange.until).first(),
+
+    env.DB.prepare(`
+      SELECT COALESCE(SUM(amount), 0) AS e
+      FROM expenses
+      WHERE created_at >= ? AND created_at < ?
+    `).bind(todayRange.from, todayRange.until).first()
+  ]);
+
+  const sales = rows(salesResult);
+  const expenses = rows(expensesResult);
+  const products = rows(productsResult);
+  const movements = rows(movementsResult);
+
+  const returnsResult = await env.DB.prepare(`
+    SELECT id, sale_id, total, cost, created_at
+    FROM returns
+    WHERE created_at >= ? AND created_at < ? AND status = 'posted'
+    ORDER BY created_at ASC
+  `).bind(range.from, range.until).all();
+
+  const returns = rows(returnsResult);
+  let returnItems = [];
+
+  if (returns.length) {
+    const returnIds = returns.map(item => item.id);
+
+    const returnItemsResult = await env.DB.prepare(`
+      SELECT
+        ri.return_id,
+        ri.sale_item_id,
+        ri.name,
+        ri.qty,
+        ri.base_qty,
+        ri.price,
+        ri.cost,
+        si.type,
+        p.category
+      FROM return_items ri
+      LEFT JOIN sale_items si ON si.id = ri.sale_item_id
+      LEFT JOIN products p ON p.id = si.product_id
+      WHERE ri.return_id IN (${returnIds.map(() => "?").join(",")})
+      ORDER BY ri.id ASC
+    `).bind(...returnIds).all();
+
+    returnItems = rows(returnItemsResult);
+  }
+
+  const saleIds = sales.map(sale => sale.id);
+  let saleItems = [];
+
+  if (saleIds.length) {
+    const placeholders = saleIds.map(() => "?").join(",");
+
+    const itemsResult = await env.DB.prepare(`
+      SELECT
+        si.sale_id,
+        si.product_id,
+        si.type,
+        si.name,
+        si.qty,
+        si.base_qty,
+        si.price,
+        si.cost,
+        si.line_total,
+        p.category
+      FROM sale_items si
+      LEFT JOIN products p ON p.id = si.product_id
+      WHERE si.sale_id IN (${placeholders})
+      ORDER BY si.id ASC
+    `).bind(...saleIds).all();
+
+    saleItems = rows(itemsResult);
+  }
+
+  const salesByDay = new Map();
+  const expensesByDay = new Map();
+  const salesByMonth = new Map();
+  const categories = new Map();
+  const topItems = new Map();
+  const expenseCategories = new Map();
+
+  for (const sale of sales) {
+    const day = cairoDate(new Date(sale.created_at));
+    const monthKey = day.slice(0, 7);
+
+    if (!salesByDay.has(day)) {
+      salesByDay.set(day, {
+        day,
+        s: 0,
+        u: 0,
+        c: 0,
+        e: 0,
+        net: 0
+      });
+    }
+
+    const daily = salesByDay.get(day);
+    daily.s += n(sale.total);
+    daily.c += n(sale.cost);
+    daily.net += n(sale.profit);
+
+    if (!salesByMonth.has(monthKey)) {
+      salesByMonth.set(monthKey, {
+        month: monthKey,
+        s: 0,
+        c: 0,
+        e: 0,
+        net: 0,
+        sales_count: 0
+      });
+    }
+
+    const monthly = salesByMonth.get(monthKey);
+    monthly.s += n(sale.total);
+    monthly.c += n(sale.cost);
+    monthly.net += n(sale.profit);
+    monthly.sales_count++;
+  }
+
+  for (const expense of expenses) {
+    const day = cairoDate(new Date(expense.created_at));
+    const monthKey = day.slice(0, 7);
+
+    if (!expensesByDay.has(day)) {
+      expensesByDay.set(day, 0);
+    }
+
+    expensesByDay.set(
+      day,
+      expensesByDay.get(day) + n(expense.amount)
+    );
+
+    if (!salesByMonth.has(monthKey)) {
+      salesByMonth.set(monthKey, {
+        month: monthKey,
+        s: 0,
+        c: 0,
+        e: 0,
+        net: 0,
+        sales_count: 0
+      });
+    }
+
+    const monthly = salesByMonth.get(monthKey);
+    monthly.e += n(expense.amount);
+    monthly.net -= n(expense.amount);
+
+    if (!expenseCategories.has(expense.category)) {
+      expenseCategories.set(expense.category, {
+        category: expense.category,
+        amount: 0,
+        n: 0
+      });
+    }
+
+    const category = expenseCategories.get(expense.category);
+    category.amount += n(expense.amount);
+    category.n++;
+  }
+
+  for (const [day, amount] of expensesByDay) {
+    if (!salesByDay.has(day)) {
+      salesByDay.set(day, {
+        day,
+        s: 0,
+        u: 0,
+        c: 0,
+        e: amount,
+        net: -amount
+      });
+    } else {
+      const daily = salesByDay.get(day);
+      daily.e += amount;
+      daily.net -= amount;
+    }
+  }
+
+  for (const item of saleItems) {
+    const categoryName = item.category || (
+      item.type === "bottle" ? "تركيبات" : "أخرى"
+    );
+
+    if (!categories.has(categoryName)) {
+      categories.set(categoryName, {
+        category: categoryName,
+        s: 0,
+        net: 0,
+        u: 0
+      });
+    }
+
+    const category = categories.get(categoryName);
+    const soldBase = n(item.base_qty) || n(item.qty);
+    category.s += n(item.line_total);
+    category.net += n(item.line_total) - n(item.cost) * soldBase;
+    category.u += soldBase;
+
+    if (!topItems.has(item.name)) {
+      topItems.set(item.name, {
+        name: item.name,
+        qty: 0,
+        c: 0
+      });
+    }
+
+    const top = topItems.get(item.name);
+    top.qty += soldBase;
+    top.c += n(item.cost) * soldBase;
+
+    const sale = sales.find(row => row.id === item.sale_id);
+
+    if (sale) {
+      const day = cairoDate(new Date(sale.created_at));
+
+      if (!salesByDay.has(day)) {
+        salesByDay.set(day, {
+          day,
+          s: 0,
+          u: 0,
+          c: 0,
+          e: 0,
+          net: 0
+        });
+      }
+
+      salesByDay.get(day).u += soldBase;
+    }
+  }
+
+  const returnsById = new Map(returns.map(item => [item.id, item]));
+
+  for (const item of returns) {
+    const day = cairoDate(new Date(item.created_at));
+    const monthKey = day.slice(0, 7);
+
+    if (!salesByDay.has(day)) {
+      salesByDay.set(day, {
+        day,
+        s: 0,
+        u: 0,
+        c: 0,
+        e: 0,
+        net: 0
+      });
+    }
+
+    const daily = salesByDay.get(day);
+    daily.s -= n(item.total);
+    daily.c -= n(item.cost);
+    daily.net -= n(item.total) - n(item.cost);
+
+    if (!salesByMonth.has(monthKey)) {
+      salesByMonth.set(monthKey, {
+        month: monthKey,
+        s: 0,
+        c: 0,
+        e: 0,
+        net: 0,
+        sales_count: 0
+      });
+    }
+
+    const monthly = salesByMonth.get(monthKey);
+    monthly.s -= n(item.total);
+    monthly.c -= n(item.cost);
+    monthly.net -= n(item.total) - n(item.cost);
+  }
+
+  for (const item of returnItems) {
+    const parent = returnsById.get(item.return_id);
+    if (!parent) continue;
+
+    const categoryName = item.category || (
+      item.type === "bottle" ? "تركيبات" : "أخرى"
+    );
+
+    if (!categories.has(categoryName)) {
+      categories.set(categoryName, {
+        category: categoryName,
+        s: 0,
+        net: 0,
+        u: 0
+      });
+    }
+
+    const category = categories.get(categoryName);
+    const returnedBase = n(item.base_qty) || n(item.qty);
+    category.s -= n(item.qty) * n(item.price);
+    category.net -= n(item.qty) * n(item.price) - n(item.cost);
+    category.u -= returnedBase;
+
+    if (!topItems.has(item.name)) {
+      topItems.set(item.name, { name: item.name, qty: 0, c: 0 });
+    }
+
+    const top = topItems.get(item.name);
+    top.qty -= returnedBase;
+    top.c -= n(item.cost);
+
+    const day = cairoDate(new Date(parent.created_at));
+
+    if (salesByDay.has(day)) {
+      salesByDay.get(day).u -= returnedBase;
+    }
+  }
+
+  const returnsTotal = returns.reduce(
+    (total, item) => total + n(item.total),
+    0
+  );
+
+  const returnsCost = returns.reduce(
+    (total, item) => total + n(item.cost),
+    0
+  );
+
+  const allSalesTotal = sales.reduce(
+    (total, sale) => total + n(sale.total),
+    0
+  ) - returnsTotal;
+
+  const allCost = sales.reduce(
+    (total, sale) => total + n(sale.cost),
+    0
+  ) - returnsCost;
+
+  const allExpenses = expenses.reduce(
+    (total, expense) => total + n(expense.amount),
+    0
+  );
+
+  const todayReturns = await env.DB.prepare(`
+    SELECT
+      COALESCE(SUM(total), 0) AS total,
+      COALESCE(SUM(cost), 0) AS cost
+    FROM returns
+    WHERE created_at >= ? AND created_at < ? AND status = 'posted'
+  `).bind(todayRange.from, todayRange.until).first();
+
+  const todaySales = n(todaySalesResult?.s) - n(todayReturns?.total);
+  const todayCost = n(todaySalesResult?.c) - n(todayReturns?.cost);
+  const todayExpenses = n(todayExpenseResult?.e);
+
+  const todayUnits = sales
+    .filter(sale => cairoDate(new Date(sale.created_at)) === today)
+    .reduce((total, sale) => {
+      return total + saleItems
+        .filter(item => item.sale_id === sale.id)
+        .reduce((qty, item) => qty + (n(item.base_qty) || n(item.qty)), 0);
+    }, 0);
+
+  const monthSales = salesByMonth.get(month) || {
+    s: 0,
+    c: 0,
+    e: 0,
+    net: 0,
+    sales_count: 0
+  };
+
+  const stockItems = products.length;
+  const stockValue = products.reduce(
+    (total, product) =>
+      total + n(product.stock_qty) * n(product.cost_per_unit),
+    0
+  );
+
+  const outCount = movements.filter(
+    movement =>
+      movement.movement_type === "sale" &&
+      n(movement.qty) < 0
+  ).length;
+
+  const lowStock = rows(lowStockResult).map(product => ({
+    name: product.name,
+    stock_qty: n(product.stock_qty),
+    unit: product.unit,
+    min_qty: n(product.min_qty)
+  }));
+
+  const dayList = makeDayList(fromDate, untilDate === shiftIsoDate(today, 1)
+    ? today
+    : shiftIsoDate(untilDate, -1));
+
+  const byDay = dayList.map(day => {
+    const row = salesByDay.get(day) || {
+      day,
+      s: 0,
+      u: 0,
+      c: 0,
+      e: 0,
+      net: 0
+    };
+
+    return {
+      day,
+      s: row.s,
+      u: row.u,
+      c: row.c,
+      e: row.e,
+      net: row.net
+    };
+  });
+
+  const byMonth = [...salesByMonth.values()]
+    .sort((a, b) => b.month.localeCompare(a.month))
+    .map(row => ({
+      month: row.month,
+      s: row.s,
+      c: row.c,
+      e: row.e,
+      net: row.s - row.c - row.e
+    }));
+
+  const returnedUnits = returnItems
+    .reduce((total, item) => total + (n(item.base_qty) || n(item.qty)), 0);
+
+  const todayReturnedUnits = returnItems.reduce((total, item) => {
+    const parent = returnsById.get(item.return_id);
+    if (!parent) return total;
+    return cairoDate(new Date(parent.created_at)) === today
+      ? total + (n(item.base_qty) || n(item.qty))
+      : total;
+  }, 0);
+
+  const monthUnits = saleItems
+    .reduce((total, item) => total + (n(item.base_qty) || n(item.qty)), 0) - returnedUnits;
+
+  return {
+    from: fromDate,
+    today,
+    days: dayList.length,
+    today_totals: {
+      s: todaySales,
+      u: todayUnits - todayReturnedUnits,
+      c: todayCost,
+      e: todayExpenses,
+      net: todaySales - todayCost - todayExpenses
+    },
+    month_totals: {
+      s: monthSales.s,
+      u: monthUnits,
+      c: monthSales.c,
+      e: monthSales.e,
+      net: monthSales.s - monthSales.c - monthSales.e
+    },
+    by_day: byDay,
+    by_month: byMonth,
+    by_category: [...categories.values()]
+      .sort((a, b) => b.s - a.s),
+    top_items: [...topItems.values()]
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 10),
+    expenses_by_category: [...expenseCategories.values()]
+      .sort((a, b) => b.amount - a.amount),
+    stock: {
+      items: stockItems,
+      value: stockValue,
+      out_count: outCount,
+      low_count: lowStock.length
+    },
+    low_stock: lowStock
+  };
+}
+
+async function getReports(env) {
+  return json(await buildReport(env, cairoMonth(), "last14"));
+}
+
+async function getReport(url, env) {
+  const month = url.searchParams.get("month");
+
+  if (!validMonth(month)) {
+    return errorResponse("invalid_month", 400);
+  }
+
+  return json(await buildReport(env, month, "month"));
+}
+
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (url.pathname.startsWith("/api/")) {
+      try {
+        return await handleApi(request, env);
+      } catch {
+        return errorResponse("server_error", 500);
+      }
+    }
+
+    try {
+      return await env.ASSETS.fetch(request);
+    } catch {
+      return new Response("Not Found", { status: 404 });
+    }
+  }
+};

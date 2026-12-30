@@ -1,0 +1,54 @@
+input[type="number"],
+input[data-number-input-initialized="true"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  font-family: "Cairo", Tahoma, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button,
+input[data-number-input-initialized="true"]::-webkit-inner-spin-button,
+input[data-number-input-initialized="true"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* سهم موحّد للقوايم المنسدلة — السهم الافتراضي في RTL بيقعد أقصى الشمال بعيد عن النص */
+#screen select,
+.stock-in-dialog select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.6L6 6.4L11 1.6' fill='none' stroke='%237c7c8a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: left 13px center;
+  background-size: 12px 8px;
+  padding-left: 34px;
+  cursor: pointer;
+}
+
+/* حالة الخطأ العامة — كانت متعرّفة في dashboard.css بس */
+.page-placeholder,
+.page-error {
+  padding: 25px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.page-error p {
+  margin: 0 0 14px;
+  color: var(--text);
+  font-weight: 700;
+}
+
+.page-error button {
+  min-height: 42px;
+  padding: 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 700;
+}

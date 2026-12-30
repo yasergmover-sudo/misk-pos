@@ -1,0 +1,15 @@
+name = "misk"
+main = "server/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/img/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "misk-db"
+database_id = "cf2ccd4e-ec71-4820-9d96-aefa47aeeee3"

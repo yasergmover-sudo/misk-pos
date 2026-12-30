@@ -1,0 +1,67 @@
+// public/js/role.js
+
+let currentUser = null;
+let roleLoaded = false;
+let rolePromise = null;
+
+export function loadRole() {
+  if (rolePromise) return rolePromise;
+
+  rolePromise = (async () => {
+    try {
+      const response = await fetch("/api/me", {
+        method: "GET",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json"
+        }
+      });
+
+      if (!response.ok) {
+        currentUser = null;
+        return null;
+      }
+
+      const data = await response.json();
+
+      if (
+        !data?.user ||
+        typeof data.user.username !== "string" ||
+        !["manager", "cashier"].includes(data.user.role)
+      ) {
+        currentUser = null;
+        return null;
+      }
+
+      currentUser = {
+        username: data.user.username,
+        role: data.user.role
+      };
+
+      return currentUser;
+    } catch {
+      currentUser = null;
+      return null;
+    } finally {
+      roleLoaded = true;
+    }
+  })();
+
+  return rolePromise;
+}
+
+export function getRole() {
+  return currentUser?.role ?? null;
+}
+
+export function isManager() {
+  return getRole() === "manager";
+}
+
+export function getCurrentUser() {
+  return currentUser;
+}
+
+export function isRoleLoaded() {
+  return roleLoaded;
+}

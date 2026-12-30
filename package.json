@@ -1,0 +1,9 @@
+{
+  "name": "misk-deploy",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Deploy scaffold for the Misk inventory app (Cloudflare Workers + D1)",
+  "dependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

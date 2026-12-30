@@ -1,0 +1,659 @@
+/* ============================================================
+   مسك — طبقة المكونات (Component Layer)
+   بتشتغل فوق الكلاسات الموجودة: نفس التخطيط ونفس ترتيب العناصر.
+   اللي بتغيّره: الخط، سلّم الأنواع، الألوان، المسافات الداخلية،
+   وحالات العناصر — كلها من التوكنز.
+   المصدر: DESIGN-DIRECTION.md
+   ============================================================ */
+
+/* ---------- ١. الخطوط ---------- */
+html,
+html[data-theme="dawn"] {
+  --font-display: "Amiri", "Cairo", serif;
+  --font-body: "IBM Plex Sans Arabic", "Cairo", Tahoma, sans-serif;
+
+  /* سلّم الأنواع المطبّق */
+  --t-display: 34px;
+  --t-h1: 32px;
+  --t-h2: 20px;
+  --t-h3: 16px;
+  --t-body: 15px;
+  --t-sm: 13.5px;
+  --t-label: 13px;
+  --t-micro: 11.5px;
+}
+
+html,
+body,
+button,
+input,
+select,
+textarea {
+  font-family: var(--font-body);
+}
+
+/* ---------- ٢. العناوين ---------- */
+.page-heading h1,
+.page-heading h2,
+.topbar-title,
+.dash-greeting,
+h1[class],
+.screen-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--text);
+}
+
+.page-heading h1 {
+  font-size: var(--t-h1);
+  line-height: 1.4;
+  font-weight: 700;
+}
+
+.topbar-title {
+  font-size: var(--t-h2);
+  line-height: 1.4;
+}
+
+.page-heading p {
+  margin-top: 6px;
+  font-size: var(--t-sm);
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+/* عناوين الأقسام والكروت */
+section > h2 { margin: 26px 0 10px; }
+.dash-panel-heading h2,
+.dash-panel h2,
+.panel-heading h2,
+section > h2 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--t-h2);
+  line-height: 1.45;
+  letter-spacing: 0;
+  color: var(--text);
+}
+
+.dash-panel-heading p,
+.dash-panel-heading span {
+  font-size: var(--t-micro);
+  line-height: 1.6;
+  color: var(--text-soft);
+}
+
+/* ---------- ٣. الأرقام الكبيرة ---------- */
+.dash-kpi-value,
+.dash-kpi strong,
+.purchases-kpi strong,
+.kpi-value {
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: var(--t-display);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  color: var(--text);
+}
+
+.dash-kpi-label,
+.dash-kpi span,
+.purchases-kpi span,
+.kpi-label {
+  font-size: var(--t-micro);
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--text-soft);
+}
+
+.dash-kpi-note,
+.dash-kpi small {
+  font-size: var(--t-micro);
+  line-height: 1.6;
+  color: var(--text-soft);
+}
+
+/* ---------- ٤. الكروت والبانلز ---------- */
+.dash-kpi,
+.dash-panel,
+.products-panel,
+.purchases-panel,
+.suppliers-panel,
+.sale-card,
+.expenses-card,
+.reports-card,
+.settings-card,
+.purchases-kpi {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+/* سلّم الظل: الكروت مسطّحة، الظل للعناصر اللي بتطفو بس */
+.modal-card,
+.product-modal-card,
+[role="dialog"],
+.products-modal > div,
+.purchases-modal > div,
+.suppliers-modal > div,
+.account-menu {
+  box-shadow: var(--shadow-lg);
+}
+
+.dash-kpi {
+  padding: 18px 16px;
+  gap: 4px;
+}
+
+.products-panel,
+.purchases-panel,
+.suppliers-panel,
+.dash-panel {
+  padding: var(--card-pad);
+}
+
+/* ---------- ٥. الجداول ---------- */
+.products-table,
+.purchases-table,
+.suppliers-table,
+.stock-table,
+.expenses-table,
+.reports-table,
+table[class] {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.products-table thead th,
+.purchases-table thead th,
+.suppliers-table thead th,
+table[class] thead th {
+  height: 40px;
+  padding: 0 13px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+
+.products-table tbody td,
+.purchases-table tbody td,
+.suppliers-table tbody td,
+table[class] tbody td {
+  height: 48px;
+  padding: 0 14px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.products-table tbody tr:last-child td,
+.purchases-table tbody tr:last-child td,
+.suppliers-table tbody tr:last-child td,
+table[class] tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.products-table tbody tr:hover td,
+.purchases-table tbody tr:hover td,
+.suppliers-table tbody tr:hover td,
+table[class] tbody tr:hover td {
+  background: color-mix(in srgb, var(--brand-600) 5%, var(--surface));
+}
+
+/* العمود الأول أثقل، والأرقام بعمود متساوي العرض */
+.products-table tbody td:first-child strong,
+.purchases-table tbody td:first-child strong,
+.suppliers-table tbody td:first-child strong {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.products-table .numeric,
+.products-table .money,
+.purchases-table .numeric,
+.purchases-table .money,
+.suppliers-table .numeric,
+.suppliers-table .money,
+table[class] .numeric,
+table[class] .money {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* الحاوية: حدود رفيعة بدل إطار سميك */
+.products-table-wrap,
+.purchases-table-wrap,
+.suppliers-table-wrap {
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+/* ---------- ٦. الأزرار ---------- */
+.products-new,
+.purchases-new,
+.suppliers-new,
+.sale-primary,
+.invoice-print,
+.settings-save,
+.expenses-add,
+button[type="submit"] {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--brand-600);
+  color: #FFFFFF;
+  font-family: var(--font-body);
+  font-size: var(--t-label);
+  font-weight: 700;
+  letter-spacing: 0;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background 150ms cubic-bezier(.2,.7,.3,1),
+              transform 160ms cubic-bezier(.2,.7,.3,1);
+}
+
+.products-new:hover,
+.purchases-new:hover,
+.suppliers-new:hover,
+.sale-primary:hover,
+.invoice-print:hover,
+.settings-save:hover,
+.expenses-add:hover,
+button[type="submit"]:hover {
+  background: var(--brand-700);
+}
+
+.products-new:active,
+.purchases-new:active,
+.suppliers-new:active,
+.sale-primary:active,
+.invoice-print:active,
+.settings-save:active,
+.expenses-add:active,
+button[type="submit"]:active {
+  transform: scale(.97);
+}
+
+.products-new:focus-visible,
+.purchases-new:focus-visible,
+.suppliers-new:focus-visible,
+.sale-primary:focus-visible,
+.invoice-print:focus-visible,
+.settings-save:focus-visible,
+.expenses-add:focus-visible,
+button[type="submit"]:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* أزرار ثانوية داخل الصفوف */
+.products-edit,
+.products-stockin,
+.purchases-detail,
+.suppliers-edit,
+.nav-item,
+.account-switch {
+  transition: background var(--t-hover) var(--ease),
+              border-color var(--t-hover) var(--ease),
+              color var(--t-hover) var(--ease);
+}
+
+.products-edit,
+.purchases-detail,
+.suppliers-edit,
+.products-stockin {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.products-edit:hover,
+.purchases-detail:hover,
+.suppliers-edit:hover {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+
+/* ---------- ٧. الحقول ---------- */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: var(--t-sm);
+  transition: border-color var(--t-hover) var(--ease),
+              box-shadow var(--t-hover) var(--ease);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):hover,
+select:hover,
+textarea:hover {
+  border-color: var(--n-500);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--brand-600);
+  box-shadow: var(--focus-ring);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-soft);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled,
+button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+/* ---------- ٨. البادجات ---------- */
+.purchases-status,
+.dash-count,
+.badge {
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  font-family: var(--font-body);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  line-height: 1.7;
+}
+
+/* ---------- ٩. السايدبار والتنقل ---------- */
+.nav-item {
+  border-radius: var(--r-md);
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+
+.nav-item[aria-current="page"] {
+  background: rgba(255, 255, 255, .14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12);
+}
+
+.nav-caption {
+  font-size: var(--t-micro);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: rgba(255, 255, 255, .55);
+}
+
+.brand-copy strong {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.brand-copy span {
+  font-size: var(--t-micro);
+  color: rgba(255, 255, 255, .60);
+}
+
+/* ---------- ١٠. حالات الفراغ والخطأ ---------- */
+.products-empty-cell,
+.purchases-empty-cell,
+.suppliers-empty-cell,
+.empty-state,
+.dash-empty {
+  font-size: var(--t-sm);
+  line-height: 1.7;
+  color: var(--text-soft);
+  text-align: center;
+}
+
+.products-error,
+.purchases-error,
+.suppliers-error,
+[role="alert"] {
+  font-size: var(--t-sm);
+  line-height: 1.7;
+}
+
+/* ---------- ١١. موبايل ---------- */
+@media (max-width: 760px) {
+  html,
+  html[data-theme="dawn"] {
+    --t-display: 26px;
+    --t-h1: 24px;
+    --t-h2: 18px;
+    --t-h3: 15px;
+    --t-sm: 13px;
+  }
+
+  .page-heading h1 {
+    line-height: 1.4;
+  }
+
+  .dash-kpi-value,
+  .dash-kpi strong,
+  .purchases-kpi strong {
+    font-size: 20px;
+    line-height: 1.3;
+  }
+
+  .products-table tbody td,
+  .purchases-table tbody td,
+  .suppliers-table tbody td {
+    height: auto;
+    padding: 6px 0;
+    white-space: normal;
+  }
+
+  .products-new,
+  .purchases-new,
+  .suppliers-new,
+  .sale-primary,
+  .invoice-print {
+    min-height: 46px;
+  }
+}
+
+/* ---------- ١٢. دخول: العنوان والشعار ---------- */
+.login-title,
+.auth-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+
+/* ---------- ١٣. أسطح المتصفح (اختيار/مؤشر/سكرول) ---------- */
+::selection {
+  background: color-mix(in srgb, var(--brand-600) 22%, transparent);
+  color: var(--text);
+}
+
+input,
+textarea {
+  caret-color: var(--brand-600);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--n-300) transparent;
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb {
+  background: var(--n-300);
+  border: 3px solid var(--bg);
+  border-radius: var(--r-pill);
+}
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- ١٤. شاشة الدخول: نفس الهوية (دهبي على كحلي) ---------- */
+.card {
+  border-radius: 16px;
+  background: rgba(19, 14, 32, .94);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid rgba(243, 220, 160, .26);
+  box-shadow: 0 26px 60px rgba(0, 0, 0, .5);
+}
+
+.card label {
+  font-size: var(--t-label);
+  font-weight: 600;
+  color: rgba(251, 249, 255, .82);
+  margin-bottom: 6px;
+}
+
+.card input:not([type="checkbox"]):not([type="radio"]) {
+  height: 50px;
+  padding: 0 64px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(243, 220, 160, .24);
+  background: rgba(8, 6, 14, .72);
+  color: #FBF9FF;
+  font-family: var(--font-body);
+  font-size: var(--t-sm);
+  transition: border-color 150ms cubic-bezier(.2,.7,.3,1),
+              box-shadow 150ms cubic-bezier(.2,.7,.3,1);
+}
+
+.card input:not([type="checkbox"]):not([type="radio"]):focus {
+  border-color: var(--gold-500);
+  box-shadow: 0 0 0 3px rgba(217, 182, 92, .32);
+}
+
+.card .submit {
+  height: 50px;
+  border-radius: var(--r-sm);
+  background: linear-gradient(135deg, #F7E7B0, var(--gold-500) 45%, var(--gold-600));
+  color: #1D1406;
+  font-family: var(--font-body);
+  font-size: var(--t-body);
+  font-weight: 700;
+  box-shadow: none;
+  transition: filter 150ms cubic-bezier(.2,.7,.3,1),
+              transform 160ms cubic-bezier(.2,.7,.3,1);
+}
+
+.card .submit:hover { background: linear-gradient(135deg, #F7E7B0, var(--gold-500) 45%, var(--gold-600)); filter: brightness(1.06); }
+.card .submit:active { transform: scale(.98); }
+.card .submit:focus-visible { outline: 2px solid #F3DCA0; outline-offset: 3px; }
+.card .toggle { font-family: var(--font-body); font-size: var(--t-micro); }
+.card input::placeholder { color: rgba(251,249,255,.45); }
+.card footer, .card .error { font-family: var(--font-body); }
+
+/* ---------- ١٥. أزرار الشاشات اللي CSS بتاعها بيتحمّل بعدنا ----------
+   قاعدة أعلى تخصّصًا عشان تتغلب على sale.css / expenses.css اللي بيتحقنوا
+   بعد misk-ui، وتمنع التدرّج البنفسجي-الماجنتا على الأزرار. */
+html body .sale-primary,
+html body .expenses-add,
+html body .settings-save,
+html body .invoice-print,
+html body .sale-mode-tabs button.active,
+html body .expenses-category-chip.active {
+  background: var(--brand-600);
+  color: #FFFFFF;
+  box-shadow: none;
+}
+
+html body .sale-primary:hover:not(:disabled),
+html body .expenses-add:hover:not(:disabled),
+html body .settings-save:hover:not(:disabled) {
+  background: var(--brand-700);
+  filter: none;
+}
+
+html body .sale-mode-tabs button.active:hover,
+html body .expenses-category-chip.active:hover {
+  background: var(--brand-700);
+}
+
+html body .sale-primary:active,
+html body .expenses-add:active,
+html body .settings-save:active {
+  transform: scale(.97);
+}
+
+/* ── ذهبي: حدود الحقول ومربعات الأيقونات (بدل تسريب البنفسجي) ── */
+input:not([type="checkbox"]):not([type="radio"]),
+textarea,
+select,
+.account-menu input:not([type="checkbox"]):not([type="radio"]),
+.account-menu textarea,
+.account-menu select,
+dialog input:not([type="checkbox"]):not([type="radio"]),
+dialog textarea,
+dialog select {
+  border-color: #D6CCB6;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):focus,
+textarea:focus,
+select:focus,
+.account-menu input:focus,
+.account-menu textarea:focus,
+.account-menu select:focus,
+dialog input:focus,
+dialog textarea:focus,
+dialog select:focus {
+  border-color: #75551B;
+  box-shadow: 0 0 0 3px rgba(117, 85, 27, .15);
+  outline: none;
+}
+
+.ico-tile,
+.account-menu .ico-tile,
+dialog .ico-tile {
+  background: #F3EEE2;
+  border-color: rgba(138, 106, 47, .14);
+}
+
+.ico-tile .nav-icon,
+.account-menu .ico-tile .nav-icon,
+dialog .ico-tile .nav-icon {
+  color: #8A6A2F;
+}
+
+
+/* ── بلاطة الأيقونة في القائمة الجانبية والشريط السفلي ── */
+.nav-item .ico-tile,
+.bottom-nav .ico-tile {
+  background: #F3EEE2 !important;
+  border-color: rgba(138, 106, 47, .14) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .08) !important;
+}
+
+.nav-item .ico-tile .nav-icon,
+.bottom-nav .ico-tile .nav-icon {
+  color: #8A6A2F !important;
+}

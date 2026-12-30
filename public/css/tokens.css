@@ -1,0 +1,219 @@
+:root {
+  color-scheme: light;
+  --c1: #6C3BFF;
+  --c2: #8B3DFF;
+  --c3: #E21B6A;
+  --c4: #B62BE0;
+  --c5: #38BDF8;
+  --c6: #00C79B;
+  --c7: #FFB020;
+  --bg: #F7F4FF;
+  --land-bg: #0A0620;
+  --ink: #1A1233;
+  --rail-1: #17103A;
+  --rail-2: #2A1259;
+
+  --surface: #FFFFFF;
+  --surface-2: #F0ECFA;
+  --surface-3: #E8E1F5;
+  --text: var(--ink);
+  --text-muted: #554D67;
+  --text-soft: #716A80;
+  --border: #DCD5E9;
+  --input-bg: #FFFFFF;
+  --focus: #245EDB;
+  --danger: #B42318;
+  --danger-bg: #FEECEB;
+  --warning: #854D0E;
+  --warning-bg: #FFF4D6;
+  --success: #176B3A;
+  --success-bg: #E6F5EA;
+  --white: #FFFFFF;
+  --shadow-sm: 0 2px 8px rgba(25, 15, 55, .07);
+  --shadow-md: 0 8px 28px rgba(25, 15, 55, .10);
+  --shadow-lg: 0 18px 55px rgba(25, 15, 55, .18);
+  --rail-gradient: linear-gradient(155deg, var(--rail-1), var(--rail-2));
+  --brand-gradient: linear-gradient(120deg, var(--c1), var(--c2), var(--c4));
+  --radius-sm: 9px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --font-body: "Cairo", Tahoma, Arial, sans-serif;
+  --font-display: "Rubik", "Cairo", Tahoma, sans-serif;
+  --page-width: 1500px;
+  --rail-width: 248px;
+  --topbar-height: 70px;
+  --bottom-nav-height: 68px;
+}
+
+html[data-theme="dawn"] {
+  --c1: #6C3BFF;
+  --c2: #8B3DFF;
+  --c3: #E21B6A;
+  --c4: #B62BE0;
+  --c5: #38BDF8;
+  --c6: #00C79B;
+  --c7: #FFB020;
+  --bg: #F7F4FF;
+  --land-bg: #0A0620;
+  --ink: #1A1233;
+  --rail-1: #17103A;
+  --rail-2: #2A1259;
+
+  --surface: #FFFFFF;
+  --surface-2: #F0ECFA;
+  --surface-3: #E8E1F5;
+  --text-muted: #554D67;
+  --text-soft: #716A80;
+  --border: #DCD5E9;
+  --input-bg: #FFFFFF;
+  --focus: #245EDB;
+  --shadow-sm: 0 2px 8px rgba(25, 15, 55, .07);
+  --shadow-md: 0 8px 28px rgba(25, 15, 55, .10);
+  --shadow-lg: 0 18px 55px rgba(25, 15, 55, .18);
+}
+
+html[data-theme="night"] {
+  --c1: #2560E6;
+  --c2: #6D4AFF;
+  --c3: #0B6DA8;
+  --c4: #4F46E5;
+  --c5: #22D3EE;
+  --c6: #10B981;
+  --c7: #F59E0B;
+  --bg: #EDF2FE;
+  --land-bg: #070F26;
+  --ink: #0E1A33;
+  --rail-1: #0A1430;
+  --rail-2: #16305F;
+
+  --surface: #FFFFFF;
+  --surface-2: #E9EFFB;
+  --surface-3: #DDE7F8;
+  --text-muted: #3D4D68;
+  --text-soft: #596A85;
+  --border: #CBD7EA;
+  --input-bg: #FFFFFF;
+  --focus: #174DBB;
+  --shadow-sm: 0 2px 8px rgba(10, 25, 55, .08);
+  --shadow-md: 0 8px 28px rgba(10, 25, 55, .12);
+  --shadow-lg: 0 18px 55px rgba(10, 25, 55, .19);
+}
+
+html[data-theme="emerald"] {
+  --c1: #0C855C;
+  --c2: #0B7A6E;
+  --c3: #0B7A57;
+  --c4: #047857;
+  --c5: #2DD4BF;
+  --c6: #10B981;
+  --c7: #F59E0B;
+  --bg: #EDFAF4;
+  --land-bg: #04201A;
+  --ink: #08261E;
+  --rail-1: #05231B;
+  --rail-2: #0B3D2E;
+
+  --surface: #FFFFFF;
+  --surface-2: #E7F5EE;
+  --surface-3: #D6EDE2;
+  --text-muted: #315B4A;
+  --text-soft: #507765;
+  --border: #C5E1D2;
+  --input-bg: #FFFFFF;
+  --focus: #08764F;
+  --shadow-sm: 0 2px 8px rgba(5, 45, 30, .07);
+  --shadow-md: 0 8px 28px rgba(5, 45, 30, .11);
+  --shadow-lg: 0 18px 55px rgba(5, 45, 30, .17);
+}
+
+html[data-theme="warm"] {
+  --c1: #C2410C;
+  --c2: #DC2626;
+  --c3: #9A3412;
+  --c4: #EA580C;
+  --c5: #FDBA74;
+  --c6: #F59E0B;
+  --c7: #FBBF24;
+  --bg: #FFF6EE;
+  --land-bg: #1E0F06;
+  --ink: #2B1608;
+  --rail-1: #2A1206;
+  --rail-2: #4A2210;
+
+  --surface: #FFFFFF;
+  --surface-2: #FFF0E4;
+  --surface-3: #FBE3D1;
+  --text-muted: #70432F;
+  --text-soft: #8A604B;
+  --border: #EBD1BF;
+  --input-bg: #FFFFFF;
+  --focus: #A33A12;
+  --shadow-sm: 0 2px 8px rgba(65, 30, 10, .07);
+  --shadow-md: 0 8px 28px rgba(65, 30, 10, .11);
+  --shadow-lg: 0 18px 55px rgba(65, 30, 10, .17);
+}
+
+html[data-theme="gold"] {
+  --c1: #8A6A2F;
+  --c2: #7A5A22;
+  --c3: #6B4E1C;
+  --c4: #C9A227;
+  --c5: #D4B483;
+  --c6: #0F766E;
+  --c7: #C9A227;
+  --bg: #F4F1EA;
+  --land-bg: #1D3550;
+  --ink: #1E1A13;
+  --rail-1: #2C4A73;
+  --rail-2: #24405F;
+
+  --surface: #FFFFFF;
+  --surface-2: #EDE8DC;
+  --surface-3: #E2DACA;
+  --text-muted: #5B503B;
+  --text-soft: #756A54;
+  --border: #D6CCB6;
+  --input-bg: #FFFFFF;
+  --focus: #75551B;
+  --shadow-sm: 0 2px 8px rgba(45, 35, 15, .07);
+  --shadow-md: 0 8px 28px rgba(45, 35, 15, .11);
+  --shadow-lg: 0 18px 55px rgba(45, 35, 15, .17);
+}
+
+/* Status meanings remain identical in every theme. */
+:root {
+  --danger: #B42318;
+  --danger-bg: #FEECEB;
+  --warning: #854D0E;
+  --warning-bg: #FFF4D6;
+  --success: #176B3A;
+  --success-bg: #E6F5EA;
+  --white: #FFFFFF;
+  --status-low: #B42318;
+  --status-low-bg: #FEECEB;
+  --status-near: #854D0E;
+  --status-near-bg: #FFF4D6;
+  --status-ok: #176B3A;
+  --status-ok-bg: #E6F5EA;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    scroll-behavior: auto;
+  }
+}
+
+
+/* ---------- ربط ألوان البراند بألوان الثيم ----------
+   قبل كده --brand-600 كان بنفسجي ثابت، فالأزرار الأساسية كانت
+   تفضل بنفسجية في كل الثيمات. دلوقتي كل ثيم بيرث لونه. */
+html[data-theme="dawn"],
+html[data-theme="night"],
+html[data-theme="emerald"],
+html[data-theme="warm"],
+html[data-theme="gold"] {
+  --brand-600: var(--c1);
+  --brand-500: color-mix(in srgb, var(--c1) 82%, #FFFFFF);
+  --brand-700: color-mix(in srgb, var(--c1) 86%, #000000);
+}

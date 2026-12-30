@@ -1,0 +1,207 @@
+/* ============================================================
+   مسك — ملف التوكنز (اتجاه التصميم v1)
+   بيتحمّل بعد tokens.css وبيعيد تعريف نفس الأسماء، فالشاشات
+   الحالية بتتأثر من غير أي تغيير في HTML.
+   المصدر: DESIGN-DIRECTION.md
+   ============================================================ */
+
+html,
+html[data-theme="dawn"] {
+  /* ---------- حيادي ---------- */
+  --n-0: #FFFFFF;
+  --n-25: #FCFBFE;
+  --n-50: #F7F4FF;
+  --n-100: #F1ECFA;
+  --n-200: #E4DDF2;
+  --n-300: #D3CAE6;
+  --n-500: #8C84A3;
+  --n-600: #6B6480;
+  --n-700: #4A4460;
+  --n-900: #1A1233;
+
+  /* ---------- العلامة ---------- */
+  --brand-500: #8B3DFF;
+  --brand-600: #6C3BFF;
+  --brand-700: #5B2BE0;
+  --gold-400: #F3DCA0;
+  --gold-500: #D9B65C;
+  --gold-600: #B8862F;
+
+  /* ---------- دلالات ---------- */
+  --success: #176B3A;
+  --success-bg: #E6F5EA;
+  --warning: #854D0E;
+  --warning-bg: #FFF4D6;
+  --danger: #B42318;
+  --danger-bg: #FEECEB;
+  --info: #0B6E93;
+  --info-bg: #E6F6FD;
+
+  /* ---------- أسماء التطبيق الحالية (إعادة تعريف) ---------- */
+  --bg: var(--n-50);
+  --surface: var(--n-0);
+  --surface-2: var(--n-100);
+  --surface-3: var(--n-200);
+  --border: var(--n-200);
+  --border-strong: var(--n-300);
+  --input-bg: var(--n-0);
+
+  --text: var(--n-900);
+  --ink: var(--n-900);
+  --text-muted: var(--n-600);
+  --text-soft: var(--n-500);
+  --focus: var(--brand-600);
+
+  --c1: var(--brand-600);
+  --c2: var(--brand-500);
+  --c3: #C2185B;
+  --c4: #B62BE0;
+  --c5: #0B6E93;
+  --c6: var(--success);
+  --c7: #B8862F;
+
+  --brand-gradient: linear-gradient(120deg, var(--brand-600), var(--brand-500));
+  --gold-gradient: linear-gradient(135deg, var(--gold-400), var(--gold-500) 45%, var(--gold-600));
+
+  /* ---------- مسافات (شبكة ٤) ---------- */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-14: 56px;
+  --s-18: 72px;
+
+  --page-gutter: var(--s-6);
+  --card-pad: var(--s-5);
+  --stack: var(--s-3);
+
+  /* ---------- زوايا ---------- */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
+
+  /* ---------- ظلال (بصبغة بنفسجية) ---------- */
+  --shadow-sm: 0 1px 2px rgba(26, 18, 51, .06), 0 2px 8px rgba(26, 18, 51, .05);
+  --shadow-md: 0 4px 10px rgba(26, 18, 51, .06), 0 12px 28px rgba(26, 18, 51, .08);
+  --shadow-lg: 0 8px 20px rgba(26, 18, 51, .08), 0 24px 56px rgba(26, 18, 51, .12);
+  --focus-ring: 0 0 0 3px rgba(108, 59, 255, .28);
+
+  /* ---------- أنواع ---------- */
+  --font-body: "Cairo", Tahoma, Arial, sans-serif;
+  --font-display: "Cairo", Tahoma, Arial, sans-serif;
+
+  --fs-display: 40px;
+  --fs-h1: 28px;
+  --fs-h2: 22px;
+  --fs-h3: 17px;
+  --fs-body: 15px;
+  --fs-body-sm: 13.5px;
+  --fs-label: 13px;
+  --fs-micro: 11.5px;
+
+  --lh-display: 48px;
+  --lh-h1: 38px;
+  --lh-h2: 32px;
+  --lh-h3: 26px;
+  --lh-body: 26px;
+  --lh-body-sm: 22px;
+  --lh-label: 20px;
+  --lh-micro: 18px;
+
+  /* أسماء مختصرة لسلّم الأنواع اللي ملف الواجهة بيستخدمها */
+  --t-display: var(--fs-display);
+  --t-h1: var(--fs-h1);
+  --t-h2: var(--fs-h2);
+  --t-body: var(--fs-body);
+  --t-sm: var(--fs-body-sm);
+  --t-label: var(--fs-label);
+  --t-micro: var(--fs-micro);
+
+  --fw-regular: 400;
+  --fw-bold: 700;
+  --fw-heavy: 800;
+  --fw-black: 900;
+
+  /* ---------- حركة ---------- */
+  --ease: cubic-bezier(.2, .7, .3, 1);
+  --t-hover: 120ms;
+  --t-enter: 180ms;
+}
+
+/* ---------- موبايل: تصغير سلّم العناوين ---------- */
+@media (max-width: 760px) {
+  html,
+  html[data-theme="dawn"] {
+    --fs-display: 32px;
+    --lh-display: 40px;
+    --fs-h1: 22px;
+    --lh-h1: 32px;
+    --fs-h2: 19px;
+    --lh-h2: 28px;
+    --fs-h3: 16px;
+    --lh-h3: 24px;
+    --fs-body: 15px;
+    --lh-body: 24px;
+
+    --page-gutter: var(--s-4);
+    --card-pad: var(--s-4);
+  }
+}
+
+/* ---------- الوضع الداكن ---------- */
+html[data-theme="midnight"],
+html[data-theme="dawn"][data-mode="dark"] {
+  --bg: #0B0714;
+  --surface: #17112B;
+  --surface-2: #221838;
+  --surface-3: #2C2145;
+  --border: #322550;
+  --border-strong: #433366;
+  --input-bg: #120D22;
+
+  --text: #F6F2FF;
+  --ink: #F6F2FF;
+  --text-muted: #B7AECF;
+  --text-soft: #9A90B8;
+
+  --c1: #7C4DFF;
+  --c2: #C04BFF;
+  --c7: var(--gold-500);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .35), 0 2px 8px rgba(0, 0, 0, .30);
+  --shadow-md: 0 6px 16px rgba(0, 0, 0, .40), 0 16px 40px rgba(0, 0, 0, .35);
+  --shadow-lg: 0 10px 24px rgba(0, 0, 0, .45), 0 28px 64px rgba(0, 0, 0, .40);
+  --focus-ring: 0 0 0 3px rgba(192, 75, 255, .35);
+
+  --success-bg: rgba(23, 107, 58, .22);
+  --warning-bg: rgba(133, 77, 14, .28);
+  --danger-bg: rgba(180, 35, 24, .24);
+  --info-bg: rgba(11, 110, 147, .24);
+}
+
+/* ---------- تطبيق قواعد الجداول والحركة ---------- */
+:where(table) {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

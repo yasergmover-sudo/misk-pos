@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dawn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf7ff">
+  <title>مرحباً بك في مسك</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%236C3BFF'/%3E%3Cpath d='M32 12c7 9 7 15 0 20-7-5-7-11 0-20Zm20 20c-9 7-15 7-20 0 5-7 11-7 20 0ZM32 52c-7-9-7-15 0-20 7 5 7 11 0 20ZM12 32c9-7 15-7 20 0-5 7-11 7-20 0Z' fill='white'/%3E%3C/svg%3E">
+
+
+  <script>
+    (() => {
+      let theme = 'dawn';
+
+      try {
+        const params = new URLSearchParams(location.search);
+        theme = params.get('theme')
+          || localStorage.getItem('misk-theme')
+          || 'dawn';
+      } catch (_) {}
+
+      const allowed = ['dawn', 'night', 'emerald', 'warm', 'gold'];
+      document.documentElement.dataset.theme =
+        allowed.includes(theme) ? theme : 'dawn';
+    })();
+  </script>
+
+  <link rel="stylesheet" href="/css/public.css">
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 18px;
+      background: var(--bg, #faf7ff);
+      color: var(--text, #292333);
+    }
+
+    button {
+      font: inherit;
+    }
+
+    .onboarding {
+      width: 100%;
+      max-width: 510px;
+      text-align: center;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      margin-bottom: 42px;
+      font-size: 23px;
+      font-weight: 700;
+      color: var(--primary, #7954a8);
+    }
+
+    .brand-mark {
+      width: 35px;
+      height: 35px;
+    }
+
+    .slides {
+      position: relative;
+      min-height: 390px;
+    }
+
+    .slide {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      animation: appear .28s ease both;
+    }
+
+    .slide.active {
+      display: flex;
+    }
+
+    .illustration {
+      width: 180px;
+      height: 180px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 32px;
+      border-radius: 28px;
+      background: var(--surface, #fff);
+      box-shadow:
+        0 12px 35px rgba(48, 30, 75, .09),
+        0 2px 8px rgba(48, 30, 75, .04);
+    }
+
+    .illustration img {
+      display: block;
+      width: 116px;
+      height: 116px;
+      object-fit: contain;
+    }
+
+    .slide h1 {
+      margin: 0 0 14px;
+      font-size: clamp(25px, 6vw, 31px);
+      font-weight: 700;
+      line-height: 1.5;
+      color: var(--text, #292333);
+    }
+
+    .slide p {
+      max-width: 365px;
+      margin: 0;
+      font-size: 15px;
+      line-height: 2;
+      color: var(--muted, #777080);
+    }
+
+    .indicators {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 9px;
+      margin: 34px 0 28px;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      padding: 0;
+      border: 0;
+      border-radius: 20px;
+      background: var(--border, #ddd5e7);
+      transition: width .2s ease, background .2s ease;
+    }
+
+    .dot.active {
+      width: 27px;
+      background: var(--primary, #7954a8);
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .btn {
+      min-height: 52px;
+      border: 0;
+      border-radius: 15px;
+      padding: 0 22px;
+      cursor: pointer;
+      font-size: 15px;
+      font-weight: 700;
+      transition: transform .15s ease, opacity .15s ease;
+    }
+
+    .btn:active {
+      transform: scale(.98);
+    }
+
+    .btn-primary {
+      flex: 1;
+      color: #fff;
+      background: linear-gradient(110deg, #7954a8, #ad72c5);
+      box-shadow: 0 6px 17px rgba(121, 84, 168, .2);
+    }
+
+    .btn-skip {
+      min-width: 105px;
+      color: var(--muted, #777080);
+      background: transparent;
+    }
+
+    .btn:focus-visible {
+      outline: 3px solid var(--primary, #7954a8);
+      outline-offset: 3px;
+    }
+
+    @keyframes appear {
+      from {
+        opacity: 0;
+        transform: translateY(9px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @media (max-width: 480px) {
+      body {
+        padding: 20px 18px;
+      }
+
+      .brand {
+        margin-bottom: 35px;
+      }
+
+      .slides {
+        min-height: 365px;
+      }
+
+      .illustration {
+        width: 158px;
+        height: 158px;
+        margin-bottom: 27px;
+      }
+
+      .illustration img {
+        width: 105px;
+        height: 105px;
+      }
+
+      .slide p {
+        font-size: 14px;
+      }
+
+      .indicators {
+        margin-top: 28px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        transition-duration: .01ms !important;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="onboarding">
+
+    <div class="brand" aria-label="مسك">
+      <svg class="brand-mark" viewBox="0 0 40 40" fill="none"
+           xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M15 4H25V9L28 12V32C28 34.2 26.2 36 24 36H16C13.8 36 12 34.2 12 32V12L15 9V4Z"
+              stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M15 4H25M12 15H28M16 23H24"
+              stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <path d="M17 29H23" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round"/>
+      </svg>
+      <span>مسك</span>
+    </div>
+
+    <section class="slides" aria-live="polite">
+
+      <article class="slide active" data-slide="0">
+        <div class="illustration">
+          <img src="/icons/box.webp" alt="" width="116" height="116">
+        </div>
+        <h1>كل حاجة في مكان واحد</h1>
+        <p>
+          منتجاتك ومخزونك وتفاصيل محلك كلها في مكان واحد.
+          تابع كل حاجة بسهولة ومن غير تعقيد.
+        </p>
+      </article>
+
+      <article class="slide" data-slide="1" aria-hidden="true">
+        <div class="illustration">
+          <img src="/icons/cart.webp" alt="" width="116" height="116">
+        </div>
+        <h1>بيع في ثواني</h1>
+        <p>
+          سجّل مبيعاتك بسهولة، واعرف تفاصيل كل عملية.
+          خليك مركز مع عميلك وسيب التنظيم على مسك.
+        </p>
+      </article>
+
+      <article class="slide" data-slide="2" aria-hidden="true">
+        <div class="illustration">
+          <img src="/icons/chart.webp" alt="" width="116" height="116">
+        </div>
+        <h1>اعرف أرقامك</h1>
+        <p>
+          تابع مبيعاتك ومخزونك وأداء محلك.
+          قراراتك تبقى مبنية على أرقام واضحة.
+        </p>
+      </article>
+
+    </section>
+
+    <div class="indicators" role="group" aria-label="صفحات التعريف">
+      <span class="dot active" aria-label="الشاشة الأولى"></span>
+      <span class="dot" aria-label="الشاشة الثانية"></span>
+      <span class="dot" aria-label="الشاشة الثالثة"></span>
+    </div>
+
+    <div class="actions">
+      <button class="btn btn-primary" id="nextBtn" type="button">
+        التالي
+      </button>
+      <button class="btn btn-skip" id="skipBtn" type="button">
+        تخطي
+      </button>
+    </div>
+
+  </main>
+
+  <script>
+    (() => {
+      const slides = [...document.querySelectorAll('.slide')];
+      const dots = [...document.querySelectorAll('.dot')];
+      const nextBtn = document.getElementById('nextBtn');
+      const skipBtn = document.getElementById('skipBtn');
+
+      let current = 0;
+
+      function finish() {
+        try {
+          localStorage.setItem('misk-onboarded', '1');
+        } catch (_) {}
+
+        location.href = '/login.html';
+      }
+
+      function showSlide(index) {
+        current = index;
+
+        slides.forEach((slide, i) => {
+          const active = i === index;
+          slide.classList.toggle('active', active);
+          slide.setAttribute('aria-hidden', String(!active));
+        });
+
+        dots.forEach((dot, i) => {
+          dot.classList.toggle('active', i === index);
+        });
+
+        nextBtn.textContent =
+          index === slides.length - 1 ? 'ابدأ الاستخدام' : 'التالي';
+
+        skipBtn.hidden = index === slides.length - 1;
+      }
+
+      nextBtn.addEventListener('click', () => {
+        if (current === slides.length - 1) {
+          finish();
+          return;
+        }
+
+        showSlide(current + 1);
+      });
+
+      skipBtn.addEventListener('click', finish);
+    })();
+  </script>
+</body>
+</html>

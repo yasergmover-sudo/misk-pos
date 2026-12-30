@@ -1,0 +1,242 @@
+/* مودال إضافة/تعديل منتج — بيستخدم توكنز الموقع (tokens.css) وكلاسات الحقول الموجودة */
+
+dialog.pf-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: 16px auto auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-md, 0 8px 28px rgba(25, 15, 55, .18));
+  overflow: hidden;
+}
+
+dialog.pf-dialog::backdrop {
+  background: rgba(23, 16, 58, .45);
+}
+
+dialog.pf-dialog form {
+  display: grid;
+  gap: 10px;
+  max-height: calc(100dvh - 34px);
+  padding: 0 22px 18px;
+  overflow-y: auto;
+  font-family: inherit;
+}
+
+dialog.pf-dialog h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 20px 0 10px;
+  background: var(--surface);
+  margin: 0 -22px 2px;
+  padding-inline: 22px;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+dialog.pf-dialog label {
+  display: grid;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+dialog.pf-dialog input,
+dialog.pf-dialog select {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--input-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+dialog.pf-dialog input:focus,
+dialog.pf-dialog select:focus {
+  border-color: var(--c1);
+  box-shadow: 0 0 0 3px rgba(108, 59, 255, .18);
+}
+
+dialog.pf-dialog input[inputmode="decimal"] {
+  text-align: start;
+}
+
+dialog.pf-dialog p[role="alert"] {
+  min-height: 0;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+dialog.pf-dialog p[role="alert"]:empty {
+  display: none;
+}
+
+dialog.pf-dialog button {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+dialog.pf-dialog button[type="submit"] {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--c1), var(--c2));
+  color: #FFFFFF;
+}
+
+dialog.pf-dialog button[type="submit"]:disabled {
+  opacity: .65;
+  cursor: progress;
+}
+
+dialog.pf-dialog button[type="button"]:hover,
+dialog.pf-dialog button[type="submit"]:not(:disabled):hover {
+  filter: brightness(1.05);
+}
+
+@media (max-width: 480px) {
+  dialog.pf-dialog {
+    width: calc(100vw - 20px);
+    max-height: calc(100dvh - 24px);
+  }
+
+  dialog.pf-dialog form {
+    max-height: calc(100dvh - 26px);
+    padding: 16px 14px 14px;
+  }
+}
+
+/* product image section (moved from stock.css — لازم يتحمّل على صفحة المنتجات) */
+.product-image-section {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  color: var(--text, #1f2937);
+}
+
+.product-image-preview {
+  width: 96px;
+  height: 96px;
+  flex: 0 0 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+
+.product-image-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.product-image-preview img[hidden] {
+  display: none;
+}
+
+.product-image-empty[hidden] {
+  display: none;
+}
+
+.product-image-empty {
+  color: var(--muted, #6b7280);
+  font-size: 12px;
+  text-align: center;
+}
+
+.product-image-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.product-image-actions button {
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: var(--text, #1f2937);
+  cursor: pointer;
+}
+
+.product-image-actions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.product-image-spinner {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.product-image-spinner[hidden] {
+  display: none;
+}
+
+.product-image-spinner::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border, #e5e7eb);
+  border-top-color: var(--text, #1f2937);
+  border-radius: 50%;
+  animation: product-image-spin 0.7s linear infinite;
+}
+
+@keyframes product-image-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 480px) {
+  dialog.pf-dialog form {
+    padding: 16px 14px 14px;
+  }
+
+  dialog.pf-dialog h3 {
+    box-sizing: border-box;
+    width: 100%;
+    margin-inline: -14px;
+    padding-inline: 14px;
+  }
+}

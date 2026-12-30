@@ -1,0 +1,201 @@
+/* فاتورة البيع: عرض + طباعة — على نفس توكنز الموقع */
+
+dialog.invoice-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: 16px auto auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 28px rgba(25, 15, 55, .18);
+  overflow: hidden;
+}
+
+dialog.invoice-dialog::backdrop {
+  background: rgba(23, 16, 58, .45);
+}
+
+.invoice-sheet {
+  display: grid;
+  gap: 14px;
+  max-height: calc(100dvh - 34px);
+  padding: 20px;
+  overflow-y: auto;
+  font-family: inherit;
+}
+
+.invoice-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.invoice-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.invoice-head p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.invoice-meta {
+  display: grid;
+  gap: 2px;
+  color: var(--text-soft);
+  font-size: 12px;
+  text-align: end;
+}
+
+.invoice-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.invoice-table th,
+.invoice-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+}
+
+.invoice-table th {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.invoice-table .numeric,
+.invoice-table .money {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+}
+
+.invoice-empty {
+  color: var(--text-muted);
+  text-align: center !important;
+}
+
+.invoice-totals {
+  display: grid;
+  gap: 6px;
+  padding-top: 4px;
+  font-size: 13px;
+}
+
+.invoice-totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-muted);
+}
+
+.invoice-totals strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+}
+
+.invoice-total-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-weight: 700;
+}
+
+.invoice-total-row strong {
+  font-size: 15px;
+}
+
+.invoice-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.invoice-actions button {
+  flex: 1;
+  min-height: 40px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.invoice-actions .invoice-print {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--c1), var(--c2));
+  color: #FFFFFF;
+}
+
+@media (max-width: 480px) {
+  dialog.invoice-dialog {
+    width: calc(100vw - 20px);
+    max-height: calc(100dvh - 24px);
+  }
+
+  .invoice-sheet {
+    padding: 16px 14px;
+    max-height: calc(100dvh - 26px);
+  }
+
+  .invoice-table th:nth-child(3),
+  .invoice-table td:nth-child(3) {
+    display: none;
+  }
+}
+
+/* الطباعة: الفاتورة لوحدها على الورق */
+@media print {
+  html,
+  body {
+    background: #FFFFFF !important;
+  }
+
+  body > *:not(dialog.invoice-dialog) {
+    display: none !important;
+  }
+
+  dialog.invoice-dialog::backdrop {
+    background: none !important;
+  }
+
+  dialog.invoice-dialog {
+    position: static;
+    width: 100%;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .invoice-sheet {
+    max-height: none;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .invoice-actions {
+    display: none;
+  }
+
+  .invoice-table th,
+  .invoice-table td {
+    color: #000;
+    border-color: #999;
+  }
+}

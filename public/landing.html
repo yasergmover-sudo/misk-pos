@@ -1,0 +1,165 @@
+<!-- public/landing.html -->
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f4ff">
+  <meta name="description" content="مسك - مخزون محل عطور، أصناف، بيع، مصاريف، وتقارير في مكان واحد.">
+  <title>مسك | إدارة محل العطور</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%236C3BFF'/%3E%3Cpath d='M32 12c7 9 7 15 0 20-7-5-7-11 0-20Zm20 20c-9 7-15 7-20 0 5-7 11-7 20 0ZM32 52c-7-9-7-15 0-20 7 5 7 11 0 20ZM12 32c9-7 15-7 20 0-5 7-11 7-20 0Z' fill='white'/%3E%3C/svg%3E">
+
+
+  <script>
+    (() => {
+      const validThemes = ['dawn', 'night', 'emerald', 'warm', 'gold'];
+      let selected = 'dawn';
+      let fromUrl = false;
+
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const requested = params.get('theme');
+
+        if (validThemes.includes(requested)) {
+          selected = requested;
+          fromUrl = true;
+        } else {
+          const saved = localStorage.getItem('misk-theme');
+          if (validThemes.includes(saved)) selected = saved;
+        }
+      } catch {
+        selected = 'dawn';
+      }
+
+      document.documentElement.dataset.theme = selected;
+
+      if (!fromUrl) {
+        try {
+          localStorage.setItem('misk-theme', selected);
+        } catch {
+          // The page can still use the selected theme for this visit.
+        }
+      }
+    })();
+  </script>
+
+  <link rel="stylesheet" href="/css/fonts.css">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/public.css">
+</head>
+
+<body>
+  <div class="public-shell">
+    <header class="public-header">
+      <a class="public-brand" href="/" aria-label="مسك - الرئيسية">
+        <span class="public-brand-mark" aria-hidden="true">م</span>
+        <span>مسك</span>
+      </a>
+
+      <nav class="public-header-actions" aria-label="التنقل">
+        <a class="public-login-link" href="/login.html">الدخول</a>
+        <a class="public-start-small" href="/onboarding.html">ابدأ</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="public-hero">
+        <div class="public-hero-content">
+          <span class="public-eyebrow">إدارة محل العطور ببساطة</span>
+          <h1>مسك</h1>
+          <p class="public-hero-description">
+            مخزون محل عطور — أصناف، بيع، مصاريف، وتقارير في مكان واحد
+          </p>
+
+          <div class="public-hero-actions">
+            <a class="public-button public-button-primary" href="/onboarding.html">
+              ابدأ
+            </a>
+            <a class="public-button public-button-secondary" href="/login.html">
+              الدخول
+            </a>
+          </div>
+        </div>
+
+        <div class="public-hero-art" aria-hidden="true">
+          <div class="public-art-orbit public-art-orbit-one"></div>
+          <div class="public-art-orbit public-art-orbit-two"></div>
+          <div class="public-art-glow"></div>
+          <div class="public-art-card">
+            <span class="public-art-symbol">م</span>
+            <span class="public-art-name">مسك</span>
+            <span class="public-art-caption">كل تفاصيل محلك في مكان واحد</span>
+          </div>
+          <span class="public-art-dot public-art-dot-one"></span>
+          <span class="public-art-dot public-art-dot-two"></span>
+          <span class="public-art-dot public-art-dot-three"></span>
+        </div>
+      </section>
+
+      <section class="public-features" aria-labelledby="features-title">
+        <div class="public-section-heading">
+          <span class="public-eyebrow">إدارة أوضح</span>
+          <h2 id="features-title">كل اللي تحتاجه في مكان واحد</h2>
+          <p>أدوات أساسية تساعدك تتابع شغلك اليومي من شاشة واحدة.</p>
+        </div>
+
+        <div class="public-feature-grid">
+          <article class="public-feature-card">
+            <span class="ico-tile">
+              <img src="/icons/box.webp" alt="" width="26" height="26">
+            </span>
+            <h3>المخزون</h3>
+            <p>تابع الأصناف والكميات وحالة المخزون بسهولة.</p>
+          </article>
+
+          <article class="public-feature-card">
+            <span class="ico-tile">
+              <img src="/icons/cart.webp" alt="" width="26" height="26">
+            </span>
+            <h3>البيع</h3>
+            <p>سجّل المبيعات وتابع تفاصيل كل عملية بيع.</p>
+          </article>
+
+          <article class="public-feature-card">
+            <span class="ico-tile">
+              <img src="/icons/chart.webp" alt="" width="26" height="26">
+            </span>
+            <h3>التقارير</h3>
+            <p>راجع ملخصات المبيعات والمصاريف وأداء المحل.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="public-stats" aria-label="معلومات عن النظام">
+        <div class="public-stat">
+          <strong><bdi class="num" dir="ltr">٢٢٩</bdi></strong>
+          <span>صنف</span>
+        </div>
+        <div class="public-stat">
+          <strong><bdi class="num" dir="ltr">٢٣</bdi></strong>
+          <span>جدول</span>
+        </div>
+        <div class="public-stat">
+          <strong>ورديات وكاشير</strong>
+          <span>متابعة تشغيل المحل</span>
+        </div>
+      </section>
+
+      <section class="public-final-cta">
+        <div>
+          <h2>ابدأ تنظيم شغلك مع مسك</h2>
+          <p>خطوة واحدة تفصلك عن إدارة أوضح لمحل العطور.</p>
+        </div>
+        <a class="public-button public-button-primary" href="/onboarding.html">
+          ابدأ الآن
+        </a>
+      </section>
+    </main>
+
+    <footer class="public-footer">
+      <a class="public-footer-brand" href="/">مسك</a>
+      <p>إدارة محل العطور في مكان واحد.</p>
+    </footer>
+  </div>
+</body>
+</html>

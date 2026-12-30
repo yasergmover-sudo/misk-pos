@@ -1,0 +1,437 @@
+.products-panel {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.products-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 15px;
+}
+
+.products-search {
+  flex: 1 1 300px;
+  min-width: 0;
+  align-self: flex-start;
+}
+
+.products-search input {
+  width: 100%;
+  min-height: 43px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--input-bg);
+  color: var(--text);
+}
+
+.products-count {
+  display: inline-flex;
+  align-items: center;
+  flex-flow: row nowrap;
+  gap: 8px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.products-count strong {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand-600) 12%, var(--surface-2));
+  color: var(--brand-600);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.products-table-wrap {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-sizing: border-box;
+}
+
+.products-table {
+  width: 100%;
+  min-width: max-content;
+  border-collapse: collapse;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.products-table th,
+.products-table td {
+  padding: 12px 13px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+  vertical-align: middle;
+}
+
+@media (max-width: 600px) {
+  .products-table-wrap {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .products-table {
+    width: max-content;
+    min-width: 100%;
+  }
+}
+
+.products-table .numeric,
+.products-table .money {
+  text-align: right;
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.products-name {
+  display: table-cell;
+}
+
+.products-name strong,
+.products-name span {
+  display: block;
+}
+
+.products-name strong {
+  font-weight: 700;
+}
+
+.products-name span {
+  margin-top: 2px;
+  color: var(--text-soft);
+  font-size: 11px;
+}
+
+.products-empty-cell {
+  padding: 28px !important;
+  color: var(--text-muted) !important;
+  text-align: center;
+}
+
+.products-loading,
+.products-error {
+  padding: 25px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.products-error {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.products-error button {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--c1);
+  color: white;
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .products-panel {
+    padding: 12px;
+  }
+
+  .products-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .products-table th,
+  .products-table td {
+    padding: 10px;
+    font-size: 12px;
+  }
+}
+
+/* موبايل: جدول المنتجات كروت */
+@media (max-width: 760px) {
+  .products-table-wrap { overflow-x: visible; }
+
+  .products-table,
+  .products-table tbody,
+  .products-table tr,
+  .products-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .products-table thead { display: none; }
+
+  .products-table tr {
+    margin-bottom: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .products-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+    border: 0;
+    font-size: 13px;
+    text-align: right;
+  }
+
+  .products-table td::before {
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .products-table td:nth-child(1) {
+    display: block;
+    padding-bottom: 8px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .products-table td:nth-child(1)::before { content: none; }
+  .products-table td:nth-child(2)::before { content: "التصنيف"; }
+  .products-table td:nth-child(3)::before { content: "الرصيد"; }
+  .products-table td:nth-child(4)::before { content: "سعر البيع"; }
+  .products-table td:nth-child(5)::before { content: "تكلفة الوحدة"; }
+  .products-table td:nth-child(6)::before { content: none; }
+}
+
+/* تصحيح: في العمود الرأسي flex-basis بيتحسب ارتفاع، فبنلغيه */
+@media (max-width: 760px) {
+  .products-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .products-search {
+    flex: 0 0 auto;
+    width: 100%;
+    height: auto;
+  }
+}
+
+/* أزرار إدارة المنتج: جديد / تعديل / حذف */
+.products-new {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--c1);
+  border-radius: 12px;
+  background: var(--c1);
+  color: #FFFFFF;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.products-new:hover {
+  filter: brightness(1.06);
+}
+
+.products-stockin-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.products-edit,
+.products-delete {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.products-delete {
+  border-color: rgba(226, 27, 106, .35);
+  color: #C21A5C;
+}
+
+.products-edit:hover,
+.products-delete:hover {
+  filter: brightness(.97);
+}
+
+@media (max-width: 760px) {
+  .page-heading {
+    flex-wrap: wrap;
+  }
+
+  .products-new {
+    width: 100%;
+  }
+}
+
+/* وضوح الفاصلة العشرية العربية (٫) في الأرقام */
+.products-table .numeric,
+.products-table .money {
+  letter-spacing: .02em;
+}
+
+/* ===== إيقاف الصنف + معاينة الحذف (البند ٣) ===== */
+.products-badge {
+  display: inline-block;
+  width: auto;
+  max-width: none;
+  margin-inline-start: 6px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill, 999px);
+  background: var(--warning-bg, #fff4e5);
+  color: var(--warning, #8a5a00);
+  font-size: var(--fs-micro, 11px);
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+tr.is-inactive .products-name strong {
+  color: var(--text-muted, #6b6478);
+}
+
+tr.is-inactive td {
+  opacity: 0.75;
+}
+
+.products-toggle {
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong, #d9d2e6);
+  border-radius: var(--radius-sm, 10px);
+  background: transparent;
+  color: var(--text, #25212d);
+  font: inherit;
+  font-size: var(--fs-label, 12px);
+  cursor: pointer;
+}
+
+.products-toggle:hover {
+  border-color: var(--c1, #7962c8);
+  color: var(--c1, #5b46a8);
+}
+
+.products-dialog {
+  width: min(480px, 92vw);
+  padding: 18px;
+  border: 1px solid var(--border, #eae6ef);
+  border-radius: var(--radius-lg, 16px);
+  background: var(--surface, #fff);
+  color: var(--text, #25212d);
+}
+
+.products-dialog::backdrop {
+  background: rgba(24, 18, 40, 0.45);
+}
+
+.products-dialog h3 {
+  margin: 0 0 6px;
+  font-size: var(--fs-h3, 18px);
+}
+
+.products-dialog-hint,
+.products-dialog-note {
+  margin: 0 0 10px;
+  font-size: var(--fs-label, 12px);
+  color: var(--text-muted, #6b6478);
+}
+
+.products-usage {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.products-usage li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm, 10px);
+  background: var(--surface-2, #f7f4fb);
+  font-size: var(--fs-label, 13px);
+}
+
+.products-dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.products-danger,
+.products-primary,
+.products-cancel {
+  padding: 10px 16px;
+  border-radius: var(--radius-sm, 10px);
+  font: inherit;
+  font-size: var(--fs-label, 13px);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.products-danger {
+  border: 0;
+  background: var(--danger, #b00020);
+  color: #fff;
+}
+
+.products-primary {
+  border: 0;
+  background: var(--c1, #7962c8);
+  color: #fff;
+}
+
+.products-cancel {
+  border: 1px solid var(--border-strong, #d9d2e6);
+  background: transparent;
+  color: var(--text, #25212d);
+}
+
+/* الشارة جوه سطر النوع: مايتأثرش بقاعدة .products-name span */
+.products-name .products-badge {
+  display: inline-block;
+  width: auto;
+  margin-top: 0;
+  vertical-align: middle;
+}
