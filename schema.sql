@@ -1,0 +1,404 @@
+-- Consolidated schema: base schema + migrations 001–012.
+-- Fresh installs must change the admin password from the app after first login.
+
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS products (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL
+    CHECK (kind IN ('oil', 'bottle', 'supply', 'resale')),
+  unit TEXT NOT NULL DEFAULT '',
+  stock_qty REAL NOT NULL DEFAULT 0 CHECK (stock_qty >= 0),
+  cost_per_unit REAL NOT NULL DEFAULT 0 CHECK (cost_per_unit >= 0),
+  sale_price REAL NOT NULL DEFAULT 0 CHECK (sale_price >= 0),
+  size_ml REAL,
+  category TEXT NOT NULL DEFAULT '',
+  min_qty REAL NOT NULL DEFAULT 0 CHECK (min_qty >= 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  avg_cost REAL NOT NULL DEFAULT 0,
+  last_cost REAL NOT NULL DEFAULT 0,
+  pack_unit TEXT NOT NULL DEFAULT '',
+  pack_factor REAL NOT NULL DEFAULT 0,
+  pack_price REAL NOT NULL DEFAULT 0,
+  allow_pack_break INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  description TEXT NOT NULL DEFAULT '',
+  image_key TEXT NOT NULL DEFAULT '',
+  rev TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_products_kind
+ON products(kind);
+
+CREATE INDEX IF NOT EXISTS idx_products_category
+ON products(category);
+
+CREATE INDEX IF NOT EXISTS idx_products_name
+ON products(name);
+
+CREATE INDEX IF NOT EXISTS idx_products_active
+ON products(active);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  user_id INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_expires
+ON sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS sales (
+  id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  total REAL NOT NULL DEFAULT 0,
+  subtotal REAL NOT NULL DEFAULT 0,
+  cost REAL NOT NULL DEFAULT 0,
+  profit REAL NOT NULL DEFAULT 0,
+  discount REAL NOT NULL DEFAULT 0,
+  override INTEGER NOT NULL DEFAULT 0
+    CHECK (override IN (0, 1)),
+  customer_id INTEGER,
+  paid REAL NOT NULL DEFAULT 0,
+  remaining REAL NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_sales_created_at
+ON sales(created_at);
+
+CREATE INDEX IF NOT EXISTS idx_sales_customer
+ON sales(customer_id);
+
+CREATE TABLE IF NOT EXISTS sale_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sale_id TEXT NOT NULL,
+  product_id INTEGER,
+  type TEXT NOT NULL,
+  name TEXT NOT NULL,
+  qty REAL NOT NULL CHECK (qty > 0),
+  price REAL NOT NULL CHECK (price >= 0),
+  cost REAL NOT NULL DEFAULT 0 CHECK (cost >= 0),
+  line_total REAL NOT NULL DEFAULT 0,
+  oils TEXT NOT NULL DEFAULT '[]',
+  bottle_id INTEGER,
+  bag_qty REAL NOT NULL DEFAULT 0,
+  bag_id INTEGER,
+  alcohol_g REAL NOT NULL DEFAULT 0,
+  alcohol_id INTEGER,
+  unit_kind TEXT NOT NULL DEFAULT 'base',
+  factor REAL NOT NULL DEFAULT 1,
+  base_qty REAL NOT NULL DEFAULT 0,
+  FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE,
+  FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL,
+  FOREIGN KEY (bottle_id) REFERENCES products(id) ON DELETE SET NULL,
+  FOREIGN KEY (bag_id) REFERENCES products(id) ON DELETE SET NULL,
+  FOREIGN KEY (alcohol_id) REFERENCES products(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sale_items_sale
+ON sale_items(sale_id);
+
+CREATE INDEX IF NOT EXISTS idx_sale_items_product
+ON sale_items(product_id);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  category TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_expenses_created_at
+ON expenses(created_at);
+
+CREATE INDEX IF NOT EXISTS idx_expenses_category
+ON expenses(category);
+
+CREATE TABLE IF NOT EXISTS expense_categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL,
+  movement_type TEXT NOT NULL
+    CHECK (movement_type IN ('stock_in', 'sale', 'purchase', 'return', 'adjustment')),
+  qty REAL NOT NULL,
+  unit_cost REAL,
+  reference_id TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_stock_movements_product
+ON stock_movements(product_id, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_stock_movements_reference
+ON stock_movements(reference_id);
+
+CREATE TABLE IF NOT EXISTS returns (
+  id TEXT PRIMARY KEY,
+  sale_id TEXT NOT NULL,
+  total REAL NOT NULL DEFAULT 0 CHECK (total >= 0),
+  cost REAL NOT NULL DEFAULT 0 CHECK (cost >= 0),
+  reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'posted'
+    CHECK (status IN ('posted', 'canceled')),
+  created_at TEXT NOT NULL,
+  customer_id INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_returns_sale
+ON returns(sale_id);
+
+CREATE INDEX IF NOT EXISTS idx_returns_created_at
+ON returns(created_at);
+
+CREATE TABLE IF NOT EXISTS return_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  return_id TEXT NOT NULL,
+  sale_item_id INTEGER NOT NULL,
+  product_id INTEGER,
+  type TEXT NOT NULL DEFAULT 'item',
+  name TEXT NOT NULL DEFAULT '',
+  qty REAL NOT NULL CHECK (qty > 0),
+  price REAL NOT NULL DEFAULT 0 CHECK (price >= 0),
+  cost REAL NOT NULL DEFAULT 0 CHECK (cost >= 0),
+  restocked INTEGER NOT NULL DEFAULT 1
+    CHECK (restocked IN (0, 1)),
+  created_at TEXT NOT NULL,
+  unit_kind TEXT NOT NULL DEFAULT 'base',
+  factor REAL NOT NULL DEFAULT 1,
+  base_qty REAL NOT NULL DEFAULT 0,
+  FOREIGN KEY (return_id) REFERENCES returns(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_return_items_return
+ON return_items(return_id);
+
+CREATE INDEX IF NOT EXISTS idx_return_items_sale_item
+ON return_items(sale_item_id);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  number TEXT NOT NULL DEFAULT '',
+  supplier_id INTEGER,
+  purchase_date TEXT NOT NULL,
+  subtotal REAL NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
+  discount REAL NOT NULL DEFAULT 0 CHECK (discount >= 0),
+  total REAL NOT NULL DEFAULT 0 CHECK (total >= 0),
+  paid REAL NOT NULL DEFAULT 0 CHECK (paid >= 0),
+  remaining REAL NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL DEFAULT 'cash'
+    CHECK (payment_method IN ('cash', 'credit', 'transfer')),
+  status TEXT NOT NULL DEFAULT 'open'
+    CHECK (status IN ('open', 'partial', 'received', 'canceled')),
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_purchases_supplier
+ON purchases(supplier_id);
+
+CREATE INDEX IF NOT EXISTS idx_purchases_date
+ON purchases(purchase_date);
+
+CREATE TABLE IF NOT EXISTS purchase_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  purchase_id INTEGER NOT NULL,
+  product_id INTEGER NOT NULL,
+  qty REAL NOT NULL CHECK (qty > 0),
+  received_qty REAL NOT NULL DEFAULT 0 CHECK (received_qty >= 0),
+  unit_cost REAL NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  line_total REAL NOT NULL DEFAULT 0 CHECK (line_total >= 0),
+  FOREIGN KEY (purchase_id) REFERENCES purchases(id) ON DELETE CASCADE,
+  FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_purchase_items_purchase
+ON purchase_items(purchase_id);
+
+CREATE INDEX IF NOT EXISTS idx_purchase_items_product
+ON purchase_items(product_id);
+
+CREATE TABLE IF NOT EXISTS customers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  balance REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS customer_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL,
+  sale_id TEXT,
+  amount REAL NOT NULL CHECK (amount > 0),
+  method TEXT NOT NULL DEFAULT 'cash'
+    CHECK (method IN ('cash', 'transfer')),
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_customer_payments_customer
+ON customer_payments(customer_id);
+
+CREATE INDEX IF NOT EXISTS idx_customer_payments_sale
+ON customer_payments(sale_id);
+
+CREATE INDEX IF NOT EXISTS idx_customer_payments_date
+ON customer_payments(created_at);
+
+CREATE TABLE IF NOT EXISTS product_images (
+  product_id TEXT PRIMARY KEY,
+  mime TEXT NOT NULL,
+  bytes BLOB NOT NULL,
+  rev TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'cashier'
+    CHECK (role IN ('manager', 'cashier')),
+  active INTEGER NOT NULL DEFAULT 1,
+  must_change_password INTEGER NOT NULL DEFAULT 0
+    CHECK (must_change_password IN (0, 1)),
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_username
+ON users(username);
+
+CREATE TABLE IF NOT EXISTS refunds (
+  id TEXT PRIMARY KEY,
+  sale_id TEXT NOT NULL,
+  return_id TEXT NOT NULL,
+  customer_id INTEGER,
+  amount REAL NOT NULL CHECK (amount > 0),
+  method TEXT NOT NULL DEFAULT 'cash'
+    CHECK (method IN ('cash', 'transfer')),
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_refunds_sale_id
+ON refunds(sale_id);
+
+CREATE INDEX IF NOT EXISTS idx_refunds_return_id
+ON refunds(return_id);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL,
+  ip TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_login_attempts_username_ip_created_at
+ON login_attempts (username, ip, created_at);
+
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY,
+  token TEXT NOT NULL UNIQUE,
+  purpose TEXT NOT NULL,
+  target TEXT NOT NULL,
+  approved_by INTEGER,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_approvals_token
+ON approvals(token);
+
+CREATE INDEX IF NOT EXISTS idx_approvals_purpose_target
+ON approvals(purpose, target);
+
+CREATE TRIGGER IF NOT EXISTS products_stock_nonnegative_insert
+BEFORE INSERT ON products
+WHEN NEW.stock_qty < 0
+BEGIN
+  SELECT RAISE(ABORT, 'negative_stock');
+END;
+
+CREATE TRIGGER IF NOT EXISTS products_stock_nonnegative_update
+BEFORE UPDATE OF stock_qty ON products
+WHEN NEW.stock_qty < 0
+BEGIN
+  SELECT RAISE(ABORT, 'negative_stock');
+END;
+
+INSERT OR IGNORE INTO expense_categories (name) VALUES
+  ('إيجار'),
+  ('كهرباء ومياه'),
+  ('مرتبات'),
+  ('نقل'),
+  ('صيانة'),
+  ('أخرى');
+
+INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES
+  ('admin_username', 'admin', datetime('now')),
+  ('admin_password_hash', 'REPLACE_WITH_YOUR_OWN_HASH', datetime('now'));
+
+DELETE FROM settings
+WHERE key IN ('admin_password', 'ADMIN_PASSWORD_HASH', 'password');
+
+INSERT OR IGNORE INTO users (
+  username,
+  password_hash,
+  role,
+  active,
+  must_change_password,
+  created_at
+)
+SELECT
+  COALESCE(NULLIF(TRIM(u.value), ''), 'admin'),
+  p.value,
+  'manager',
+  1,
+  1,
+  datetime('now')
+FROM settings u
+CROSS JOIN settings p
+WHERE u.key = 'admin_username'
+  AND p.key = 'admin_password_hash'
+  AND TRIM(COALESCE(p.value, '')) <> ''
+  AND EXISTS (
+    SELECT 1
+    FROM settings
+    WHERE key = 'admin_username'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM settings
+    WHERE key = 'admin_password_hash'
+  );

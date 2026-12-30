@@ -1,4 +1,3 @@
-
 // public/pages/settings.js
 
 import { toArabicDigits, parseNum } from '/js/number-input.js';
@@ -8,7 +7,6 @@ import { isManager } from '../js/role.js';
 'use strict';
 
 const TAB_STORAGE_KEY = 'misk-settings-tab';
-const THEME_STORAGE_KEY = 'misk-theme';
 
 const TABS = [
   { id: 'identity', label: 'هوية المحل', manager: true },
@@ -21,15 +19,28 @@ let activeContainer = null;
 let currentState = null;
 let originalSettings = null;
 let draftSettings = null;
+
 let clickHandler = null;
 let inputHandler = null;
+let submitHandler = null;
 let keydownHandler = null;
 let themeChangeHandler = null;
+
 let loading = false;
 let loadError = '';
 let dirty = false;
 let currentTab = 'identity';
 let managerMode = false;
+
+let users = [];
+let usersLoaded = false;
+let usersLoading = false;
+let usersError = '';
+let usersFeedback = '';
+let usersFeedbackError = false;
+let usersBusy = false;
+let usersRequestId = 0;
+let passwordUserId = null;
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -375,8 +386,236 @@ function renderAppearance() {
   `;
 }
 
+function getUserErrorMessage(code, status) {
+  const messages = {
+    username_taken: 'اسم المستخدم ده مستخدم بالفعل. اختار اسم تاني.',
+    invalid_username: 'اسم المستخدم غير صالح. راجع الاسم وحاول تاني.',
+    invalid_password: 'كلمة السر لازم تكون ٨ أحرف على الأقل.',
+    invalid_role: 'نوع المستخدم غير صالح.',
+    invalid_credentials: 'كلمة السر الحالية غير صحيحة.',
+    last_manager: 'مينفعش تعطيل آخر مدير في المحل.',
+    self_deactivate: 'مينفعش تعطّل حسابك الحالي.'
+  };
+
+  if (messages[code]) return messages[code];
+
+  if (status === 401) return 'بيانات تسجيل الدخول غير صحيحة.';
+  if (status === 403) return 'مش مسموح لك بتنفيذ العملية دي.';
+  if (status === 404) return 'المستخدم المطلوب مش موجود.';
+  if (status === 409) return 'مينفعش تنفيذ العملية بسبب تعارض في بيانات المستخدمين.';
+
+  return 'حصل خطأ أثناء تنفيذ العملية. حاول تاني.';
+}
+
+function isUserActive(user) {
+  return Number(user?.active) === 1;
+}
+
+function renderUserPasswordForm(user) {
+  if (String(passwordUserId) !== String(user.id)) {
+    return '';
+  }
+
+  return `
+    <form
+      class="settings-fields"
+      data-user-password-form
+      data-user-id="${escapeHtml(user.id)}"
+    >
+      <div class="settings-field settings-field-full">
+        <label for="user-new-password-${escapeHtml(user.id)}">
+          كلمة السر الجديدة
+        </label>
+        <input
+          id="user-new-password-${escapeHtml(user.id)}"
+          name="new_password"
+          type="password"
+          minlength="8"
+          autocomplete="new-password"
+          placeholder="٨ أحرف على الأقل"
+          required
+          ${usersBusy ? 'disabled' : ''}
+        >
+        <span class="settings-field-hint">
+          كلمة السر لا تظهر بعد الحفظ.
+        </span>
+      </div>
+
+      <div class="settings-card-actions">
+        <button
+          class="settings-primary-button"
+          type="submit"
+          ${usersBusy ? 'disabled' : ''}
+        >حفظ كلمة السر</button>
+
+        <button
+          class="settings-secondary-button"
+          type="button"
+          data-action="user-password-cancel"
+          ${usersBusy ? 'disabled' : ''}
+        >إلغاء</button>
+      </div>
+    </form>
+  `;
+}
+
+function renderUsersList() {
+  if (usersLoading) {
+    return `
+      <div class="settings-empty" role="status">
+        جاري تحميل المستخدمين...
+      </div>
+    `;
+  }
+
+  if (usersError) {
+    return `
+      <div class="settings-empty" role="alert">
+        <p>${escapeHtml(usersError)}</p>
+        <button
+          class="settings-secondary-button"
+          type="button"
+          data-action="users-retry"
+          ${usersBusy ? 'disabled' : ''}
+        >إعادة المحاولة</button>
+      </div>
+    `;
+  }
+
+  if (!users.length) {
+    return `
+      <div class="settings-empty">
+        مفيش مستخدمين مسجلين.
+      </div>
+    `;
+  }
+
+  return `
+    <div class="settings-fields">
+      ${users.map(user => {
+        const active = isUserActive(user);
+
+        return `
+          <div class="settings-field settings-field-full">
+            <strong>${escapeHtml(user.username)}</strong>
+
+            <span class="settings-field-hint">
+              ${user.role === 'manager' ? 'مدير' : 'كاشير'}
+              ${!active ? '<span class="badge">غير نشط</span>' : ''}
+            </span>
+
+            <div class="settings-card-actions">
+              <button
+                class="settings-secondary-button"
+                type="button"
+                data-action="user-password"
+                data-user-id="${escapeHtml(user.id)}"
+                ${usersBusy ? 'disabled' : ''}
+              >تغيير كلمة السر</button>
+
+              <button
+                class="settings-secondary-button"
+                type="button"
+                data-action="user-active"
+                data-user-id="${escapeHtml(user.id)}"
+                data-active="${active ? 'false' : 'true'}"
+                ${usersBusy ? 'disabled' : ''}
+              >${active ? 'تعطيل' : 'تفعيل'}</button>
+            </div>
+
+            ${renderUserPasswordForm(user)}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderUsersCard() {
+  return `
+    <section class="settings-card settings-card-full" aria-labelledby="settings-users-title">
+      <div class="settings-card-heading">
+        <span class="ico-tile">
+          <img src="/icons/users.webp" alt="" width="26" height="26">
+        </span>
+        <div>
+          <h2 id="settings-users-title">المستخدمون</h2>
+          <p>كل شخص له حساب دخول خاص بيه، والمدير يضيف الكاشير من هنا.</p>
+        </div>
+      </div>
+
+      <div data-role="users-list">
+        ${renderUsersList()}
+      </div>
+
+      <p
+        class="settings-feedback${usersFeedbackError ? ' settings-error' : ''}"
+        data-role="users-feedback"
+        aria-live="polite"
+      >${escapeHtml(usersFeedback)}</p>
+
+      <form id="settings-add-user-form">
+        <div class="settings-fields">
+          <div class="settings-field settings-field-full">
+            <strong>إضافة مستخدم</strong>
+          </div>
+
+          <div class="settings-field">
+            <label for="new-user-username">اسم المستخدم</label>
+            <input
+              id="new-user-username"
+              name="username"
+              type="text"
+              autocomplete="off"
+              placeholder="اسم المستخدم"
+              required
+              ${usersBusy ? 'disabled' : ''}
+            >
+          </div>
+
+          <div class="settings-field">
+            <label for="new-user-password">كلمة السر</label>
+            <input
+              id="new-user-password"
+              name="password"
+              type="password"
+              autocomplete="new-password"
+              placeholder="٨ أحرف على الأقل"
+              required
+              minlength="8"
+              ${usersBusy ? 'disabled' : ''}
+            >
+          </div>
+
+          <div class="settings-field">
+            <label for="new-user-role">نوع الحساب</label>
+            <select
+              id="new-user-role"
+              name="role"
+              ${usersBusy ? 'disabled' : ''}
+            >
+              <option value="cashier">كاشير</option>
+              <option value="manager">مدير</option>
+            </select>
+          </div>
+
+          <div class="settings-field settings-field-full">
+            <button
+              class="settings-primary-button"
+              type="submit"
+              ${usersBusy ? 'disabled' : ''}
+            >إضافة مستخدم</button>
+          </div>
+        </div>
+      </form>
+    </section>
+  `;
+}
+
 function renderBackup() {
   return `
+    ${renderUsersCard()}
+
     <div class="settings-grid">
       <section class="settings-card" aria-labelledby="settings-backup-title">
         <div class="settings-card-heading">
@@ -568,6 +807,8 @@ function switchTab(tabId, focus = false) {
   if (!activeContainer) return;
 
   const nextTab = normalizeTab(tabId);
+  if (!nextTab) return;
+
   currentTab = nextTab;
   saveTab(nextTab);
 
@@ -588,6 +829,10 @@ function switchTab(tabId, focus = false) {
   });
 
   refreshReceiptPreview();
+
+  if (nextTab === 'security' && managerMode && !usersLoaded && !usersLoading && !usersBusy) {
+    loadUsers();
+  }
 }
 
 function refreshReceiptPreview() {
@@ -653,7 +898,7 @@ function cancelChanges() {
 }
 
 async function saveChanges() {
-  const saveBar = document.querySelector('[data-role="save-bar"]');
+  const saveBar = activeContainer?.querySelector('[data-role="save-bar"]');
   const saveButton = saveBar?.querySelector('[data-action="save"]');
   const message = saveBar?.querySelector('.settings-save-message');
 
@@ -710,7 +955,6 @@ async function saveChanges() {
     if (saveButton) {
       saveButton.disabled = true;
     }
-
   } catch (error) {
     console.error('Misk settings save failed:', error);
 
@@ -778,6 +1022,285 @@ function handleKeydown(event) {
   switchTab(tabs[nextIndex].dataset.tab, true);
 }
 
+function updateUsersList() {
+  const list = activeContainer?.querySelector('[data-role="users-list"]');
+  if (list) {
+    list.innerHTML = renderUsersList();
+  }
+
+  const addForm = activeContainer?.querySelector('#settings-add-user-form');
+
+  addForm?.querySelectorAll('input, select, button').forEach(control => {
+    control.disabled = usersBusy;
+  });
+}
+
+function updateUsersFeedback(message, isError = false) {
+  usersFeedback = message;
+  usersFeedbackError = isError;
+
+  const feedback = activeContainer?.querySelector('[data-role="users-feedback"]');
+
+  if (feedback) {
+    feedback.textContent = message;
+    feedback.classList.toggle('settings-error', isError);
+  }
+}
+
+async function loadUsers() {
+  if (!activeContainer || !managerMode || usersLoading || usersBusy) return;
+  if (currentTab !== 'security') return;
+
+  const requestId = ++usersRequestId;
+
+  usersLoading = true;
+  usersError = '';
+  updateUsersList();
+
+  try {
+    const response = await fetch('/api/users', {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json'
+      },
+      credentials: 'same-origin'
+    });
+
+    const data = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw Object.assign(new Error('Users load failed'), {
+        code: data?.error,
+        status: response.status
+      });
+    }
+
+    if (!data || !Array.isArray(data.users)) {
+      throw new Error('Invalid users response');
+    }
+
+    if (requestId !== usersRequestId || !activeContainer) return;
+
+    users = data.users.filter(user =>
+      user &&
+      user.id !== undefined &&
+      user.id !== null &&
+      typeof user.username === 'string' &&
+      ['manager', 'cashier'].includes(user.role)
+    );
+
+    usersLoaded = true;
+    usersError = '';
+  } catch (error) {
+    if (requestId !== usersRequestId || !activeContainer) return;
+
+    usersError = getUserErrorMessage(error.code, error.status);
+    usersLoaded = false;
+  } finally {
+    if (requestId === usersRequestId && activeContainer) {
+      usersLoading = false;
+      updateUsersList();
+    }
+  }
+}
+
+async function sendUserRequest(url, body) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    credentials: 'same-origin',
+    body: JSON.stringify(body)
+  });
+
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw Object.assign(new Error('User operation failed'), {
+      code: data?.error,
+      status: response.status
+    });
+  }
+
+  return data;
+}
+
+async function finishUserAction(message, isError = false) {
+  usersBusy = false;
+  passwordUserId = null;
+
+  updateUsersFeedback(message, isError);
+  updateUsersList();
+
+  usersLoaded = false;
+
+  if (activeContainer && currentTab === 'security') {
+    await loadUsers();
+  }
+}
+
+async function addUser(form) {
+  if (usersBusy) return;
+
+  const usernameInput = form.querySelector('[name="username"]');
+  const passwordInput = form.querySelector('[name="password"]');
+  const roleInput = form.querySelector('[name="role"]');
+
+  const username = usernameInput?.value.trim() || '';
+  const password = passwordInput?.value || '';
+  const role = roleInput?.value || 'cashier';
+
+  if (!username) {
+    updateUsersFeedback('اكتب اسم المستخدم الأول.', true);
+    usernameInput?.focus();
+    return;
+  }
+
+  if (password.length < 8) {
+    updateUsersFeedback('كلمة السر لازم تكون ٨ أحرف على الأقل.', true);
+    passwordInput?.focus();
+    return;
+  }
+
+  if (!['manager', 'cashier'].includes(role)) {
+    updateUsersFeedback('نوع المستخدم غير صالح.', true);
+    roleInput?.focus();
+    return;
+  }
+
+  usersBusy = true;
+  updateUsersFeedback('جاري إضافة المستخدم...');
+  updateUsersList();
+
+  const submitButton = form.querySelector('[type="submit"]');
+
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.textContent = 'جارٍ الإضافة...';
+  }
+
+  let success = false;
+
+  try {
+    await sendUserRequest('/api/users', {
+      username,
+      password,
+      role
+    });
+
+    success = true;
+    form.reset();
+  } catch (error) {
+    updateUsersFeedback(
+      getUserErrorMessage(error.code, error.status),
+      true
+    );
+  }
+
+  await finishUserAction(
+    success ? 'تمت إضافة المستخدم بنجاح.' : usersFeedback,
+    !success
+  );
+}
+
+function openUserPasswordForm(userId) {
+  if (usersBusy) return;
+
+  const user = users.find(item => String(item.id) === String(userId));
+  if (!user) return;
+
+  passwordUserId = String(user.id);
+  updateUsersList();
+
+  activeContainer
+    ?.querySelector(`#user-new-password-${CSS.escape(String(user.id))}`)
+    ?.focus();
+}
+
+async function changeUserPassword(form) {
+  if (usersBusy) return;
+
+  const userId = form.dataset.userId;
+  const user = users.find(item => String(item.id) === String(userId));
+
+  if (!user) {
+    await finishUserAction('المستخدم المطلوب مش موجود.', true);
+    return;
+  }
+
+  const passwordInput = form.querySelector('[name="new_password"]');
+  const newPassword = passwordInput?.value || '';
+
+  if (newPassword.length < 8) {
+    updateUsersFeedback('كلمة السر لازم تكون ٨ أحرف على الأقل.', true);
+    passwordInput?.focus();
+    return;
+  }
+
+  usersBusy = true;
+  updateUsersFeedback('جاري تغيير كلمة السر...');
+  updateUsersList();
+
+  let success = false;
+  let errorMessage = '';
+
+  try {
+    await sendUserRequest(
+      `/api/users/${encodeURIComponent(userId)}/password`,
+      { new_password: newPassword }
+    );
+
+    success = true;
+  } catch (error) {
+    errorMessage = getUserErrorMessage(error.code, error.status);
+  }
+
+  await finishUserAction(
+    success ? 'تم تغيير كلمة السر بنجاح.' : errorMessage,
+    !success
+  );
+}
+
+async function changeUserActive(userId, active) {
+  if (usersBusy) return;
+
+  const user = users.find(item => String(item.id) === String(userId));
+  if (!user) return;
+
+  const action = active ? 'تفعيل' : 'تعطيل';
+
+  if (!window.confirm(`متأكد إنك عايز ${action} حساب "${user.username}"؟`)) {
+    return;
+  }
+
+  usersBusy = true;
+  updateUsersFeedback(`جاري ${action} المستخدم...`);
+  updateUsersList();
+
+  let success = false;
+  let errorMessage = '';
+
+  try {
+    await sendUserRequest(
+      `/api/users/${encodeURIComponent(userId)}/active`,
+      { active }
+    );
+
+    success = true;
+  } catch (error) {
+    errorMessage = getUserErrorMessage(error.code, error.status);
+  }
+
+  await finishUserAction(
+    success
+      ? (active ? 'تم تفعيل المستخدم بنجاح.' : 'تم تعطيل المستخدم بنجاح.')
+      : errorMessage,
+    !success
+  );
+}
+
 async function loadState() {
   if (hasState(currentState)) return;
 
@@ -811,6 +1334,10 @@ async function loadState() {
   } finally {
     loading = false;
     render();
+
+    if (currentTab === 'security' && managerMode && !usersLoaded) {
+      loadUsers();
+    }
   }
 }
 
@@ -829,10 +1356,21 @@ export function mount(container, initialState) {
   loadError = '';
   dirty = false;
 
+  users = [];
+  usersLoaded = false;
+  usersLoading = false;
+  usersError = '';
+  usersFeedback = '';
+  usersFeedbackError = false;
+  usersBusy = false;
+  usersRequestId = 0;
+  passwordUserId = null;
+
   currentTab = normalizeTab(readSavedTab());
 
   clickHandler = event => {
     const button = event.target.closest('[data-action], [data-tab]');
+
     if (!button || !activeContainer?.contains(button)) return;
 
     if (button.dataset.tab) {
@@ -860,6 +1398,31 @@ export function mount(container, initialState) {
       return;
     }
 
+    if (action === 'users-retry') {
+      usersLoaded = false;
+      loadUsers();
+      return;
+    }
+
+    if (action === 'user-password') {
+      openUserPasswordForm(button.dataset.userId);
+      return;
+    }
+
+    if (action === 'user-password-cancel') {
+      passwordUserId = null;
+      updateUsersList();
+      return;
+    }
+
+    if (action === 'user-active') {
+      changeUserActive(
+        button.dataset.userId,
+        button.dataset.active === 'true'
+      );
+      return;
+    }
+
     if (action === 'cancel') {
       cancelChanges();
       return;
@@ -875,6 +1438,23 @@ export function mount(container, initialState) {
 
     if (!target.matches('[data-setting]')) return;
     updateDraftField(target);
+  };
+
+  submitHandler = event => {
+    const form = event.target;
+
+    if (!activeContainer?.contains(form)) return;
+
+    if (form.id === 'settings-add-user-form') {
+      event.preventDefault();
+      addUser(form);
+      return;
+    }
+
+    if (form.matches('[data-user-password-form]')) {
+      event.preventDefault();
+      changeUserPassword(form);
+    }
   };
 
   keydownHandler = handleKeydown;
@@ -895,6 +1475,7 @@ export function mount(container, initialState) {
   activeContainer.addEventListener('click', clickHandler);
   activeContainer.addEventListener('input', inputHandler);
   activeContainer.addEventListener('change', inputHandler);
+  activeContainer.addEventListener('submit', submitHandler);
   activeContainer.addEventListener('keydown', keydownHandler);
 
   document.addEventListener('misk:themechange', themeChangeHandler);
@@ -903,10 +1484,14 @@ export function mount(container, initialState) {
 
   if (!hasState(currentState)) {
     loadState();
+  } else if (currentTab === 'security' && managerMode) {
+    loadUsers();
   }
 }
 
 export function unmount() {
+  usersRequestId++;
+
   if (activeContainer) {
     if (clickHandler) {
       activeContainer.removeEventListener('click', clickHandler);
@@ -915,6 +1500,10 @@ export function unmount() {
     if (inputHandler) {
       activeContainer.removeEventListener('input', inputHandler);
       activeContainer.removeEventListener('change', inputHandler);
+    }
+
+    if (submitHandler) {
+      activeContainer.removeEventListener('submit', submitHandler);
     }
 
     if (keydownHandler) {
@@ -935,6 +1524,7 @@ export function unmount() {
 
   clickHandler = null;
   inputHandler = null;
+  submitHandler = null;
   keydownHandler = null;
   themeChangeHandler = null;
 
@@ -943,5 +1533,13 @@ export function unmount() {
   dirty = false;
   currentTab = 'identity';
   managerMode = false;
-}
 
+  users = [];
+  usersLoaded = false;
+  usersLoading = false;
+  usersError = '';
+  usersFeedback = '';
+  usersFeedbackError = false;
+  usersBusy = false;
+  passwordUserId = null;
+}

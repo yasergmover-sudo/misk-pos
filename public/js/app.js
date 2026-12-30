@@ -40,24 +40,21 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '29';
+const ASSET_VERSION = '28';
 
-const MOBILE_ROUTES = ['dashboard', 'stock', 'sale', 'expenses', 'reports'];
-
-const pageModule = name =>
-  import(`/pages/${name}.js?v=${ASSET_VERSION}`);
+const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'customers'];
 
 const PAGES = {
-  dashboard: () => pageModule('dashboard'),
-  stock: () => pageModule('stock'),
-  products: () => pageModule('products'),
-  sale: () => pageModule('sale'),
-  returns: () => pageModule('returns'),
-  purchases: () => pageModule('purchases'),
-  customers: () => pageModule('customers'),
-  expenses: () => pageModule('expenses'),
-  reports: () => pageModule('reports'),
-  settings: () => pageModule('settings')
+  dashboard: () => import('/pages/dashboard.js'),
+  stock: () => import('/pages/stock.js'),
+  products: () => import('/pages/products.js'),
+  sale: () => import('/pages/sale.js'),
+  returns: () => import('/pages/returns.js'),
+  purchases: () => import('/pages/purchases.js'),
+  customers: () => import('/pages/customers.js'),
+  expenses: () => import('/pages/expenses.js'),
+  reports: () => import('/pages/reports.js'),
+  settings: () => import('/pages/settings.js')
 };
 
 const PAGE_STYLES = {
@@ -197,6 +194,40 @@ function topbarHtml(active) {
   `;
 }
 
+function mobileMoreSheetHtml() {
+  const moreRoutes = getRoutes().filter(
+    route => !MOBILE_ROUTES.includes(route.id)
+  );
+
+  return `
+    <div class="mobile-more-backdrop" data-more-backdrop hidden>
+      <section
+        id="mobileMoreSheet"
+        class="mobile-more-sheet"
+        data-more-sheet
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mobile-more-title"
+      >
+        <h2 id="mobile-more-title">المزيد</h2>
+
+        <nav class="mobile-more-list" aria-label="صفحات إضافية">
+          ${moreRoutes.map(route => `
+            <button
+              type="button"
+              class="mobile-more-item"
+              data-more-route="${route.id}"
+            >
+              ${iconTile(route.icon)}
+              <span>${escapeHtml(route.label)}</span>
+            </button>
+          `).join('')}
+        </nav>
+      </section>
+    </div>
+  `;
+}
+
 function mobileNavHtml(active) {
   return `
     <nav class="bottom-nav" aria-label="التنقل السريع">
@@ -204,6 +235,29 @@ function mobileNavHtml(active) {
         .filter(route => MOBILE_ROUTES.includes(route.id))
         .map(route => routeButton(route, active, true))
         .join('')}
+
+      <button
+        type="button"
+        class="mobile-nav-item"
+        data-more-toggle
+        aria-label="المزيد"
+        aria-haspopup="dialog"
+        aria-expanded="false"
+        aria-controls="mobileMoreSheet"
+      >
+        <span class="ico-tile" aria-hidden="true">
+          <svg class="nav-icon" width="18" height="18"
+            viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round"
+            focusable="false">
+            <circle cx="5" cy="12" r="1"/>
+            <circle cx="12" cy="12" r="1"/>
+            <circle cx="19" cy="12" r="1"/>
+          </svg>
+        </span>
+        <span>المزيد</span>
+      </button>
     </nav>
   `;
 }
@@ -779,6 +833,12 @@ function bindAccountMenu() {
 
       if (action === 'logout') {
         closeAccountMenu();
+        fetch('/api/logout', {
+          method: 'POST',
+          credentials: 'same-origin'
+        }).catch(() => {}).finally(() => {
+          window.location.href = '/login.html';
+        });
         return;
       }
     }
@@ -814,6 +874,120 @@ function bindAccountMenu() {
   });
 }
 
+let mobileMoreEventsBound = false;
+let mobileMoreTrigger = null;
+
+function bindMobileMoreMenu() {
+  if (mobileMoreEventsBound) return;
+  mobileMoreEventsBound = true;
+
+  function getBackdrop() {
+    return document.querySelector('[data-more-backdrop]');
+  }
+
+  function close(restoreFocus = true) {
+    const backdrop = getBackdrop();
+
+    if (!backdrop || backdrop.hidden) return;
+
+    backdrop.hidden = true;
+
+    document.querySelectorAll('[data-more-toggle]').forEach(button => {
+      button.setAttribute('aria-expanded', 'false');
+    });
+
+    const trigger = mobileMoreTrigger;
+    mobileMoreTrigger = null;
+
+    if (restoreFocus && trigger?.isConnected) {
+      trigger.focus();
+    }
+  }
+
+  function open(trigger) {
+    const backdrop = getBackdrop();
+    if (!backdrop) return;
+
+    const sheet = backdrop.querySelector('[data-more-sheet]');
+    const firstItem = sheet?.querySelector('[data-more-route]');
+
+    if (!sheet || !firstItem) return;
+
+    mobileMoreTrigger = trigger;
+    backdrop.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+
+    firstItem.focus();
+  }
+
+  document.addEventListener('click', event => {
+    const trigger = event.target.closest('[data-more-toggle]');
+
+    if (trigger) {
+      event.preventDefault();
+
+      const backdrop = getBackdrop();
+
+      if (backdrop && !backdrop.hidden) {
+        close();
+      } else {
+        open(trigger);
+      }
+
+      return;
+    }
+
+    const routeButton = event.target.closest('[data-more-route]');
+
+    if (routeButton) {
+      const route = routeButton.dataset.moreRoute;
+
+      close(false);
+      navigate(route);
+      return;
+    }
+
+    const backdrop = getBackdrop();
+
+    if (backdrop && !backdrop.hidden && event.target === backdrop) {
+      close();
+    }
+  });
+
+  document.addEventListener('keydown', event => {
+    const backdrop = getBackdrop();
+
+    if (!backdrop || backdrop.hidden) return;
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+      return;
+    }
+
+    if (event.key !== 'Tab') return;
+
+    const focusable = [
+      ...backdrop.querySelectorAll(
+        'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled)'
+      )
+    ].filter(element => element.offsetParent !== null);
+
+    if (!focusable.length) return;
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+}
+
 function renderShell() {
   const active = getCurrentRoute();
 
@@ -831,6 +1005,7 @@ function renderShell() {
     </div>
 
     ${mobileNavHtml(active)}
+    ${mobileMoreSheetHtml()}
 
     ${accountMenuHtml()}
   `;
@@ -841,6 +1016,7 @@ function renderShell() {
     });
   });
 
+  bindMobileMoreMenu();
   bindAccountMenu();
 
   document.dispatchEvent(new CustomEvent('misk:shellrender', {
@@ -866,6 +1042,50 @@ function handleRouteChange() {
 async function start() {
   await loadRole();
 
+  let meResponse;
+
+  try {
+    meResponse = await fetch('/api/me', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json'
+      }
+    });
+  } catch (error) {
+    console.error('Misk: failed to verify current user.', error);
+    return;
+  }
+
+  if (!meResponse.ok) {
+    if (meResponse.status === 401) {
+      location.replace('/login.html');
+      return;
+    }
+
+    console.error('Misk: current user verification failed.');
+    return;
+  }
+
+  let meData;
+
+  try {
+    meData = await meResponse.json();
+  } catch (error) {
+    console.error('Misk: invalid current user response.', error);
+    return;
+  }
+
+  if (!meData.user) {
+    location.replace('/login.html');
+    return;
+  }
+
+  if (meData.user.must_change_password) {
+    location.replace('/change-password.html');
+    return;
+  }
+
   initTheme();
   initRouter();
   loadPageStyles(getCurrentRoute());
@@ -875,7 +1095,11 @@ async function start() {
   bindAccountMenu();
   applyNumberFix();
   loadAccountData();
-  new MutationObserver(applyNumberFix).observe(root, { childList: true, subtree: true });
+
+  new MutationObserver(applyNumberFix).observe(root, {
+    childList: true,
+    subtree: true
+  });
 
   document.addEventListener('misk:routechange', handleRouteChange);
 

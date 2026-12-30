@@ -138,41 +138,6 @@ function totals() {
   };
 }
 
-/* توزيع خصم الفاتورة على سطور البيع */
-
-function discountedPrices() {
-  const t = totals();
-
-  if (!cart.length) return [];
-
-  const gross = cart.map(line => line.price * line.qty);
-  const grossTotal = gross.reduce((sum, value) => sum + value, 0);
-
-  const result = [];
-  let allocated = 0;
-
-  cart.forEach((line, index) => {
-    let lineDiscount;
-
-    if (index === cart.length - 1) {
-      lineDiscount = roundMoney(t.discount - allocated);
-    } else {
-      lineDiscount = grossTotal > 0
-        ? roundMoney(t.discount * gross[index] / grossTotal)
-        : 0;
-
-      lineDiscount = Math.min(lineDiscount, roundMoney(gross[index]));
-      allocated = roundMoney(allocated + lineDiscount);
-    }
-
-    const lineTotal = Math.max(0, gross[index] - lineDiscount);
-
-    result.push(line.qty > 0 ? lineTotal / line.qty : 0);
-  });
-
-  return result;
-}
-
 /* خيارات المنتجات والعملاء */
 
 function optionList(list, selected = '') {
@@ -1260,14 +1225,14 @@ function addBottle() {
 /* بناء بيانات الفاتورة: نفس شكل JSON الحالي */
 
 function buildPayload() {
-  const prices = discountedPrices();
+  const t = totals();
 
-  const items = cart.map((line, index) => {
+  const items = cart.map(line => {
     if (line.type === 'item') {
       return {
         type: 'item',
         product_id: line.product_id,
-        price: prices[index],
+        price: line.price,
         qty: line.qty,
         unit: line.unit_kind || 'base'
       };
@@ -1284,16 +1249,19 @@ function buildPayload() {
       bottle_id: line.bottle_id,
       bag_qty: line.bag_qty,
       bag_id: line.bag_id,
-      price: prices[index],
+      price: line.price,
       qty: line.qty
     };
   });
 
-  const payload = { items };
+  const payload = {
+    items,
+    discount: roundMoney(t.discount)
+  };
 
   if (paymentMode === 'credit') {
     payload.customer_id = customerId ? Number(customerId) : null;
-    payload.paid = paidValue(totals().total);
+    payload.paid = paidValue(t.total);
   }
 
   return payload;

@@ -1,6 +1,5 @@
 -- ترحيل: بيانات دخول المسؤول (اسم مستخدم + كلمة سر)
--- اسم المستخدم الافتراضي admin. كلمة السر مش موجودة في الريبو: ولّد الهاش
--- بـ node server/hash-password.mjs "كلمة السر" وحطّه مكان REPLACE_WITH_YOUR_OWN_HASH.
+-- admin / admin — يتنفّذ مرة واحدة على قاعدة موجودة.
 INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES
   ('admin_username', 'admin', datetime('now')),
   ('admin_password_hash', 'REPLACE_WITH_YOUR_OWN_HASH', datetime('now'));
