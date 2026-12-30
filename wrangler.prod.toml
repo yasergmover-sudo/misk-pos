@@ -13,3 +13,6 @@ run_worker_first = ["/api/*", "/img/*"]
 binding = "DB"
 database_name = "misk-db"
 database_id = "cf2ccd4e-ec71-4820-9d96-aefa47aeeee3"
+
+# مكان الترحيلات اللي `wrangler d1 migrations apply` بيدوّر فيه
+migrations_dir = "server/migrations"

@@ -19,3 +19,6 @@ database_id = "bbf6db4c-49fb-40d9-a102-dd758c70c99a"
 # التستات بتشتغل قبل كل نشر. تست أحمر = مفيش نشر.
 [build]
 command = "npm test"
+
+# مكان الترحيلات اللي `wrangler d1 migrations apply` بيدوّر فيه
+migrations_dir = "server/migrations"
