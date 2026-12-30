@@ -176,6 +176,22 @@ function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
+async function logError(env, request, error) {
+  // تسجيل الخطأ لازم مايكسرش الطلب مهما حصل
+  try {
+    const url = new URL(request.url);
+    const message = String((error && error.message) || error || "").slice(0, 500);
+    const stack = String((error && error.stack) || "").slice(0, 2000);
+    await env.DB.prepare(
+      "INSERT INTO error_log (ts, method, path, message, stack) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind(new Date().toISOString(), request.method, url.pathname, message, stack)
+      .run();
+  } catch {
+    // لو حتى التسجيل فشل، الطلب يكمّل عادي
+  }
+}
+
 function errorResponse(error, status) {
   return json({ error }, status);
 }
@@ -4631,7 +4647,8 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       try {
         return await handleApi(request, env);
-      } catch {
+      } catch (error) {
+        await logError(env, request, error);
         return errorResponse("server_error", 500);
       }
     }
