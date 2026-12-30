@@ -1415,6 +1415,7 @@ async function getState(env, role) {
       description: product.description || "",
       image_key: product.image_key || "",
       rev: product.rev || "",
+      expiry_date: product.expiry_date || null,
       active: n(product.active) ? 1 : 0
     })),
     totals: {
@@ -1464,7 +1465,7 @@ async function getState(env, role) {
 }
 
 
-async function saveState(request, env) {
+async function saveState(request, env, currentUser) {
   const body = await readJson(request);
 
   if (
@@ -1633,16 +1634,17 @@ async function saveState(request, env) {
         env.DB.prepare(`
           INSERT INTO stock_movements (
             product_id, movement_type, qty, unit_cost,
-            reference_id, note, created_at
+            reference_id, note, created_at, user_id
           )
-          VALUES (?, 'stock_in', ?, ?, ?, ?, ?)
+          VALUES (?, 'stock_in', ?, ?, ?, ?, ?, ?)
         `).bind(
           newProductId,
           product.stockQty,
           product.costPerUnit,
           `opening:${newProductId}`,
           "رصيد افتتاحي",
-          now
+          now,
+          currentUser.id
         )
       );
     }
@@ -2640,7 +2642,7 @@ async function createPurchase(request, env) {
     }
   });
 }
-async function receivePurchase(request, env, id, url) {
+async function receivePurchase(request, env, id, url, currentUser) {
   const purchaseId = Number(id);
 
   if (!Number.isInteger(purchaseId) || purchaseId <= 0) {
@@ -2759,12 +2761,12 @@ async function receivePurchase(request, env, id, url) {
       env.DB.prepare(`
         INSERT INTO stock_movements (
           product_id, movement_type, qty, unit_cost,
-          reference_id, note, created_at
+          reference_id, note, created_at, user_id
         )
-        VALUES (?, 'purchase', ?, ?, ?, 'purchase', ?)
+        VALUES (?, 'purchase', ?, ?, ?, 'purchase', ?, ?)
       `).bind(
         item.product_id, amount, unitCost,
-        `purchase:${purchaseId}`, now
+        `purchase:${purchaseId}`, now, currentUser.id
       )
     );
 
@@ -3000,7 +3002,7 @@ async function listReturns(url, env) {
   });
 }
 
-async function createReturn(request, env) {
+async function createReturn(request, env, currentUser) {
   const body = await readJson(request);
 
   if (
@@ -3230,16 +3232,17 @@ async function createReturn(request, env) {
       env.DB.prepare(`
         INSERT INTO stock_movements (
           product_id, movement_type, qty,
-          unit_cost, reference_id, note, created_at
+          unit_cost, reference_id, note, created_at, user_id
         )
-        VALUES (?, 'return', ?, ?, ?, ?, ?)
+        VALUES (?, 'return', ?, ?, ?, ?, ?, ?)
       `).bind(
         requirement.product_id,
         requirement.qty,
         n(product.cost_per_unit),
         returnId,
         "return",
-        now
+        now,
+        currentUser.id
       )
     );
   }
@@ -3311,7 +3314,7 @@ async function createReturn(request, env) {
 }
 
 
-async function createSale(request, env) {
+async function createSale(request, env, currentUser) {
   const body = await readJson(request);
 
   if (!body || !Array.isArray(body.items) || body.items.length === 0) {
@@ -3826,16 +3829,17 @@ async function createSale(request, env) {
       env.DB.prepare(`
         INSERT INTO stock_movements (
           product_id, movement_type, qty,
-          unit_cost, reference_id, note, created_at
+          unit_cost, reference_id, note, created_at, user_id
         )
-        VALUES (?, 'sale', ?, ?, ?, ?, ?)
+        VALUES (?, 'sale', ?, ?, ?, ?, ?, ?)
       `).bind(
         requirement.product_id,
         -requirement.qty,
         n(product.cost_per_unit),
         saleId,
         override ? "sale_override" : "sale",
-        now
+        now,
+        currentUser.id
       )
     );
   }
@@ -4306,12 +4310,41 @@ async function createStockTester(request, env, currentUser) {
   const productId = Number(body.product_id);
   const qty = positive(body.qty);
 
+  const idempotencyKey =
+    typeof body.idempotency_key === "string"
+      ? body.idempotency_key.trim()
+      : "";
+
   if (
     !Number.isSafeInteger(productId) ||
     productId <= 0 ||
-    !qty
+    !qty ||
+    !idempotencyKey ||
+    idempotencyKey.length > 128
   ) {
     return errorResponse("invalid_tester", 400);
+  }
+
+  const requestJson = JSON.stringify({
+    product_id: productId,
+    qty
+  });
+
+  const now = new Date().toISOString();
+
+  const reservation = await reserveStockOperation(
+    env,
+    "tester",
+    idempotencyKey,
+    requestJson,
+    now
+  );
+
+  const reservationError =
+    stockOperationError(reservation);
+
+  if (reservationError) {
+    return reservationError;
   }
 
   const product = await env.DB.prepare(`
@@ -4325,7 +4358,26 @@ async function createStockTester(request, env, currentUser) {
     return errorResponse("not_found", 404);
   }
 
-  const now = new Date().toISOString();
+  const oldQty = n(product.stock_qty);
+  const newQty = oldQty - qty;
+
+  if (newQty < 0) {
+    return errorResponse("insufficient_stock", 409);
+  }
+
+  const responseBody = {
+    ok: true,
+    movement: {
+      type: "tester",
+      product_id: productId,
+      product_name: product.name,
+      qty: -qty,
+      unit: product.unit,
+      note: "تستر",
+      at: now
+    },
+    stock_qty: newQty
+  };
 
   const results = await env.DB.batch([
     env.DB.prepare(`
@@ -4334,11 +4386,13 @@ async function createStockTester(request, env, currentUser) {
         stock_qty = stock_qty - ?,
         updated_at = ?
       WHERE id = ?
+        AND stock_qty = ?
         AND stock_qty >= ?
     `).bind(
       qty,
       now,
       productId,
+      oldQty,
       qty
     ),
 
@@ -4350,7 +4404,8 @@ async function createStockTester(request, env, currentUser) {
         unit_cost,
         reference_id,
         note,
-        created_at
+        created_at,
+        user_id
       )
       SELECT
         ?,
@@ -4359,33 +4414,206 @@ async function createStockTester(request, env, currentUser) {
         ?,
         NULL,
         'تستر',
+        ?,
         ?
       WHERE changes() = 1
     `).bind(
       productId,
       -qty,
       n(product.cost_per_unit),
-      now
+      now,
+      currentUser.id
+    ),
+
+    env.DB.prepare(`
+      UPDATE stock_operation_requests
+      SET
+        status = 'completed',
+        response_json = ?,
+        completed_at = ?
+      WHERE operation = 'tester'
+        AND idempotency_key = ?
+        AND status = 'pending'
+        AND request_json = ?
+        AND changes() = 1
+    `).bind(
+      JSON.stringify(responseBody),
+      now,
+      idempotencyKey,
+      requestJson
     )
   ]);
 
-  if (results[1]?.meta?.changes !== 1) {
-    return errorResponse("insufficient_stock", 409);
+  if (results[0]?.meta?.changes !== 1) {
+    return errorResponse("stock_conflict", 409);
   }
 
-  return json({
-    ok: true,
-    movement: {
-      type: "tester",
-      product_id: productId,
-      product_name: product.name,
-      qty: -qty,
-      unit: product.unit,
-      note: "تستر",
-      at: now
-    },
-    stock_qty: n(product.stock_qty) - qty
-  });
+  if (results[1]?.meta?.changes !== 1) {
+    return errorResponse("stock_conflict", 409);
+  }
+
+  if (results[2]?.meta?.changes !== 1) {
+    return errorResponse("operation_in_progress", 409);
+  }
+
+  return json(responseBody);
+}
+
+async function reserveStockOperation(
+  env,
+  operation,
+  idempotencyKey,
+  requestJson,
+  now
+) {
+  const inserted = await env.DB.prepare(`
+    INSERT OR IGNORE INTO stock_operation_requests (
+      operation,
+      idempotency_key,
+      request_json,
+      status,
+      response_json,
+      created_at,
+      completed_at
+    )
+    VALUES (?, ?, ?, 'pending', NULL, ?, NULL)
+  `).bind(
+    operation,
+    idempotencyKey,
+    requestJson,
+    now
+  ).run();
+
+  if (inserted.meta.changes === 1) {
+    return { status: "reserved" };
+  }
+
+  let existing = await env.DB.prepare(`
+    SELECT
+      id,
+      request_json,
+      status,
+      response_json,
+      created_at
+    FROM stock_operation_requests
+    WHERE operation = ?
+      AND idempotency_key = ?
+    LIMIT 1
+  `).bind(operation, idempotencyKey).first();
+
+  if (!existing) {
+    return {
+      status: "error",
+      code: "operation_in_progress"
+    };
+  }
+
+  if (existing.request_json !== requestJson) {
+    return {
+      status: "error",
+      code: "idempotency_key_reused"
+    };
+  }
+
+  if (existing.status === "completed") {
+    return {
+      status: "replay",
+      response: JSON.parse(existing.response_json)
+    };
+  }
+
+  const staleBefore = new Date(
+    Date.parse(now) - 60_000
+  ).toISOString();
+
+  if (existing.created_at > staleBefore) {
+    return {
+      status: "error",
+      code: "operation_in_progress"
+    };
+  }
+
+  const takeover = await env.DB.prepare(`
+    UPDATE stock_operation_requests
+    SET created_at = ?
+    WHERE id = ?
+      AND status = 'pending'
+      AND request_json = ?
+      AND created_at <= ?
+  `).bind(
+    now,
+    existing.id,
+    requestJson,
+    staleBefore
+  ).run();
+
+  if (takeover.meta.changes === 1) {
+    return { status: "reserved" };
+  }
+
+  existing = await env.DB.prepare(`
+    SELECT
+      request_json,
+      status,
+      response_json
+    FROM stock_operation_requests
+    WHERE operation = ?
+      AND idempotency_key = ?
+    LIMIT 1
+  `).bind(operation, idempotencyKey).first();
+
+  if (
+    existing &&
+    existing.request_json === requestJson &&
+    existing.status === "completed"
+  ) {
+    return {
+      status: "replay",
+      response: JSON.parse(existing.response_json)
+    };
+  }
+
+  if (
+    existing &&
+    existing.request_json !== requestJson
+  ) {
+    return {
+      status: "error",
+      code: "idempotency_key_reused"
+    };
+  }
+
+  return {
+    status: "error",
+    code: "operation_in_progress"
+  };
+}
+
+function stockOperationError(result) {
+  if (result.status === "replay") {
+    return json(result.response);
+  }
+
+  if (result.status === "error") {
+    if (result.code === "operation_in_progress") {
+      return new Response(
+        JSON.stringify({
+          error: "operation_in_progress"
+        }),
+        {
+          status: 409,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": "2"
+          }
+        }
+      );
+    }
+
+    return errorResponse(result.code, 409);
+  }
+
+  return null;
 }
 
 async function listProductMovements(request, env, id) {
@@ -4418,17 +4646,19 @@ async function listProductMovements(request, env, id) {
 
   const result = await env.DB.prepare(`
     SELECT
-      id,
-      movement_type,
-      qty,
-      unit_cost,
-      reference_id,
-      note,
-      created_at,
-      expiry_date
-    FROM stock_movements
-    WHERE product_id = ?
-    ORDER BY created_at DESC, id DESC
+      sm.id,
+      sm.movement_type,
+      sm.qty,
+      sm.unit_cost,
+      sm.reference_id,
+      sm.note,
+      sm.created_at,
+      sm.expiry_date,
+      u.username AS user_name
+    FROM stock_movements sm
+    LEFT JOIN users u ON u.id = sm.user_id
+    WHERE sm.product_id = ?
+    ORDER BY sm.created_at DESC, sm.id DESC
     LIMIT ?
   `).bind(productId, limit).all();
 
@@ -4454,6 +4684,7 @@ async function listProductMovements(request, env, id) {
       reference_id: row.reference_id || "",
       note: row.note || "",
       expiry_date: row.expiry_date || null,
+      user_name: row.user_name || null,
       at: row.created_at
     }))
   });
@@ -4480,21 +4711,6 @@ async function adjustStock(request, env, id, currentUser) {
 
   const productId = Number(id);
 
-  const product = await env.DB.prepare(`
-    SELECT
-      id, name, unit, stock_qty, cost_per_unit,
-      expiry_date
-    FROM products
-    WHERE id = ?
-    LIMIT 1
-  `).bind(productId).first();
-
-  if (!product) {
-    return errorResponse("not_found", 404);
-  }
-
-  const oldQty = n(product.stock_qty);
-
   const hasNewQty =
     body.new_qty !== undefined &&
     body.new_qty !== null &&
@@ -4509,12 +4725,12 @@ async function adjustStock(request, env, id, currentUser) {
     return errorResponse("invalid_adjust", 400);
   }
 
-  let newQty;
+  let requestedQty;
 
   if (hasNewQty) {
-    newQty = n(body.new_qty, NaN);
+    requestedQty = n(body.new_qty, NaN);
 
-    if (!Number.isFinite(newQty) || newQty < 0) {
+    if (!Number.isFinite(requestedQty) || requestedQty < 0) {
       return errorResponse("invalid_adjust", 400);
     }
   } else {
@@ -4524,20 +4740,12 @@ async function adjustStock(request, env, id, currentUser) {
       return errorResponse("invalid_adjust", 400);
     }
 
-    newQty = oldQty + delta;
-
-    if (newQty < 0) {
-      return errorResponse("insufficient_stock", 409);
-    }
+    requestedQty = delta;
   }
 
-  newQty = Math.round(
-    (newQty + Number.EPSILON) * 1000
+  requestedQty = Math.round(
+    (requestedQty + Number.EPSILON) * 1000
   ) / 1000;
-
-  if (newQty === oldQty) {
-    return errorResponse("no_change", 400);
-  }
 
   const approvedByCashier =
     currentUser?.role === "cashier";
@@ -4549,8 +4757,41 @@ async function adjustStock(request, env, id, currentUser) {
     return errorResponse("forbidden", 403);
   }
 
-  let approval = null;
+  const idempotencyKey =
+    typeof body.idempotency_key === "string"
+      ? body.idempotency_key.trim()
+      : "";
+
+  if (!idempotencyKey || idempotencyKey.length > 128) {
+    return errorResponse("idempotency_key_required", 400);
+  }
+
   const now = new Date().toISOString();
+
+  const requestJson = JSON.stringify({
+    product_id: productId,
+    mode: hasNewQty ? "absolute" : "delta",
+    value: requestedQty,
+    reason,
+    approved_by_cashier: approvedByCashier
+  });
+
+  const reservation = await reserveStockOperation(
+    env,
+    "stock_adjustment",
+    idempotencyKey,
+    requestJson,
+    now
+  );
+
+  const reservationError =
+    stockOperationError(reservation);
+
+  if (reservationError) {
+    return reservationError;
+  }
+
+  let approval = null;
 
   if (approvedByCashier) {
     const approvalToken =
@@ -4580,18 +4821,37 @@ async function adjustStock(request, env, id, currentUser) {
     if (!approval) {
       return errorResponse("approval_required", 403);
     }
+  }
 
-    const consumed = await env.DB.prepare(`
-      UPDATE approvals
-      SET used_at = ?
-      WHERE id = ?
-        AND used_at IS NULL
-        AND expires_at > ?
-    `).bind(now, approval.id, now).run();
+  const product = await env.DB.prepare(`
+    SELECT
+      id, name, unit, stock_qty, cost_per_unit,
+      expiry_date
+    FROM products
+    WHERE id = ?
+    LIMIT 1
+  `).bind(productId).first();
 
-    if (consumed.meta.changes !== 1) {
-      return errorResponse("approval_required", 403);
-    }
+  if (!product) {
+    return errorResponse("not_found", 404);
+  }
+
+  const oldQty = n(product.stock_qty);
+
+  let newQty = hasNewQty
+    ? requestedQty
+    : oldQty + requestedQty;
+
+  if (!Number.isFinite(newQty) || newQty < 0) {
+    return errorResponse("insufficient_stock", 409);
+  }
+
+  newQty = Math.round(
+    (newQty + Number.EPSILON) * 1000
+  ) / 1000;
+
+  if (newQty === oldQty) {
+    return errorResponse("no_change", 400);
   }
 
   const diff = Math.round(
@@ -4602,34 +4862,7 @@ async function adjustStock(request, env, id, currentUser) {
     ? `${reason} — بموافقة المدير`
     : reason;
 
-  await env.DB.batch([
-    env.DB.prepare(`
-      UPDATE products
-      SET stock_qty = ?, updated_at = ?
-      WHERE id = ?
-    `).bind(newQty, now, productId),
-
-    env.DB.prepare(`
-      INSERT INTO stock_movements (
-        product_id,
-        movement_type,
-        qty,
-        unit_cost,
-        reference_id,
-        note,
-        created_at
-      )
-      VALUES (?, 'adjustment', ?, ?, NULL, ?, ?)
-    `).bind(
-      productId,
-      diff,
-      n(product.cost_per_unit),
-      movementNote,
-      now
-    )
-  ]);
-
-  return json({
+  const responseBody = {
     ok: true,
     product: {
       id: product.id,
@@ -4645,10 +4878,116 @@ async function adjustStock(request, env, id, currentUser) {
       at: now
     },
     approved_by_cashier: approvedByCashier
-  });
-}
+  };
 
-// --- POST /api/approvals ---
+  const statements = [
+    env.DB.prepare(`
+      UPDATE products
+      SET stock_qty = ?, updated_at = ?
+      WHERE id = ?
+        AND stock_qty = ?
+    `).bind(
+      newQty,
+      now,
+      productId,
+      oldQty
+    ),
+
+    env.DB.prepare(`
+      INSERT INTO stock_movements (
+        product_id,
+        movement_type,
+        qty,
+        unit_cost,
+        reference_id,
+        note,
+        created_at,
+        user_id
+      )
+      SELECT
+        ?,
+        'adjustment',
+        ?,
+        ?,
+        NULL,
+        ?,
+        ?,
+        ?
+      WHERE changes() = 1
+    `).bind(
+      productId,
+      diff,
+      n(product.cost_per_unit),
+      movementNote,
+      now,
+      currentUser.id
+    )
+  ];
+
+  if (approvedByCashier) {
+    statements.push(
+      env.DB.prepare(`
+        UPDATE approvals
+        SET used_at = ?
+        WHERE id = ?
+          AND used_at IS NULL
+          AND expires_at > ?
+          AND changes() = 1
+      `).bind(
+        now,
+        approval.id,
+        now
+      ),
+
+      env.DB.prepare(`
+        SELECT CASE
+          WHEN changes() = 1 THEN 1
+          ELSE abs(-9223372036854775807 - 1)
+        END
+      `)
+    );
+  }
+
+  statements.push(
+    env.DB.prepare(`
+      UPDATE stock_operation_requests
+      SET
+        status = 'completed',
+        response_json = ?,
+        completed_at = ?
+      WHERE operation = 'stock_adjustment'
+        AND idempotency_key = ?
+        AND status = 'pending'
+        AND request_json = ?
+        AND changes() = 1
+    `).bind(
+      JSON.stringify(responseBody),
+      now,
+      idempotencyKey,
+      requestJson
+    )
+  );
+
+  const results = await env.DB.batch(statements);
+
+  if (results[0]?.meta?.changes !== 1) {
+    return errorResponse("stock_conflict", 409);
+  }
+
+  if (results[1]?.meta?.changes !== 1) {
+    return errorResponse("stock_conflict", 409);
+  }
+
+  const completionIndex = statements.length - 1;
+
+  if (
+    results[completionIndex]?.meta?.changes !== 1
+  ) {
+    return errorResponse("operation_in_progress", 409);
+  }
+
+  return json(responseBody);
+}
 
 async function approveAction(request, env, currentUser) {
   const body = await readJson(request);
@@ -4786,7 +5125,48 @@ async function stockIn(request, id, env, currentUser) {
     return errorResponse("invalid_stock_in", 400);
   }
 
+  if (
+    currentUser?.role !== "manager" &&
+    currentUser?.role !== "cashier"
+  ) {
+    return errorResponse("forbidden", 403);
+  }
+
+  const idempotencyKey =
+    typeof body.idempotency_key === "string"
+      ? body.idempotency_key.trim()
+      : "";
+
+  if (!idempotencyKey || idempotencyKey.length > 128) {
+    return errorResponse("idempotency_key_required", 400);
+  }
+
   const productId = Number(id);
+
+  const requestJson = JSON.stringify({
+    product_id: productId,
+    qty,
+    unit_cost: unitCost,
+    expiry_date: expiryDate,
+    role: isManager ? "manager" : "cashier"
+  });
+
+  const now = new Date().toISOString();
+
+  const reservation = await reserveStockOperation(
+    env,
+    "stock_in",
+    idempotencyKey,
+    requestJson,
+    now
+  );
+
+  const reservationError =
+    stockOperationError(reservation);
+
+  if (reservationError) {
+    return reservationError;
+  }
 
   const product = await env.DB.prepare(`
     SELECT
@@ -4835,9 +5215,25 @@ async function stockIn(request, id, env, currentUser) {
     ? "stock_in"
     : "stock_in - بانتظار تأكيد التكلفة";
 
-  const now = new Date().toISOString();
+  const responseBody = {
+    ok: true,
+    product: {
+      id: product.id,
+      name: product.name,
+      kind: product.kind,
+      unit: product.unit,
+      stock_qty: newQty,
+      expiry_date: newExpiry,
+      ...(isManager
+        ? {
+            cost_per_unit: newCost
+          }
+        : {})
+    },
+    cost_confirmation_required: !isManager
+  };
 
-  await env.DB.batch([
+  const results = await env.DB.batch([
     env.DB.prepare(`
       UPDATE products
       SET
@@ -4848,6 +5244,7 @@ async function stockIn(request, id, env, currentUser) {
         expiry_date = ?,
         updated_at = ?
       WHERE id = ?
+        AND stock_qty = ?
     `).bind(
       newQty,
       newCost,
@@ -4855,7 +5252,8 @@ async function stockIn(request, id, env, currentUser) {
       newLastCost,
       newExpiry,
       now,
-      productId
+      productId,
+      oldQty
     ),
 
     env.DB.prepare(`
@@ -4867,31 +5265,63 @@ async function stockIn(request, id, env, currentUser) {
         reference_id,
         note,
         created_at,
-        expiry_date
+        expiry_date,
+        user_id
       )
-      VALUES (?, 'stock_in', ?, ?, NULL, ?, ?, ?)
+      SELECT
+        ?,
+        'stock_in',
+        ?,
+        ?,
+        NULL,
+        ?,
+        ?,
+        ?,
+        ?
+      WHERE changes() = 1
     `).bind(
       productId,
       qty,
       movementCost,
       note,
       now,
-      expiryDate
+      expiryDate,
+      currentUser.id
+    ),
+
+    env.DB.prepare(`
+      UPDATE stock_operation_requests
+      SET
+        status = 'completed',
+        response_json = ?,
+        completed_at = ?
+      WHERE operation = 'stock_in'
+        AND idempotency_key = ?
+        AND status = 'pending'
+        AND request_json = ?
+        AND changes() = 1
+    `).bind(
+      JSON.stringify(responseBody),
+      now,
+      idempotencyKey,
+      requestJson
     )
   ]);
 
-  return json({
-    ok: true,
-    product: {
-      ...product,
-      stock_qty: newQty,
-      cost_per_unit: newCost,
-      expiry_date: newExpiry
-    },
-    cost_confirmation_required: !isManager
-  });
-}
+  if (results[0]?.meta?.changes !== 1) {
+    return errorResponse("stock_conflict", 409);
+  }
 
+  if (results[1]?.meta?.changes !== 1) {
+    return errorResponse("stock_conflict", 409);
+  }
+
+  if (results[2]?.meta?.changes !== 1) {
+    return errorResponse("operation_in_progress", 409);
+  }
+
+  return json(responseBody);
+}
 
 async function serveProductImage(request, env, url) {
   const pathname = url.pathname;
@@ -5211,7 +5641,7 @@ if (
   }
 
   if (pathname === "/api/returns" && method === "POST") {
-    return createReturn(request, env);
+    return createReturn(request, env, currentUser);
   }
 
   if (pathname === "/api/suppliers" && method === "GET") {
@@ -5279,7 +5709,7 @@ if (
   );
 
   if (purchaseReceiveMatch && method === "POST") {
-    return receivePurchase(request, env, purchaseReceiveMatch[1], url);
+    return receivePurchase(request, env, purchaseReceiveMatch[1], url, currentUser);
   }
 
   const purchaseCancelMatch = pathname.match(
@@ -5295,7 +5725,7 @@ if (
   }
 
   if (pathname === "/api/state" && method === "POST") {
-    return saveState(request, env);
+    return saveState(request, env, currentUser);
   }
 
   const saleMatch = pathname.match(/^\/api\/sales\/([A-Za-z0-9-]+)$/);
@@ -5304,7 +5734,7 @@ if (
   }
 
   if (pathname === "/api/sales" && method === "POST") {
-    return createSale(request, env);
+    return createSale(request, env, currentUser);
   }
 
   if (pathname === "/api/reports" && method === "GET") {

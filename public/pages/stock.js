@@ -1,34 +1,45 @@
 /* public/pages/stock.js */
+
 'use strict';
 
 import { isManager } from '/js/role.js';
+
 import { parseNum, toArabicDigits } from '/js/number-input.js';
+
 import { money, headline, quantity, digits } from '../js/money.js';
 
 let requestController = null;
-let mountedContainer = null;
-let currentProducts = [];
-let currentCurrency = '';
-let currentFilter = 'all';
-let currentQuery = '';
-let currentCategory = 'all';
-let currentTab = 'balance';
-let movementsCache = null;
-let movementsLoading = false;
-let currentState = null;
-let managerAccess = false;
-let activeDrawer = null;
-let activeMenu = null;
-let previousFocus = null;
-let drawerRequest = null;
 
-const MOVEMENT_LABELS = {
-  stock_in: 'توريد',
-  purchase: 'شراء',
-  sale: 'بيع',
-  return: 'مرتجع',
-  adjustment: 'جرد'
-};
+let mountedContainer = null;
+
+let currentProducts = [];
+
+let currentCurrency = '';
+
+let currentFilter = 'all';
+
+let currentQuery = '';
+
+let currentCategory = 'all';
+
+let currentTab = 'balance';
+
+let movementsCache = null;
+let adjustmentIdempotencyKey = null;
+
+let movementsLoading = false;
+
+let currentState = null;
+
+let managerAccess = false;
+
+let activeDrawer = null;
+
+let activeMenu = null;
+
+let previousFocus = null;
+
+let drawerRequest = null;
 
 const dateFormatter = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   day: '2-digit',
@@ -37,6 +48,12 @@ const dateFormatter = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   hour: '2-digit',
   minute: '2-digit'
 });
+import { openStockInDialog } from '/js/stock-in.js';
+
+let activeTester = null;
+
+let stockEventHandlers = null;
+
 
 function escapeHtml(value) {
   return String(value == null ? '' : value).replace(
@@ -88,12 +105,17 @@ function formatDate(value) {
 function getStockStatus(quantity, minQty) {
   const qty = numberValue(quantity);
   const min = numberValue(minQty);
+  const threshold = min > 0 ? min : 5;
 
   if (qty <= 0) {
     return { key: 'out', label: 'خلص' };
   }
 
-  if (qty <= (min > 0 ? min : 5)) {
+  if (qty < threshold) {
+    return { key: 'low', label: 'ناقص' };
+  }
+
+  if (qty <= threshold * 1.2) {
     return { key: 'near', label: 'قريب' };
   }
 
@@ -115,7 +137,9 @@ function getStatusCounts() {
       product.min_qty
     );
 
-    counts[status.key] += 1;
+    if (Object.prototype.hasOwnProperty.call(counts, status.key)) {
+      counts[status.key] += 1;
+    }
   });
 
   return counts;
@@ -140,7 +164,7 @@ function getVisibleProducts() {
 
     if (
       currentCategory !== 'all' &&
-      String(product.category || 'بدون تصنيف') !== currentCategory
+      String(product.category || 'بدون تصنيف').trim() !== currentCategory.trim()
     ) {
       return false;
     }
@@ -182,26 +206,346 @@ function productById(id) {
 }
 
 const STOCK_TABS = [
-  { key: 'balance', label: 'رصيد المخزون والدفعات' },
-  { key: 'movements', label: 'سجل حركة المخزن' },
-  { key: 'stagnant', label: 'الأصناف الراكدة' },
-  { key: 'prices', label: 'قائمة الأسعار' }
+  { key: 'balance', label: 'المخزون' },
+  { key: 'materials', label: 'مواد التركيب' },
+  { key: 'movements', label: 'سجل الحركة' },
+  { key: 'expiring', label: 'قرب تنتهي' }
 ];
 
 function renderTabs() {
   return `
     <nav class="stock-tabs" aria-label="تبويبات المخزون">
       ${STOCK_TABS.map(tab => `
-        <button type="button"
+        <button
+          type="button"
           class="stock-tab ${currentTab === tab.key ? 'is-active' : ''}"
           data-stock-tab="${tab.key}"
-          aria-pressed="${currentTab === tab.key ? 'true' : 'false'}">
+          aria-pressed="${currentTab === tab.key ? 'true' : 'false'}"
+        >
           ${tab.label}
         </button>
       `).join('')}
     </nav>
   `;
 }
+
+function renderKpis() {
+  const counts = getStatusCounts();
+  const now = new Date();
+  const limit = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
+
+  const expiringCount = currentProducts.filter(product => {
+    if (!product.expiry_date) return false;
+
+    const expiry = new Date(`${product.expiry_date}T00:00:00`);
+    return !Number.isNaN(expiry.getTime()) && expiry <= limit;
+  }).length;
+
+  const items = [
+    { key: 'all', label: 'الكل', value: counts.all },
+    { key: 'out', label: 'خلص', value: counts.out },
+    { key: 'low', label: 'ناقص', value: counts.low },
+    { key: 'near', label: 'قريب', value: counts.near },
+    { key: 'ok', label: 'متوفر', value: counts.ok },
+    { key: 'expiring', label: 'قرب تنتهي', value: expiringCount }
+  ];
+
+  return `
+    <div class="stock-kpis" aria-label="فلترة المخزون">
+      ${items.map(item => `
+        <button
+          type="button"
+          class="stock-kpi ${currentFilter === item.key ? 'is-active' : ''}"
+          data-stock-kpi="${item.key}"
+          aria-pressed="${currentFilter === item.key ? 'true' : 'false'}"
+        >
+          <strong class="stock-kpi-value stock-numeric">${formatNumber(item.value)}</strong>
+          <span class="stock-kpi-label">${item.label}</span>
+        </button>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderBalance(products) {
+  const showSize = products.some(product =>
+    product.size_ml != null && Number.isFinite(Number(product.size_ml))
+  );
+
+  if (!products.length) {
+    return `
+      <div class="stock-empty">
+        <img src="/icons/product-placeholder.png" alt="" width="42" height="42">
+        <strong>مفيش أصناف مطابقة</strong>
+        <p>جرّب تغيير البحث أو حالة المخزون أو التصنيف.</p>
+        <button type="button" data-stock-add>إضافة صنف</button>
+      </div>
+    `;
+  }
+
+  return `
+    <section class="stock-table-panel" aria-label="جدول المخزون">
+      <div class="stock-table-scroll">
+        <table class="stock-table">
+          <thead>
+            <tr>
+              <th scope="col">الصنف</th>
+              <th scope="col">الماركة/التصنيف</th>
+              ${showSize ? '<th scope="col">الحجم (مل)</th>' : ''}
+              ${managerAccess ? '<th scope="col">التكلفة</th>' : ''}
+              <th scope="col">سعر البيع</th>
+              <th scope="col">الرصيد</th>
+              <th scope="col">الصلاحية</th>
+              <th scope="col">الحالة</th>
+              <th scope="col" class="stock-actions-cell">إجراءات</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${products.map(product => {
+              const status = getStockStatus(product.stock_qty, product.min_qty);
+
+              return `
+                <tr data-product-row="${escapeHtml(product.id)}">
+                  <td class="stock-product-cell">
+                    ${renderProductIdentity(product)}
+                  </td>
+                  <td>${escapeHtml(product.category || 'بدون تصنيف')}</td>
+                  ${showSize ? `<td class="stock-numeric">${product.size_ml == null ? '—' : formatNumber(product.size_ml)}</td>` : ''}
+                  ${managerAccess ? `
+                    <td class="stock-numeric">${formatMoney(numberValue(product.avg_cost) > 0 ? product.avg_cost : product.cost_per_unit)}</td>
+                  ` : ''}
+                  <td class="stock-numeric">${formatMoney(product.sale_price)}</td>
+                  <td class="stock-numeric">
+                    ${formatNumber(product.stock_qty)} ${escapeHtml(product.unit || '')}
+                  </td>
+                  <td class="stock-numeric">
+                    ${product.expiry_date ? escapeHtml(product.expiry_date) : '—'}
+                  </td>
+                  <td>
+                    <span class="stock-status ${status.key}">${status.label}</span>
+                  </td>
+                  <td class="stock-actions-cell">
+                    ${renderMenu(product)}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="stock-mobile-list">
+        ${products.map(product => {
+          const status = getStockStatus(product.stock_qty, product.min_qty);
+
+          return `
+            <article class="stock-mobile-card" data-product-card="${escapeHtml(product.id)}">
+              <div class="stock-mobile-card-head">
+                <div class="stock-mobile-card-title">
+                  ${renderProductIdentity(product)}
+                </div>
+                <span class="stock-status ${status.key}">${status.label}</span>
+              </div>
+
+              <div class="stock-mobile-card-stats">
+                ${showSize ? `<div class="stock-mobile-stat">
+                  <span>الحجم (مل)</span>
+                  <strong class="stock-numeric">${product.size_ml == null ? '—' : formatNumber(product.size_ml)}</strong>
+                </div>` : ''}
+                <div class="stock-mobile-stat">
+                  <span>سعر البيع</span>
+                  <strong class="stock-numeric">${formatMoney(product.sale_price)}</strong>
+                </div>
+                ${managerAccess ? `
+                  <div class="stock-mobile-stat">
+                    <span>التكلفة</span>
+                    <strong class="stock-numeric">${formatMoney(product.avg_cost ?? product.cost_per_unit)}</strong>
+                  </div>
+                ` : ''}
+                <div class="stock-mobile-stat">
+                  <span>الرصيد</span>
+                  <strong class="stock-numeric">${formatNumber(product.stock_qty)} ${escapeHtml(product.unit || '')}</strong>
+                </div>
+                <div class="stock-mobile-stat">
+                  <span>الصلاحية</span>
+                  <strong class="stock-numeric">${product.expiry_date ? escapeHtml(product.expiry_date) : '—'}</strong>
+                </div>
+              </div>
+
+              <div class="stock-mobile-card-actions">
+                <button
+                  type="button"
+                  class="stock-mobile-open"
+                  data-stock-action="details"
+                  data-product-id="${escapeHtml(product.id)}"
+                >تفاصيل وحركة</button>
+                <button
+                  type="button"
+                  class="stock-mobile-open"
+                  data-stock-action="adjust"
+                  data-product-id="${escapeHtml(product.id)}"
+                >جرد/تعديل</button>
+                <button
+                  type="button"
+                  class="stock-mobile-open"
+                  data-stock-action="tester"
+                  data-product-id="${escapeHtml(product.id)}"
+                >تستر</button>
+                <button
+                  type="button"
+                  class="stock-mobile-open"
+                  data-stock-action="stock-in"
+                  data-product-id="${escapeHtml(product.id)}"
+                >استلام بضاعة</button>
+              </div>
+            </article>
+          `;
+        }).join('')}
+      </div>
+    </section>
+  `;
+}
+
+function renderMaterials(products) {
+  const materials = products.filter(product =>
+    ['oil', 'bottle', 'supply'].includes(product.kind)
+  );
+
+  if (!materials.length) {
+    return '<p class="stock-panel-note">مفيش مواد تركيب مسجلة.</p>';
+  }
+
+  function materialType(product) {
+    if (product.kind === 'oil') return 'زيت';
+    if (product.kind === 'bottle') return 'زجاجة';
+
+    const unit = normalizeArabic(product.unit || '');
+
+    if (
+      unit.includes('مل') ||
+      unit.includes('لتر') ||
+      unit === 'جرام' ||
+      unit === 'جرامات'
+    ) {
+      return 'كحول';
+    }
+
+    if (
+      unit.includes('قطعه') ||
+      unit.includes('كيس')
+    ) {
+      return 'كيس';
+    }
+
+    return 'خامات';
+  }
+
+  return `
+    <div class="stock-table-scroll">
+      <table class="stock-table">
+        <thead>
+          <tr>
+            <th scope="col">المادة</th>
+            <th scope="col">النوع</th>
+            <th scope="col">الوحدة</th>
+            <th scope="col">الرصيد</th>
+            <th scope="col">الحد الأدنى</th>
+            ${managerAccess ? '<th scope="col">التكلفة</th>' : ''}
+          </tr>
+        </thead>
+        <tbody>
+          ${materials.map(product => `
+            <tr data-product-row="${escapeHtml(product.id)}">
+              <td>${renderProductIdentity(product)}</td>
+              <td>${materialType(product)}</td>
+              <td>${escapeHtml(product.unit || '—')}</td>
+              <td class="stock-numeric">
+                ${formatNumber(product.stock_qty)}
+              </td>
+              <td class="stock-numeric">
+                ${formatNumber(product.min_qty)}
+              </td>
+              ${managerAccess ? `
+                <td class="stock-numeric">
+                  ${formatMoney(product.avg_cost ?? product.cost_per_unit)}
+                </td>
+              ` : ''}
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderExpiring(products) {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const in30Days = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  const items = products
+    .filter(product => product.expiry_date)
+    .map(product => ({
+      product,
+      expiry: new Date(`${product.expiry_date}T00:00:00`)
+    }))
+    .filter(item => !Number.isNaN(item.expiry.getTime()))
+    .sort((a, b) => a.expiry.getTime() - b.expiry.getTime());
+
+  if (!items.length) {
+    return '<p class="stock-panel-note">مفيش أصناف مسجلة لها صلاحية.</p>';
+  }
+
+  return `
+    <div class="stock-table-scroll">
+      <table class="stock-table">
+        <thead>
+          <tr>
+            <th scope="col">الصنف</th>
+            <th scope="col">الرصيد</th>
+            <th scope="col">الصلاحية</th>
+            <th scope="col">الحالة</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${items.map(({ product, expiry }) => {
+            let status;
+
+            if (expiry < today) {
+              status = { key: 'out', label: 'فاتت' };
+            } else if (expiry <= in30Days) {
+              status = { key: 'near', label: 'أقرب 30 يوم' };
+            } else {
+              status = { key: 'ok', label: 'بعد كده' };
+            }
+
+            return `
+              <tr data-product-row="${escapeHtml(product.id)}">
+                <td>${renderProductIdentity(product)}</td>
+                <td class="stock-numeric">
+                  ${formatNumber(product.stock_qty)} ${escapeHtml(product.unit || '')}
+                </td>
+                <td class="stock-numeric">${escapeHtml(product.expiry_date)}</td>
+                <td>
+                  <span class="stock-status ${status.key}">${status.label}</span>
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+const MOVEMENT_LABELS = {
+  stock_in: 'توريد',
+  purchase: 'شراء',
+  sale: 'بيع',
+  return: 'مرتجع',
+  adjustment: 'جرد',
+  tester: 'تستر'
+};
 
 function movementLabel(type) {
   return MOVEMENT_LABELS[type] || type || 'حركة';
@@ -226,6 +570,7 @@ function renderMovementsPanel() {
             <th scope="col">الحركة</th>
             <th scope="col">التفاصيل</th>
             <th scope="col">التاريخ</th>
+            <th scope="col">الصلاحية</th>
             <th scope="col">المستخدم</th>
           </tr>
         </thead>
@@ -233,9 +578,18 @@ function renderMovementsPanel() {
           ${rows.slice(0, 200).map(row => `
             <tr>
               <td>${escapeHtml(movementLabel(row.type))}</td>
-              <td>${escapeHtml(row.productName)} · ${escapeHtml(formatNumber(row.qty))} ${escapeHtml(row.unit || '')}</td>
+              <td>
+                ${escapeHtml(row.productName)}
+                · ${escapeHtml(formatNumber(row.qty))}
+                ${escapeHtml(row.unit || '')}
+              </td>
               <td class="stock-numeric">${escapeHtml(formatDate(row.at))}</td>
-              <td>${escapeHtml(row.note || '—')}</td>
+              <td class="stock-numeric">
+                ${row.type === 'stock_in' && row.expiry_date
+                  ? escapeHtml(row.expiry_date)
+                  : '—'}
+              </td>
+              <td>${escapeHtml(row.user_name || '—')}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -244,129 +598,38 @@ function renderMovementsPanel() {
   `;
 }
 
-function stagnantProducts(days = 30) {
-  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
-  const lastMove = new Map();
-
-  (movementsCache || []).forEach(row => {
-    const key = String(row.productId);
-    const time = new Date(row.at).getTime();
-    if (!Number.isFinite(time)) return;
-    if (!lastMove.has(key) || time > lastMove.get(key)) lastMove.set(key, time);
-  });
-
-  return currentProducts
-    .filter(product => numberValue(product.stock_qty) > 0)
-    .map(product => {
-      const last = lastMove.get(String(product.id)) || null;
-      return { product, last };
-    })
-    .filter(item => !item.last || item.last < cutoff)
-    .sort((a, b) => (a.last || 0) - (b.last || 0));
-}
-
-function renderStagnantPanel() {
-  const items = stagnantProducts(30);
-
-  if (!items.length) {
-    return '<p class="stock-panel-note">مفيش أصناف راكدة في آخر ٣٠ يوم.</p>';
-  }
+function renderMovementRow(movement) {
+  const qty = numberValue(movement.qty);
+  const sign = qty > 0 ? 'in' : 'out';
+  const label = movementLabel(movement.type);
 
   return `
-    <div class="stock-table-scroll">
-      <table class="stock-table">
-        <thead>
-          <tr>
-            <th scope="col">الصنف</th>
-            <th scope="col">الرصيد</th>
-            <th scope="col">آخر حركة</th>
-            <th scope="col">القيمة</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${items.map(({ product, last }) => `
-            <tr>
-              <td>${renderProductIdentity(product)}</td>
-              <td class="stock-numeric">${escapeHtml(formatNumber(product.stock_qty))}</td>
-              <td class="stock-numeric">${last ? escapeHtml(formatDate(new Date(last).toISOString())) : 'مفيش'}</td>
-              <td class="stock-numeric">${escapeHtml(formatMoney(numberValue(product.stock_qty) * numberValue(product.cost_per_unit)))}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    </div>
+    <li class="stock-movement ${sign}">
+      <div class="stock-movement-main">
+        <strong>${escapeHtml(label)}</strong>
+        <strong class="stock-movement-qty stock-numeric">
+          ${qty > 0 ? '+' : ''}${formatNumber(qty)}
+        </strong>
+      </div>
+      <div class="stock-movement-meta">
+        <span>${escapeHtml(formatDate(movement.at))}</span>
+        ${movement.note
+          ? `<span>${escapeHtml(movement.note)}</span>`
+          : ''}
+        ${movement.type === 'stock_in' && movement.expiry_date
+          ? `<span>الصلاحية: ${escapeHtml(movement.expiry_date)}</span>`
+          : ''}
+      </div>
+    </li>
   `;
 }
 
-function renderPricesPanel() {
-  const products = currentProducts;
-
-  if (!products.length) {
-    return '<p class="stock-panel-note">مفيش أصناف في المخزن.</p>';
-  }
-
-  return `
-    <div class="stock-table-scroll">
-      <table class="stock-table stock-prices-table">
-        <thead>
-          <tr>
-            <th scope="col">الصنف</th>
-            <th scope="col">الوحدة</th>
-            <th scope="col">السعر</th>
-            <th scope="col">حالة التوفر</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${products.map(product => {
-            const status = getStockStatus(product.stock_qty, product.min_qty);
-            return `
-              <tr>
-                <td>${escapeHtml(product.name)}</td>
-                <td>${escapeHtml(product.unit || '')}</td>
-                <td class="stock-numeric">${escapeHtml(formatMoney(product.sale_price))}</td>
-                <td>${escapeHtml(status.label)}</td>
-              </tr>
-            `;
-          }).join('')}
-        </tbody>
-      </table>
-    </div>
-  `;
-}
-
-function renderPanelBody() {
+function renderPanelBody(products) {
+  if (currentTab === 'balance') return renderBalance(products);
+  if (currentTab === 'materials') return renderMaterials(products);
   if (currentTab === 'movements') return renderMovementsPanel();
-  if (currentTab === 'stagnant') return renderStagnantPanel();
-  if (currentTab === 'prices') return renderPricesPanel();
+  if (currentTab === 'expiring') return renderExpiring(products);
   return '';
-}
-
-function renderKpis() {
-  const counts = getStatusCounts();
-
-  const items = [
-    { key: 'all', label: 'الكل', value: counts.all },
-    { key: 'out', label: 'خلص', value: counts.out },
-    { key: 'low', label: 'ناقص', value: counts.low },
-    { key: 'near', label: 'قريب', value: counts.near },
-    { key: 'ok', label: 'متوفر', value: counts.ok }
-  ];
-
-  return `
-    <div class="stock-kpis" aria-label="فلترة المخزون">
-      ${items.map(item => `
-        <button
-          type="button"
-          class="stock-kpi ${currentFilter === item.key ? 'is-active' : ''}"
-          data-stock-kpi="${item.key}"
-          aria-pressed="${currentFilter === item.key ? 'true' : 'false'}"
-        >
-          <strong class="stock-kpi-value stock-numeric">${formatNumber(item.value)}</strong>
-          <span class="stock-kpi-label">${item.label}</span>
-        </button>
-      `).join('')}
-    </div>
-  `;
 }
 
 function renderCategoryOptions() {
@@ -396,20 +659,6 @@ function renderProductIdentity(product) {
         <span class="stock-product-category">${escapeHtml(product.category || 'بدون تصنيف')}</span>
       </span>
     </div>
-  `;
-}
-
-function renderBalance(product) {
-  const status = getStockStatus(
-    product.stock_qty,
-    product.min_qty
-  );
-
-  return `
-    <span class="stock-balance">
-      <span class="stock-status ${status.key}">${status.label}</span>
-      <strong class="stock-numeric">${formatNumber(product.stock_qty)} ${escapeHtml(product.unit || '')}</strong>
-    </span>
   `;
 }
 
@@ -519,41 +768,15 @@ function renderEmptyState() {
 
 function renderResults(container) {
   const visible = getVisibleProducts();
-  const tableBody = container.querySelector('[data-stock-table-body]');
-  const mobileList = container.querySelector('[data-stock-mobile-list]');
-  const resultCount = container.querySelector('[data-stock-count]');
-  const empty = container.querySelector('[data-stock-empty]');
-  const tablePanel = container.querySelector('.stock-table-panel');
+  const host = container.querySelector('[data-stock-panel-content="balance"]');
 
-  if (resultCount) {
-    resultCount.textContent = formatNumber(visible.length);
-  }
+  if (host) host.innerHTML = renderBalance(visible);
 
-  if (tableBody) {
-    tableBody.innerHTML = visible.length
-      ? renderTableRows(visible)
-      : '';
-  }
-
-  if (mobileList) {
-    mobileList.innerHTML = visible.length
-      ? renderMobileCards(visible)
-      : '';
-  }
-
-  if (empty) {
-    empty.innerHTML = visible.length ? '' : renderEmptyState();
-    empty.hidden = Boolean(visible.length);
-  }
-
-  if (tablePanel) {
-    tablePanel.hidden = !visible.length;
-  }
+  const count = container.querySelector('[data-stock-count]');
+  if (count) count.textContent = formatNumber(visible.length);
 
   const kpis = container.querySelector('.stock-kpis');
-  if (kpis) {
-    kpis.outerHTML = renderKpis();
-  }
+  if (kpis) kpis.outerHTML = renderKpis();
 }
 
 function fillPanel(container) {
@@ -566,66 +789,8 @@ function fillPanel(container) {
   if (pricesHost && currentTab === 'prices') pricesHost.innerHTML = renderPricesPanel();
 }
 
-async function loadAllMovements() {
-  if (movementsCache || movementsLoading) return;
-
-  movementsLoading = true;
-
-  try {
-    const results = await Promise.all(currentProducts.map(async product => {
-      try {
-        const response = await fetch(`/api/products/${encodeURIComponent(product.id)}/movements?limit=50`, {
-          headers: { Accept: 'application/json' }
-        });
-        if (!response.ok) return [];
-        const data = await response.json();
-        return (data.movements || []).map(row => ({
-          productId: product.id,
-          productName: product.name,
-          unit: product.unit,
-          type: row.type,
-          qty: row.qty,
-          at: row.at,
-          note: row.note || ''
-        }));
-      } catch {
-        return [];
-      }
-    }));
-
-    movementsCache = results
-      .flat()
-      .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-  } finally {
-    movementsLoading = false;
-  }
-}
-
-async function switchTab(key) {
-  if (!mountedContainer) return;
-
-  currentTab = STOCK_TABS.some(tab => tab.key === key) ? key : 'balance';
-
-  mountedContainer.querySelectorAll('[data-stock-tab]').forEach(button => {
-    const active = button.dataset.stockTab === currentTab;
-    button.classList.toggle('is-active', active);
-    button.setAttribute('aria-pressed', active ? 'true' : 'false');
-  });
-
-  mountedContainer.querySelectorAll('[data-stock-panel]').forEach(panel => {
-    panel.hidden = panel.dataset.stockPanel !== currentTab;
-  });
-
-  if ((currentTab === 'movements' || currentTab === 'stagnant') && !movementsCache) {
-    const host = mountedContainer.querySelector('[data-stock-movements]');
-    if (host) host.innerHTML = renderMovementsPanel();
-    await loadAllMovements();
-  }
-
-  fillPanel(mountedContainer);
-}
-
 function render(container) {
+  const products = getVisibleProducts();
   const categories = renderCategoryOptions();
 
   container.innerHTML = `
@@ -636,80 +801,55 @@ function render(container) {
       ${renderTabs()}
 
       <div data-stock-panel="balance" ${currentTab === 'balance' ? '' : 'hidden'}>
+        <div class="stock-toolbar">
+          <label class="stock-search">
+            <span class="stock-visually-hidden">ابحث عن صنف</span>
+            <input
+              type="search"
+              data-stock-search
+              value="${escapeHtml(currentQuery)}"
+              placeholder="ابحث باسم الصنف أو التصنيف..."
+              autocomplete="off"
+            >
+          </label>
 
-      <div class="stock-toolbar">
-        <label class="stock-search">
-          <span class="stock-visually-hidden">ابحث عن صنف</span>
-          <input
-            type="search"
-            data-stock-search
-            value="${escapeHtml(currentQuery)}"
-            placeholder="ابحث باسم الصنف أو التصنيف..."
-            autocomplete="off"
-          >
-        </label>
+          <label class="stock-category">
+            <span class="stock-visually-hidden">اختيار التصنيف</span>
+            <select class="stock-category-select" data-stock-category>
+              ${categories}
+            </select>
+          </label>
 
-        <label class="stock-category">
-          <span class="stock-visually-hidden">اختيار التصنيف</span>
-          <select class="stock-category-select" data-stock-category>
-            ${categories}
-          </select>
-        </label>
+          <button type="button" class="stock-add-button" data-stock-add>
+            إضافة صنف جديد
+          </button>
 
-        <button type="button" class="stock-add-button" data-stock-add>
-          إضافة صنف جديد
-        </button>
+          <button type="button" class="stock-tool-button" data-stock-inactive>
+            المعطّلة
+          </button>
 
-        <button type="button" class="stock-tool-button" data-stock-inactive>
-          المعطّلة
-        </button>
-
-        <button type="button" class="stock-tool-button" data-stock-categories>
-          إدارة التصنيفات
-        </button>
-
-        <button type="button" class="stock-tool-button" data-stock-print-prices>
-          طباعة قائمة الأسعار (A4)
-        </button>
-      </div>
-
-      <section class="stock-table-panel" aria-label="جدول المخزون">
-        <div class="stock-table-scroll">
-          <table class="stock-table">
-            <thead>
-              <tr>
-                <th scope="col">الصنف</th>
-                <th scope="col">الرصيد</th>
-                <th scope="col">الحد الأدنى</th>
-                <th scope="col">سعر البيع</th>
-                ${managerAccess ? '<th scope="col">التكلفة</th>' : ''}
-                <th scope="col" class="stock-actions-cell">إجراءات</th>
-              </tr>
-            </thead>
-            <tbody data-stock-table-body></tbody>
-          </table>
+          <button type="button" class="stock-tool-button" data-stock-print-prices>
+            طباعة قائمة الأسعار (A4)
+          </button>
         </div>
 
-        <div class="stock-mobile-list" data-stock-mobile-list></div>
-      </section>
-
-      <div data-stock-empty hidden></div>
-
+        <div data-stock-panel-content="balance">${renderBalance(products)}</div>
       </div>
 
-      <section data-stock-panel="movements" ${currentTab === 'movements' ? '' : 'hidden'} aria-label="سجل حركة المخزن">
-        <div data-stock-movements>${renderPanelBody()}</div>
+      <section data-stock-panel="materials" ${currentTab === 'materials' ? '' : 'hidden'}>
+        ${renderMaterials(products)}
       </section>
 
-      <section data-stock-panel="stagnant" ${currentTab === 'stagnant' ? '' : 'hidden'} aria-label="الأصناف الراكدة">
-        <div data-stock-stagnant>${renderPanelBody()}</div>
+      <section
+        data-stock-panel="movements"
+        ${currentTab === 'movements' ? '' : 'hidden'}
+        aria-label="سجل حركة المخزن"
+      >
+        ${renderMovementsPanel()}
       </section>
 
-      <section data-stock-panel="prices" ${currentTab === 'prices' ? '' : 'hidden'} aria-label="قائمة الأسعار">
-        <div class="stock-prices-head">
-          <button type="button" class="stock-print-button" data-stock-print>طباعة قائمة الأسعار (A4)</button>
-        </div>
-        <div data-stock-prices>${renderPanelBody()}</div>
+      <section data-stock-panel="expiring" ${currentTab === 'expiring' ? '' : 'hidden'}>
+        ${renderExpiring(products)}
       </section>
 
       <p class="stock-visually-hidden" aria-live="polite" data-stock-count>0</p>
@@ -782,47 +922,6 @@ function goToProducts() {
   }
 
   window.location.hash = '#/products';
-}
-
-function renderMovementRow(movement) {
-  const qty = numberValue(movement.qty);
-  const sign = qty > 0 ? 'in' : 'out';
-  const label = MOVEMENT_LABELS[movement.type] || movement.type || 'حركة';
-
-  return `
-    <li class="stock-movement ${sign}">
-      <div class="stock-movement-main">
-        <strong>${escapeHtml(label)}</strong>
-        <strong class="stock-movement-qty stock-numeric">
-          ${qty > 0 ? '+' : ''}${formatNumber(qty)}
-        </strong>
-      </div>
-      <div class="stock-movement-meta">
-        <span>${formatDate(movement.at)}</span>
-        ${movement.note ? `<span>${escapeHtml(movement.note)}</span>` : ''}
-      </div>
-    </li>
-  `;
-}
-
-async function loadMovements(productId) {
-  const response = await fetch(
-    `/api/products/${encodeURIComponent(productId)}/movements?limit=50`,
-    {
-      headers: { Accept: 'application/json' },
-      cache: 'no-store'
-    }
-  );
-
-  const body = await response.json().catch(() => null);
-
-  if (!response.ok || !body) {
-    throw new Error(
-      body?.error || `تعذّر تحميل سجل الحركة (${response.status}).`
-    );
-  }
-
-  return body;
 }
 
 function drawerMarkup(product, initialTab) {
@@ -1085,7 +1184,10 @@ async function saveAdjustment(event, product, form) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           new_qty: newQty,
-          reason
+          reason,
+          idempotency_key:
+            adjustmentIdempotencyKey ??=
+              crypto.randomUUID()
         })
       }
     );
@@ -1098,6 +1200,8 @@ async function saveAdjustment(event, product, form) {
     }
 
     await refresh(mountedContainer);
+    movementsCache = null;
+    adjustmentIdempotencyKey = null;
     closeDrawer();
   } catch (error) {
     errorElement.textContent = error.message || 'تعذّر حفظ التعديل.';
@@ -1149,109 +1253,707 @@ async function refresh(container) {
   renderResults(container);
 }
 
-function handleContainerClick(event) {
-  const tab = event.target.closest('[data-stock-tab]');
+async function loadAllMovements() {
+  if (movementsCache || movementsLoading) return;
 
-  if (tab) {
-    switchTab(tab.dataset.stockTab);
+  movementsLoading = true;
+
+  if (mountedContainer && currentTab === 'movements') {
+    const host = mountedContainer.querySelector(
+      '[data-stock-panel="movements"]'
+    );
+
+    if (host) {
+      host.innerHTML = renderMovementsPanel();
+    }
+  }
+
+  try {
+    const results = await Promise.all(
+      currentProducts.map(async product => {
+        try {
+          const response = await fetch(
+            `/api/products/${encodeURIComponent(product.id)}/movements?limit=50`,
+            {
+              headers: { Accept: 'application/json' },
+              cache: 'no-store',
+              signal: requestController?.signal
+            }
+          );
+
+          if (!response.ok) return [];
+
+          const data = await response.json();
+
+          return (Array.isArray(data.movements) ? data.movements : [])
+            .map(row => ({
+              productId: product.id,
+              productName: product.name,
+              unit: product.unit,
+              type: row.type,
+              qty: row.qty,
+              at: row.at,
+              note: row.note || '',
+              expiry_date: row.expiry_date || null,
+              user_name: row.user_name || ''
+            }));
+        } catch (error) {
+          if (error.name === 'AbortError') throw error;
+          return [];
+        }
+      })
+    );
+
+    if (requestController?.signal.aborted) return;
+
+    movementsCache = results
+      .flat()
+      .sort(
+        (a, b) =>
+          new Date(b.at).getTime() - new Date(a.at).getTime()
+      );
+  } finally {
+    movementsLoading = false;
+
+    if (
+      mountedContainer &&
+      currentTab === 'movements' &&
+      !requestController?.signal.aborted
+    ) {
+      const host = mountedContainer.querySelector(
+        '[data-stock-panel="movements"]'
+      );
+
+      if (host) {
+        host.innerHTML = renderMovementsPanel();
+      }
+    }
+  }
+}
+
+async function switchTab(key) {
+  if (!mountedContainer) return;
+
+  const validKeys = [
+    'balance',
+    'materials',
+    'movements',
+    'expiring'
+  ];
+
+  currentTab = validKeys.includes(key) ? key : 'balance';
+
+  mountedContainer.querySelectorAll('[data-stock-tab]').forEach(button => {
+    const active = button.dataset.stockTab === currentTab;
+
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+
+  const panels = mountedContainer.querySelectorAll('[data-stock-panel]');
+
+  panels.forEach(panel => {
+    panel.hidden = panel.dataset.stockPanel !== currentTab;
+  });
+
+  const host = mountedContainer.querySelector(
+    `[data-stock-panel="${currentTab}"]`
+  );
+
+  if (!host) return;
+
+  if (currentTab === 'movements') {
+    if (!movementsCache) {
+      host.innerHTML = renderMovementsPanel();
+
+      try {
+        await loadAllMovements();
+      } catch (error) {
+        if (error.name !== 'AbortError') {
+          console.error('Misk stock movements:', error);
+        }
+      }
+    }
+
+    if (!mountedContainer) return;
+
+    const activeHost = mountedContainer.querySelector(
+      '[data-stock-panel="movements"]'
+    );
+
+    if (activeHost) {
+      activeHost.innerHTML = renderMovementsPanel();
+    }
+
     return;
   }
 
-  if (event.target.closest('[data-stock-print]') || event.target.closest('[data-stock-print-prices]')) {
-    switchTab('prices').then(() => window.print());
+  if (currentTab === 'balance') {
+    host.innerHTML = renderBalance(getVisibleProducts());
     return;
   }
 
-  if (event.target.closest('[data-stock-categories]')) {
-    const select = mountedContainer && mountedContainer.querySelector('[data-stock-category]');
-    if (select) select.focus();
+  if (currentTab === 'materials') {
+    host.innerHTML = renderMaterials(getVisibleProducts());
+    return;
+  }
+
+  if (currentTab === 'expiring') {
+    host.innerHTML = renderExpiring(getVisibleProducts());
+  }
+}
+
+async function loadMovements(productId) {
+  const response = await fetch(
+    `/api/products/${encodeURIComponent(productId)}/movements?limit=50`,
+    {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal: drawerRequest?.signal
+    }
+  );
+
+  const body = await response.json().catch(() => null);
+
+  if (!response.ok || !body) {
+    throw new Error(
+      body?.error || `تعذّر تحميل سجل الحركة (${response.status}).`
+    );
+  }
+
+  return body;
+}
+
+function closeTesterDialog() {
+  const host = mountedContainer?.querySelector(
+    '[data-stock-drawer-host]'
+  );
+
+  const dialog = host?.querySelector('[data-stock-tester-dialog]');
+
+  if (dialog) dialog.remove();
+
+  activeTester = null;
+}
+
+function openTesterDialog(product) {
+  if (!mountedContainer || !product) return;
+
+  closeMenu();
+  closeDrawer();
+  closeTesterDialog();
+
+  const host = mountedContainer.querySelector(
+    '[data-stock-drawer-host]'
+  );
+
+  if (!host) return;
+
+  const stockQty = numberValue(product.stock_qty);
+
+  if (stockQty < 1) return;
+
+  activeTester = String(product.id);
+
+  host.innerHTML = `
+    <div class="stock-drawer-backdrop" data-stock-tester-close></div>
+
+    <section
+      class="stock-drawer"
+      dir="rtl"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="stock-tester-title"
+      tabindex="-1"
+      data-stock-tester-dialog
+    >
+      <header class="stock-drawer-head">
+        <div class="stock-drawer-heading">
+          <h2 id="stock-tester-title">تسجيل تستر</h2>
+          <p>${escapeHtml(product.name || 'بدون اسم')}</p>
+        </div>
+        <button
+          type="button"
+          class="stock-drawer-close"
+          data-stock-tester-close
+          aria-label="إغلاق"
+        >×</button>
+      </header>
+
+      <div class="stock-drawer-body">
+        <div class="stock-detail-stat">
+          <span>الرصيد الحالي</span>
+          <strong class="stock-numeric">
+            ${formatNumber(stockQty)} ${escapeHtml(product.unit || '')}
+          </strong>
+        </div>
+
+        <form data-stock-tester-form>
+          <div class="stock-form-field">
+            <label for="stock-tester-qty">الكمية</label>
+            <input
+              id="stock-tester-qty"
+              type="text"
+              inputmode="numeric"
+              dir="ltr"
+              data-stock-tester-qty
+              value="1"
+              autocomplete="off"
+              required
+            >
+          </div>
+
+          <p class="stock-adjust-error"
+            data-stock-tester-error
+            role="alert"></p>
+
+          <div class="stock-adjust-actions">
+            <button type="submit" class="stock-primary">
+              تأكيد
+            </button>
+            <button
+              type="button"
+              class="stock-secondary"
+              data-stock-tester-close
+            >إلغاء</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  `;
+
+  const dialog = host.querySelector('[data-stock-tester-dialog]');
+  const input = host.querySelector('[data-stock-tester-qty]');
+
+  requestAnimationFrame(() => {
+    if (!dialog?.isConnected) return;
+
+    dialog.classList.add('is-open');
+    dialog.focus();
+    input?.focus();
+    input?.select();
+  });
+}
+
+async function saveTester(event) {
+  event.preventDefault();
+
+  const form = event.target.closest('[data-stock-tester-form]');
+  if (!form || form.dataset.busy === '1') return;
+
+  const product = productById(activeTester);
+  if (!product) return;
+
+  const input = form.querySelector('[data-stock-tester-qty]');
+  const errorBox = form.querySelector('[data-stock-tester-error]');
+  const submitButton = form.querySelector('[type="submit"]');
+
+  const qty = parseNum(input.value);
+  const available = numberValue(product.stock_qty);
+
+  errorBox.textContent = '';
+
+  if (
+    !Number.isFinite(qty) ||
+    !Number.isInteger(qty) ||
+    qty < 1 ||
+    qty > available
+  ) {
+    errorBox.textContent = `الكمية لازم تكون رقم صحيح من ١ إلى ${formatNumber(available)}.`;
+    input.focus();
+    return;
+  }
+
+  if (!form.dataset.idempotencyKey) {
+    form.dataset.idempotencyKey = crypto.randomUUID();
+  }
+
+  form.dataset.busy = '1';
+  submitButton.disabled = true;
+  submitButton.textContent = 'جاري الحفظ...';
+
+  try {
+    const response = await fetch('/api/stock/testers', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({
+        product_id: product.id,
+        qty,
+        idempotency_key: form.dataset.idempotencyKey
+      })
+    });
+
+    const body = await response.json().catch(() => null);
+
+    if (!response.ok || !body) {
+      throw new Error(
+        body?.message ||
+        body?.error ||
+        `تعذّر تسجيل التستر (${response.status}).`
+      );
+    }
+
+    product.stock_qty = body.stock_qty;
+
+    delete form.dataset.idempotencyKey;
+
+    closeTesterDialog();
+
+    movementsCache = null;
+
+    if (mountedContainer) {
+      renderResults(mountedContainer);
+
+      if (currentTab === 'balance') {
+        const host = mountedContainer.querySelector(
+          '[data-stock-panel-content="balance"]'
+        );
+
+        if (host) host.innerHTML = renderBalance(currentProducts);
+      }
+
+      let feedback = mountedContainer.querySelector(
+        '[data-stock-feedback]'
+      );
+
+      if (!feedback) {
+        feedback = document.createElement('p');
+        feedback.className = 'stock-panel-note';
+        feedback.dataset.stockFeedback = '';
+        feedback.setAttribute('role', 'status');
+
+        const page = mountedContainer.querySelector('.stock-page');
+        page?.prepend(feedback);
+      }
+
+      if (feedback) feedback.textContent = 'تم تسجيل التستر';
+    }
+  } catch (error) {
+    errorBox.textContent = error.message || 'تعذّر تسجيل التستر.';
+    form.dataset.busy = '0';
+    submitButton.disabled = false;
+    submitButton.textContent = 'تأكيد';
+  }
+}
+
+function attachEvents(container) {
+  if (stockEventHandlers) {
+    detachEvents(container);
+  }
+
+  const handleClick = event => {
+    const tab = event.target.closest('[data-stock-tab]');
+
+    if (tab) {
+      switchTab(tab.dataset.stockTab);
+      return;
+    }
+
+    if (event.target.closest('[data-stock-print]')) {
+      window.print();
+      return;
+    }
+
+  if (event.target.closest('[data-stock-print-prices]')) {
+    const printable = currentProducts.filter(product =>
+      product.active !== 0 && product.active !== false
+    );
+
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      alert('اسمح بفتح النوافذ المنبثقة لطباعة قائمة الأسعار.');
+      return;
+    }
+
+    printWindow.document.write(`
+      <!doctype html>
+      <html lang="ar" dir="rtl">
+      <head>
+        <meta charset="utf-8">
+        <title>قائمة الأسعار</title>
+        <style>
+          body { font-family: Arial, sans-serif; padding: 24px; }
+          h1 { text-align: center; }
+          table { width: 100%; border-collapse: collapse; }
+          th, td { border: 1px solid #ccc; padding: 8px; text-align: right; }
+        </style>
+      </head>
+      <body>
+        <h1>قائمة الأسعار</h1>
+        <table>
+          <thead><tr><th>الصنف</th><th>الحجم</th><th>سعر البيع</th></tr></thead>
+          <tbody>
+            ${printable.map(product => `
+              <tr>
+                <td>${escapeHtml(product.name)}</td>
+                <td>${product.size_ml == null ? '—' : formatNumber(product.size_ml)}</td>
+                <td>${formatMoney(product.sale_price)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </body>
+      </html>
+    `);
+
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
     return;
   }
 
   if (event.target.closest('[data-stock-inactive]')) {
-    const inactive = currentProducts.filter(product => product.active === 0 || product.active === false);
-    currentQuery = '';
-    currentCategory = 'all';
-    const search = mountedContainer && mountedContainer.querySelector('[data-stock-search]');
-    if (search) search.value = '';
-    const mobileList = mountedContainer && mountedContainer.querySelector('[data-stock-mobile-list]');
-    const tableBody = mountedContainer && mountedContainer.querySelector('[data-stock-table-body]');
-    if (tableBody) tableBody.innerHTML = inactive.length ? renderTableRows(inactive) : '';
-    if (mobileList) mobileList.innerHTML = inactive.length ? renderMobileCards(inactive) : '';
-    const empty = mountedContainer && mountedContainer.querySelector('[data-stock-empty]');
-    if (empty) {
-      empty.innerHTML = inactive.length ? '' : '<p class="stock-panel-note">مفيش أصناف معطّلة.</p>';
-      empty.hidden = Boolean(inactive.length);
-    }
-    const panel = mountedContainer && mountedContainer.querySelector('.stock-table-panel');
-    if (panel) panel.hidden = !inactive.length;
-    return;
-  }
-
-  const kpi = event.target.closest('[data-stock-kpi]');
-
-  if (kpi) {
-    currentFilter = kpi.dataset.stockKpi;
-    renderResults(mountedContainer);
-    return;
-  }
-
-  const menuTrigger = event.target.closest('[data-stock-menu-trigger]');
-
-  if (menuTrigger) {
-    toggleMenu(menuTrigger.dataset.stockMenuTrigger);
-    return;
-  }
-
-  const action = event.target.closest('[data-stock-action]');
-
-  if (action) {
-    const product = productById(action.dataset.productId);
-    if (!product) return;
-
-    const actionType = action.dataset.stockAction;
-    closeMenu();
-
-    openProductDetails(
-      product,
-      actionType === 'adjust' ? 'adjust' : 'details'
+    const inactive = currentProducts.filter(product =>
+      product.active === 0 || product.active === false
     );
 
+    currentQuery = '';
+    currentCategory = 'all';
+
+    const search = mountedContainer &&
+      mountedContainer.querySelector('[data-stock-search]');
+
+    if (search) search.value = '';
+
+    const panel = mountedContainer &&
+      mountedContainer.querySelector('[data-stock-panel-content="balance"]');
+
+    if (panel) {
+      panel.innerHTML = inactive.length
+        ? renderBalance(inactive)
+        : '<p class="stock-panel-note">مفيش أصناف معطّلة.</p>';
+    }
+
     return;
   }
 
-  if (event.target.closest('[data-stock-add]')) {
-    goToProducts();
-    return;
-  }
+    const kpi = event.target.closest('[data-stock-kpi]');
 
-  if (
-    event.target.closest('[data-stock-close]') ||
-    event.target.closest('[data-stock-backdrop]')
-  ) {
-    closeDrawer();
-  }
+    if (kpi) {
+      currentFilter = kpi.dataset.stockKpi;
+      renderResults(container);
+      return;
+    }
+
+    const menuTrigger = event.target.closest(
+      '[data-stock-menu-trigger]'
+    );
+
+    if (menuTrigger) {
+      toggleMenu(menuTrigger.dataset.stockMenuTrigger);
+      return;
+    }
+
+    const action = event.target.closest('[data-stock-action]');
+
+    if (action) {
+      const product = productById(action.dataset.productId);
+      if (!product) return;
+
+      const actionType = action.dataset.stockAction;
+
+      closeMenu();
+
+      if (actionType === 'tester') {
+        openTesterDialog(product);
+        return;
+      }
+
+      if (actionType === 'stock-in') {
+        openStockInDialog({
+          product,
+          currency: currentCurrency,
+          onSaved: async () => {
+            await refresh(container);
+            movementsCache = null;
+          }
+        }).catch(error => {
+          console.error('Misk stock-in:', error);
+        });
+
+        return;
+      }
+
+      openProductDetails(
+        product,
+        actionType === 'adjust' ? 'adjust' : 'details'
+      );
+
+      return;
+    }
+
+    if (event.target.closest('[data-stock-add]')) {
+      goToProducts();
+      return;
+    }
+
+    if (
+      event.target.closest('[data-stock-close]') ||
+      event.target.closest('[data-stock-backdrop]')
+    ) {
+      closeDrawer();
+      return;
+    }
+
+    if (event.target.closest('[data-stock-tester-close]')) {
+      closeTesterDialog();
+    }
+  };
+
+  const handleSubmit = event => {
+    if (event.target.matches('[data-stock-tester-form]')) {
+      saveTester(event);
+    }
+  };
+
+  stockEventHandlers = {
+    container,
+    handleClick,
+    handleSubmit
+  };
+
+  container.addEventListener('click', handleClick);
+  container.addEventListener('submit', handleSubmit);
+
+  document.addEventListener('pointerdown', handleDocumentPointerDown);
+  document.addEventListener('keydown', handleDocumentKeyDown);
 }
 
-function handleDocumentPointerDown(event) {
-  if (!activeMenu || !mountedContainer) return;
+function detachEvents(container) {
+  const handlers = stockEventHandlers;
 
-  const menu = mountedContainer.querySelector(
-    `[data-stock-menu="${CSS.escape(activeMenu)}"]`
-  );
+  if (handlers) {
+    const target = handlers.container;
 
-  const trigger = mountedContainer.querySelector(
-    `[data-stock-menu-trigger="${CSS.escape(activeMenu)}"]`
-  );
+    target.removeEventListener('click', handlers.handleClick);
+    target.removeEventListener('submit', handlers.handleSubmit);
 
-  if (
-    menu?.contains(event.target) ||
-    trigger?.contains(event.target)
-  ) {
-    return;
+    stockEventHandlers = null;
+  } else if (container) {
   }
 
-  closeMenu();
+  document.removeEventListener(
+    'pointerdown',
+    handleDocumentPointerDown
+  );
+
+  document.removeEventListener(
+    'keydown',
+    handleDocumentKeyDown
+  );
+}
+
+export async function mount(container, state) {
+  if (!container) return;
+
+  if (requestController) {
+    requestController.abort();
+  }
+
+  if (mountedContainer) {
+    detachEvents(mountedContainer);
+    closeDrawer();
+    closeTesterDialog();
+  }
+
+  const controller = new AbortController();
+
+  requestController = controller;
+  mountedContainer = container;
+
+  container.innerHTML = `
+    <div class="stock-loading" role="status">
+      جاري تحميل المخزون...
+    </div>
+  `;
+
+  try {
+    managerAccess = Boolean(await Promise.resolve(isManager()));
+
+    let data = state;
+
+    if (!data) {
+      const response = await fetch('/api/state', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        throw new Error(`تعذّر تحميل الحالة (${response.status}).`);
+      }
+
+      data = await response.json();
+    }
+
+    if (
+      controller.signal.aborted ||
+      mountedContainer !== container
+    ) {
+      return;
+    }
+
+    if (!data || typeof data !== 'object') {
+      throw new Error('استجابة /api/state غير صالحة.');
+    }
+
+    currentState = data;
+
+    currentProducts = Array.isArray(data.products)
+      ? data.products
+      : [];
+
+    currentCurrency = data.settings?.currency || '';
+
+    currentFilter = 'all';
+    currentQuery = '';
+    currentCategory = 'all';
+    currentTab = 'balance';
+
+    movementsCache = null;
+    movementsLoading = false;
+
+    render(container);
+
+    if (
+      controller.signal.aborted ||
+      mountedContainer !== container
+    ) {
+      return;
+    }
+
+    attachEvents(container);
+
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+
+    console.error('Misk stock:', error);
+
+    if (
+      controller.signal.aborted ||
+      mountedContainer !== container
+    ) {
+      return;
+    }
+
+    container.innerHTML = `
+      <div class="stock-error" role="alert">
+        <strong>تعذّر تحميل المخزون.</strong>
+        <span>${escapeHtml(error.message)}</span>
+        <button type="button" data-stock-retry>إعادة المحاولة</button>
+      </div>
+    `;
+
+    container.querySelector('[data-stock-retry]')?.addEventListener(
+      'click',
+      () => mount(container, null),
+      { once: true }
+    );
+  }
 }
 
 function handleDocumentKeyDown(event) {
@@ -1289,104 +1991,25 @@ function handleDocumentKeyDown(event) {
   }
 }
 
-function attachEvents(container) {
-  container.addEventListener('click', handleContainerClick);
-  document.addEventListener('pointerdown', handleDocumentPointerDown);
-  document.addEventListener('keydown', handleDocumentKeyDown);
-}
+function handleDocumentPointerDown(event) {
+  if (!activeMenu || !mountedContainer) return;
 
-function detachEvents(container) {
-  if (container) {
-    container.removeEventListener('click', handleContainerClick);
+  const menu = mountedContainer.querySelector(
+    `[data-stock-menu="${CSS.escape(activeMenu)}"]`
+  );
+
+  const trigger = mountedContainer.querySelector(
+    `[data-stock-menu-trigger="${CSS.escape(activeMenu)}"]`
+  );
+
+  if (
+    menu?.contains(event.target) ||
+    trigger?.contains(event.target)
+  ) {
+    return;
   }
 
-  document.removeEventListener('pointerdown', handleDocumentPointerDown);
-  document.removeEventListener('keydown', handleDocumentKeyDown);
-}
-
-export async function mount(container, state) {
-  if (!container) return;
-
-  if (requestController) {
-    requestController.abort();
-  }
-
-  if (mountedContainer) {
-    detachEvents(mountedContainer);
-    closeDrawer();
-  }
-
-  const controller = new AbortController();
-  requestController = controller;
-  mountedContainer = container;
-
-  container.innerHTML = `
-    <div class="stock-loading" role="status">
-      جاري تحميل المخزون...
-    </div>
-  `;
-
-  try {
-    managerAccess = Boolean(await Promise.resolve(isManager()));
-
-    let data = state;
-
-    if (!data) {
-      const response = await fetch('/api/state', {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal
-      });
-
-      if (!response.ok) {
-        throw new Error(`تعذّر تحميل الحالة (${response.status}).`);
-      }
-
-      data = await response.json();
-    }
-
-    if (
-      controller.signal.aborted ||
-      mountedContainer !== container
-    ) {
-      return;
-    }
-
-    if (!data || typeof data !== 'object') {
-      throw new Error('استجابة /api/state غير صالحة.');
-    }
-
-    currentState = data;
-    currentProducts = Array.isArray(data.products) ? data.products : [];
-    currentCurrency = data.settings?.currency || '';
-
-    currentFilter = 'all';
-    currentQuery = '';
-    currentCategory = 'all';
-
-    render(container);
-    attachEvents(container);
-  } catch (error) {
-    if (error.name === 'AbortError') return;
-
-    console.error('Misk stock:', error);
-
-    if (mountedContainer === container) {
-      container.innerHTML = `
-        <div class="stock-error" role="alert">
-          <strong>تعذّر تحميل المخزون.</strong>
-          <span>${escapeHtml(error.message)}</span>
-          <button type="button" data-stock-retry>إعادة المحاولة</button>
-        </div>
-      `;
-
-      container.querySelector('[data-stock-retry]')?.addEventListener(
-        'click',
-        () => mount(container, null),
-        { once: true }
-      );
-    }
-  }
+  closeMenu();
 }
 
 export function unmount() {
@@ -1401,6 +2024,7 @@ export function unmount() {
   drawerRequest = null;
 
   closeDrawer();
+  closeTesterDialog();
   closeMenu();
 
   mountedContainer = null;
@@ -1409,9 +2033,14 @@ export function unmount() {
   currentFilter = 'all';
   currentQuery = '';
   currentCategory = 'all';
+  currentTab = 'balance';
+  movementsCache = null;
+  movementsLoading = false;
   currentState = null;
   managerAccess = false;
   activeDrawer = null;
   activeMenu = null;
+  activeTester = null;
   previousFocus = null;
 }
+

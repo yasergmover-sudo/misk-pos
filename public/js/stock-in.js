@@ -1,7 +1,7 @@
+/* public/js/stock-in.js */
+
 import { parseNum, initNumberInputs } from './number-input.js';
 import { money, quantity } from './money.js';
-
-/* public/js/stock-in.js */
 
 const formatNumber = value => money(value);
 
@@ -13,6 +13,52 @@ const escapeHtml = value =>
     '"': '&quot;',
     "'": '&#39;'
   })[char]);
+
+function maskExpiryDate(input) {
+  input.addEventListener("input", () => {
+    const digits = input.value.replace(/\D/g, "").slice(0, 8);
+
+    let value = digits.slice(0, 2);
+
+    if (digits.length > 2) {
+      value += "/" + digits.slice(2, 4);
+    }
+
+    if (digits.length > 4) {
+      value += "/" + digits.slice(4, 8);
+    }
+
+    input.value = value;
+  });
+}
+
+function expiryDateToISO(value) {
+  if (!value) return null;
+
+  const match = value.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+
+  if (!match) {
+    throw new Error("تاريخ الصلاحية لازم يكون يوم/شهر/سنة");
+  }
+
+  const [, day, month, year] = match;
+
+  const date = new Date(Date.UTC(
+    Number(year),
+    Number(month) - 1,
+    Number(day)
+  ));
+
+  if (
+    date.getUTCFullYear() !== Number(year) ||
+    date.getUTCMonth() !== Number(month) - 1 ||
+    date.getUTCDate() !== Number(day)
+  ) {
+    throw new Error("تاريخ الصلاحية غير صحيح");
+  }
+
+  return `${year}-${month}-${day}`;
+}
 
 export function openStockInDialog({ product, currency = '', onSaved } = {}) {
   if (!product || product.id == null) {
@@ -48,7 +94,6 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
         </header>
 
         <div class="stock-in-body">
-
           <div class="stock-in-current">
             <div>
               <span>الكمية الحالية</span>
@@ -64,11 +109,10 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
             <label class="stock-in-field">
               <span>الكمية المضافة</span>
               <input
-                type="text" inputmode="decimal" dir="ltr"
-                name="qty"
-                min="0.0001"
-                step="any"
+                type="text"
                 inputmode="decimal"
+                dir="ltr"
+                name="qty"
                 placeholder="أدخل الكمية"
                 required
               >
@@ -77,13 +121,25 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
             <label class="stock-in-field">
               <span>سعر شراء الوحدة</span>
               <input
-                type="text" inputmode="decimal" dir="ltr"
-                name="unit_cost"
-                min="0"
-                step="any"
+                type="text"
                 inputmode="decimal"
+                dir="ltr"
+                name="unit_cost"
                 placeholder="أدخل سعر الشراء"
                 required
+              >
+            </label>
+
+            <label class="stock-in-field">
+              <span>تاريخ الصلاحية (اختياري)</span>
+              <input
+                type="text"
+                name="expiry_date"
+                placeholder="يوم/شهر/سنة"
+                inputmode="numeric"
+                maxlength="10"
+                autocomplete="off"
+                dir="ltr"
               >
             </label>
 
@@ -121,6 +177,9 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
     const form = overlay.querySelector('.stock-in-form');
     const qtyInput = form.elements.qty;
     const costInput = form.elements.unit_cost;
+    const expiryInput = form.elements.expiry_date;
+
+    maskExpiryDate(expiryInput);
     const previewCost = overlay.querySelector('[data-preview-cost]');
     const previewTotal = overlay.querySelector('[data-preview-total]');
     const errorBox = overlay.querySelector('.stock-in-error');
@@ -128,6 +187,7 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
 
     let closed = false;
     let busy = false;
+    let stockInIdempotencyKey = null;
     const controller = new AbortController();
 
     function close(result = null) {
@@ -160,7 +220,7 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
         !Number.isFinite(addQty) ||
         !Number.isFinite(unitPrice) ||
         addQty <= 0 ||
-        unitPrice <= 0
+        unitPrice < 0
       ) {
         previewCost.textContent = '—';
         previewTotal.textContent = '—';
@@ -169,9 +229,11 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
 
       const totalQty = currentQty + addQty;
 
-      const newCost = Math.round(
-        ((currentQty * oldCost + addQty * unitPrice) / totalQty) * 10000
-      ) / 10000;
+      const newCost = totalQty > 0
+        ? Math.round(
+            ((currentQty * oldCost + addQty * unitPrice) / totalQty) * 10000
+          ) / 10000
+        : 0;
 
       const purchaseTotal = addQty * unitPrice;
 
@@ -207,6 +269,7 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
 
       const qty = parseNum(qtyInput.value);
       const unitCost = parseNum(costInput.value);
+      const expiryInputValue = expiryInput.value.trim();
 
       if (!Number.isFinite(qty) || qty <= 0) {
         showError('أدخل كمية مضافة صحيحة أكبر من صفر.');
@@ -220,11 +283,37 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
         return;
       }
 
+      let expiryDate = null;
+
+      if (expiryInputValue) {
+        try {
+          expiryDate = expiryDateToISO(expiryInputValue);
+        } catch {
+          showError('تاريخ الصلاحية غير صحيح. استخدم يوم/شهر/سنة.');
+          expiryInput.focus();
+          return;
+        }
+      }
+
+      if (!stockInIdempotencyKey) {
+        stockInIdempotencyKey = crypto.randomUUID();
+      }
+
       busy = true;
       saveButton.disabled = true;
       saveButton.textContent = 'جارٍ الحفظ...';
 
       try {
+        const payload = {
+          qty,
+          unit_cost: unitCost,
+          idempotency_key: stockInIdempotencyKey
+        };
+
+        if (expiryDate) {
+          payload.expiry_date = expiryDate;
+        }
+
         const response = await fetch(
           `/api/products/${encodeURIComponent(product.id)}/stock-in`,
           {
@@ -233,10 +322,7 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
               'Content-Type': 'application/json',
               Accept: 'application/json'
             },
-            body: JSON.stringify({
-              qty,
-              unit_cost: unitCost
-            }),
+            body: JSON.stringify(payload),
             signal: controller.signal
           }
         );
@@ -266,7 +352,6 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
         }
 
         close(result);
-
       } catch (error) {
         if (closed || error.name === 'AbortError') return;
 

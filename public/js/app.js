@@ -48,7 +48,6 @@ const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 const PAGES = {
   dashboard: () => import('/pages/dashboard.js'),
   sale: () => import('/pages/sale.js'),
-  quote: () => import('/pages/quote.js'),
   stock: () => import('/pages/stock.js'),
   invoices: () => import('/pages/returns.js'),
   customers: () => import('/pages/customers.js'),

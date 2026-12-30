@@ -239,6 +239,7 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   note TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   expiry_date TEXT,
+  user_id INTEGER,
   FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
 );
 
@@ -502,3 +503,31 @@ WHERE u.key = 'admin_username'
     FROM settings
     WHERE key = 'admin_password_hash'
   );
+
+-- 021: تصنيفات المخزون (سجل أسماء مستقل عن نص المنتج، بدون مفتاح أجنبي)
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE
+    CHECK (length(trim(name)) BETWEEN 1 AND 80),
+  created_at TEXT NOT NULL
+);
+
+-- 022: سجل عمليات المخزون لمفاتيح idempotency
+CREATE TABLE IF NOT EXISTS stock_operation_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  operation TEXT NOT NULL
+    CHECK (operation IN ('stock_in', 'stock_adjustment', 'tester')),
+  idempotency_key TEXT NOT NULL,
+  request_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'completed')),
+  response_json TEXT,
+  created_at TEXT NOT NULL,
+  completed_at TEXT,
+  UNIQUE (operation, idempotency_key),
+  CHECK (
+    (status = 'pending' AND response_json IS NULL AND completed_at IS NULL)
+    OR
+    (status = 'completed' AND response_json IS NOT NULL AND completed_at IS NOT NULL)
+  )
+);

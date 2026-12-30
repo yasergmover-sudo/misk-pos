@@ -5,7 +5,6 @@ import { isManager } from './role.js';
 const ALL_ROUTES = Object.freeze([
   { id: 'dashboard', icon: 'receipt', label: 'لوحة التحكم' },
   { id: 'sale', icon: 'shopping-cart', label: 'البيع' },
-  { id: 'quote', icon: 'chart-column', label: 'حاسبة عرض السعر' },
   { id: 'stock', icon: 'boxes', label: 'المخزون' },
   { id: 'invoices', icon: 'receipt', label: 'الفواتير والمرتجعات' },
   { id: 'customers', icon: 'users', label: 'العملاء' },
