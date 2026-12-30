@@ -40,21 +40,24 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '28';
+const ASSET_VERSION = '29';
 
 const MOBILE_ROUTES = ['dashboard', 'stock', 'sale', 'expenses', 'reports'];
 
+const pageModule = name =>
+  import(`/pages/${name}.js?v=${ASSET_VERSION}`);
+
 const PAGES = {
-  dashboard: () => import('/pages/dashboard.js'),
-  stock: () => import('/pages/stock.js'),
-  products: () => import('/pages/products.js'),
-  sale: () => import('/pages/sale.js'),
-  returns: () => import('/pages/returns.js'),
-  purchases: () => import('/pages/purchases.js'),
-  customers: () => import('/pages/customers.js'),
-  expenses: () => import('/pages/expenses.js'),
-  reports: () => import('/pages/reports.js'),
-  settings: () => import('/pages/settings.js')
+  dashboard: () => pageModule('dashboard'),
+  stock: () => pageModule('stock'),
+  products: () => pageModule('products'),
+  sale: () => pageModule('sale'),
+  returns: () => pageModule('returns'),
+  purchases: () => pageModule('purchases'),
+  customers: () => pageModule('customers'),
+  expenses: () => pageModule('expenses'),
+  reports: () => pageModule('reports'),
+  settings: () => pageModule('settings')
 };
 
 const PAGE_STYLES = {
