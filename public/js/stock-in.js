@@ -1,15 +1,9 @@
-import { parseNum, formatQty, initNumberInputs } from './number-input.js';
+import { parseNum, initNumberInputs } from './number-input.js';
+import { money, quantity } from './money.js';
 
 /* public/js/stock-in.js */
 
-const formatNumber = (value, digits = 2) => {
-  const n = Number(value) || 0;
-  const isWhole = Number.isInteger(Math.round(n * 100) / 100);
-  return new Intl.NumberFormat('ar-EG', {
-    minimumFractionDigits: isWhole ? 0 : 2,
-    maximumFractionDigits: digits
-  }).format(n);
-};
+const formatNumber = value => money(value);
 
 const escapeHtml = value =>
   String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -58,7 +52,7 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
           <div class="stock-in-current">
             <div>
               <span>الكمية الحالية</span>
-              <strong>${formatQty(currentQty)} قطعة</strong>
+              <strong>${quantity(currentQty)} قطعة</strong>
             </div>
             <div>
               <span>التكلفة الحالية للوحدة</span>
@@ -185,7 +179,7 @@ export function openStockInDialog({ product, currency = '', onSaved } = {}) {
         `${formatNumber(newCost)} ${currency}`;
 
       previewTotal.textContent =
-        `${formatNumber(purchaseTotal, 2)} ${currency}`;
+        `${formatNumber(purchaseTotal)} ${currency}`;
     }
 
     function handleKeydown(event) {
