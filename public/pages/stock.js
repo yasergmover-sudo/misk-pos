@@ -595,6 +595,48 @@ function renderMovementsPanel() {
         </tbody>
       </table>
     </div>
+
+    <div class="stock-mobile-list">
+      ${rows.slice(0, 200).map(row => `
+        <article class="stock-mobile-card">
+          <div class="stock-mobile-card-head">
+            <div class="stock-mobile-card-title">
+              ${escapeHtml(row.productName)}
+            </div>
+            <strong>${escapeHtml(movementLabel(row.type))}</strong>
+          </div>
+
+          <div class="stock-mobile-card-stats">
+            <div class="stock-mobile-stat">
+              <span>الكمية</span>
+              <strong class="stock-numeric">
+                ${escapeHtml(formatNumber(row.qty))}
+                ${escapeHtml(row.unit || '')}
+              </strong>
+            </div>
+
+            <div class="stock-mobile-stat">
+              <span>التاريخ</span>
+              <strong class="stock-numeric">${escapeHtml(formatDate(row.at))}</strong>
+            </div>
+
+            <div class="stock-mobile-stat">
+              <span>الصلاحية</span>
+              <strong class="stock-numeric">
+                ${row.type === 'stock_in' && row.expiry_date
+                  ? escapeHtml(row.expiry_date)
+                  : '—'}
+              </strong>
+            </div>
+
+            <div class="stock-mobile-stat">
+              <span>المستخدم</span>
+              <strong>${escapeHtml(row.user_name || '—')}</strong>
+            </div>
+          </div>
+        </article>
+      `).join('')}
+    </div>
   `;
 }
 
@@ -1429,9 +1471,8 @@ function closeTesterDialog() {
     '[data-stock-drawer-host]'
   );
 
-  const dialog = host?.querySelector('[data-stock-tester-dialog]');
-
-  if (dialog) dialog.remove();
+  host?.querySelector('[data-stock-tester-close]')?.remove();
+  host?.querySelector('[data-stock-tester-dialog]')?.remove();
 
   activeTester = null;
 }
