@@ -1,33 +1,32 @@
+import { money as formatMoney, quantity, digits } from './money.js';
+
 // فاتورة بيع: عرض وطباعة — بتستخدم /api/sales/:id
 const CURRENCY_FALLBACK = '';
 
-function toArabicDigits(value) {
-  return String(value ?? '').replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
-}
-
-const numberFormatter = new Intl.NumberFormat('ar-EG', {
-  maximumFractionDigits: 2
-});
-
 function number(value) {
-  const n = Number(value);
-  return Number.isFinite(n) ? numberFormatter.format(n) : '٠';
+  return quantity(value);
 }
 
 function money(value, currency) {
-  return currency ? `${number(value)} ${currency}` : number(value);
+  const amount = formatMoney(value);
+  return currency ? `${amount} ${currency}` : amount;
 }
 
 function timeText(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
 
-  const day = new Intl.DateTimeFormat('ar-EG', {
-    day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Africa/Cairo'
+  const day = new Intl.DateTimeFormat('en-EG-u-nu-latn', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'Africa/Cairo'
   }).format(date);
 
-  const time = new Intl.DateTimeFormat('ar-EG', {
-    hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo'
+  const time = new Intl.DateTimeFormat('en-EG-u-nu-latn', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Africa/Cairo'
   }).format(date);
 
   return `${day} · ${time}`;
@@ -75,11 +74,11 @@ export async function openInvoice(saleId, { invoiceNo = '', currency = CURRENCY_
       <header class="invoice-head">
         <div>
           <h3>${escapeHtml(shopName)}</h3>
-          <p>فاتورة #${escapeHtml(invoiceNo ? toArabicDigits(invoiceNo) : '—')}</p>
+          <p>فاتورة #${escapeHtml(invoiceNo ? digits(invoiceNo) : '—')}</p>
         </div>
         <div class="invoice-meta">
           <time>${escapeHtml(timeText(sale.at))}</time>
-          <span>${number((items || []).length)} بند</span>
+          <span>${digits((items || []).length)} بند</span>
         </div>
       </header>
 

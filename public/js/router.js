@@ -4,23 +4,27 @@ import { isManager } from './role.js';
 
 const ALL_ROUTES = Object.freeze([
   { id: 'dashboard', icon: 'receipt', label: 'الدفتر' },
-  { id: 'stock', icon: 'boxes', label: 'المخزون' },
   { id: 'sale', icon: 'shopping-cart', label: 'البيع' },
-  { id: 'returns', icon: 'rotate-ccw', label: 'المرتجعات' },
-  { id: 'purchases', icon: 'truck', label: 'المشتريات' },
+  { id: 'stock', icon: 'boxes', label: 'المخزون' },
   { id: 'customers', icon: 'users', label: 'العملاء' },
   { id: 'expenses', icon: 'wallet', label: 'المصاريف' },
   { id: 'reports', icon: 'chart-column', label: 'التقارير' },
-  { id: 'settings', icon: 'settings', label: 'الإعدادات' },
-  { id: 'products', icon: 'package', label: 'المنتجات' }
+  { id: 'settings', icon: 'settings', label: 'الإعدادات' }
 ]);
 
 export const ROUTES = ALL_ROUTES;
 
+const MANAGER_ONLY_ROUTES = new Set(['purchases', 'reports']);
+
+const LEGACY_ROUTES = Object.freeze({
+  products: 'stock',
+  purchases: 'stock',
+  returns: 'sale'
+});
+
 export function getRoutes() {
   return ALL_ROUTES.filter(route =>
-    isManager() ||
-    !['purchases', 'reports'].includes(route.id)
+    isManager() || !MANAGER_ONLY_ROUTES.has(route.id)
   );
 }
 
@@ -30,7 +34,9 @@ let currentRoute = 'dashboard';
 
 function normalizeRoute(value) {
   const route = String(value || '').replace(/^#\/?/, '');
-  return routeIds.has(route) ? route : 'dashboard';
+  const canonicalRoute = LEGACY_ROUTES[route] || route;
+
+  return routeIds.has(canonicalRoute) ? canonicalRoute : 'dashboard';
 }
 
 export function getCurrentRoute() {
@@ -38,7 +44,8 @@ export function getCurrentRoute() {
 }
 
 export function getRoute(id) {
-  return ROUTES.find(route => route.id === id) || ROUTES[0];
+  const normalized = normalizeRoute(id);
+  return ROUTES.find(route => route.id === normalized) || ROUTES[0];
 }
 
 export function navigate(id, options = {}) {

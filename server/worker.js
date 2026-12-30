@@ -176,22 +176,6 @@ function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
-async function logError(env, request, error) {
-  // تسجيل الخطأ لازم مايكسرش الطلب مهما حصل
-  try {
-    const url = new URL(request.url);
-    const message = String((error && error.message) || error || "").slice(0, 500);
-    const stack = String((error && error.stack) || "").slice(0, 2000);
-    await env.DB.prepare(
-      "INSERT INTO error_log (ts, method, path, message, stack) VALUES (?, ?, ?, ?, ?)"
-    )
-      .bind(new Date().toISOString(), request.method, url.pathname, message, stack)
-      .run();
-  } catch {
-    // لو حتى التسجيل فشل، الطلب يكمّل عادي
-  }
-}
-
 function errorResponse(error, status) {
   return json({ error }, status);
 }
@@ -316,6 +300,298 @@ async function verifyPassword(password, encodedHash) {
     expectedHash
   );
 }
+
+async function hashPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+
+  const derivedBits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt,
+      iterations: PBKDF2_ITERATIONS,
+      hash: "SHA-256"
+    },
+    keyMaterial,
+    PBKDF2_KEY_LENGTH * 8
+  );
+
+  const toBase64 = (bytes) => {
+    let binary = "";
+    for (const byte of bytes) {
+      binary += String.fromCharCode(byte);
+    }
+    return btoa(binary);
+  };
+
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${toBase64(salt)}$${toBase64(new Uint8Array(derivedBits))}`;
+}
+
+async function createUser(request, env, currentUser) {
+  if (currentUser.role !== "manager") {
+    return errorResponse("forbidden", 403);
+  }
+
+  const body = await readJson(request);
+
+  if (!body) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  const username = typeof body.username === "string"
+    ? body.username.trim()
+    : "";
+
+  const password = body.password;
+  const role = body.role;
+
+  if (
+    username.length < 3 ||
+    username.length > 40 ||
+    !/^[a-zA-Z0-9._-]+$/.test(username)
+  ) {
+    return errorResponse("invalid_username", 400);
+  }
+
+  if (typeof password !== "string" || password.length < 8) {
+    return errorResponse("invalid_password", 400);
+  }
+
+  if (role !== "manager" && role !== "cashier") {
+    return errorResponse("invalid_role", 400);
+  }
+
+  const existing = await env.DB.prepare(`
+    SELECT id
+    FROM users
+    WHERE username = ? COLLATE NOCASE
+    LIMIT 1
+  `).bind(username).first();
+
+  if (existing) {
+    return errorResponse("username_taken", 409);
+  }
+
+  const passwordHash = await hashPassword(password);
+  const now = new Date().toISOString();
+  const id = randomHex(16);
+
+  try {
+    const result = await env.DB.prepare(`
+      INSERT INTO users (
+        username,
+        password_hash,
+        role,
+        active,
+        created_at,
+        must_change_password
+      )
+      VALUES (?, ?, ?, 1, ?, 1)
+    `).bind(
+      username,
+      passwordHash,
+      role,
+      now
+    ).run();
+
+    return json({
+      ok: true,
+      user: {
+        id: result.meta.last_row_id,
+        username,
+        role
+      }
+    });
+  } catch (error) {
+    const duplicate = await env.DB.prepare(`
+      SELECT id
+      FROM users
+      WHERE username = ? COLLATE NOCASE
+      LIMIT 1
+    `).bind(username).first();
+
+    if (duplicate) {
+      return errorResponse("username_taken", 409);
+    }
+
+    throw error;
+  }
+}
+
+async function changeUserPassword(request, env, id, currentUser) {
+  if (!/^\d+$/.test(id)) {
+    return errorResponse("not_found", 404);
+  }
+
+  const targetId = Number(id);
+
+  const user = await env.DB.prepare(`
+    SELECT id, password_hash
+    FROM users
+    WHERE id = ?
+    LIMIT 1
+  `).bind(targetId).first();
+
+  if (!user) {
+    return errorResponse("not_found", 404);
+  }
+
+  const body = await readJson(request);
+
+  if (!body) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  const newPassword = body.new_password;
+
+  if (
+    typeof newPassword !== "string" ||
+    newPassword.length < 8
+  ) {
+    return errorResponse("invalid_password", 400);
+  }
+
+  const isManager = currentUser.role === "manager";
+  const isSelf = Number(currentUser.id) === targetId;
+
+  if (!isManager && !isSelf) {
+    return errorResponse("forbidden", 403);
+  }
+
+  if (!isManager) {
+    if (
+      typeof body.current_password !== "string" ||
+      !(await verifyPassword(body.current_password, user.password_hash))
+    ) {
+      return errorResponse("invalid_credentials", 401);
+    }
+  }
+
+  const passwordHash = await hashPassword(newPassword);
+
+  if (isSelf) {
+    const ownToken = getCookie(request, SESSION_COOKIE);
+
+    await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE users
+        SET
+          password_hash = ?,
+          must_change_password = 0
+        WHERE id = ?
+      `).bind(passwordHash, targetId),
+      env.DB.prepare(`
+        DELETE FROM sessions
+        WHERE user_id = ?
+          AND token != ?
+      `).bind(targetId, ownToken || "")
+    ]);
+  } else {
+    await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE users
+        SET
+          password_hash = ?,
+          must_change_password = 1
+        WHERE id = ?
+      `).bind(passwordHash, targetId),
+      env.DB.prepare(`
+        DELETE FROM sessions
+        WHERE user_id = ?
+      `).bind(targetId)
+    ]);
+  }
+
+  return json({ ok: true });
+}
+
+async function setUserActive(request, env, id, currentUser) {
+  if (currentUser.role !== "manager") {
+    return errorResponse("forbidden", 403);
+  }
+
+  if (!/^\d+$/.test(id)) {
+    return errorResponse("not_found", 404);
+  }
+
+  const targetId = Number(id);
+  const body = await readJson(request);
+
+  if (!body) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  if (typeof body.active !== "boolean") {
+    return errorResponse("invalid_active", 400);
+  }
+
+  const user = await env.DB.prepare(`
+    SELECT id, role, active
+    FROM users
+    WHERE id = ?
+    LIMIT 1
+  `).bind(targetId).first();
+
+  if (!user) {
+    return errorResponse("not_found", 404);
+  }
+
+  if (!body.active && Number(currentUser.id) === targetId) {
+    return errorResponse("self_deactivate", 409);
+  }
+
+  if (!body.active && user.role === "manager" && user.active === 1) {
+    const result = await env.DB.prepare(`
+      SELECT COUNT(*) AS total
+      FROM users
+      WHERE role = 'manager'
+        AND active = 1
+        AND id != ?
+    `).bind(targetId).first();
+
+    if (Number(result.total) === 0) {
+      return errorResponse("last_manager", 409);
+    }
+  }
+
+  const now = new Date().toISOString();
+
+  if (body.active) {
+    await env.DB.prepare(`
+      UPDATE users
+      SET active = 1
+      WHERE id = ?
+    `).bind(targetId).run();
+  } else {
+    await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE users
+        SET active = 0
+        WHERE id = ?
+      `).bind(targetId),
+      env.DB.prepare(`
+        DELETE FROM sessions
+        WHERE user_id = ?
+      `).bind(targetId)
+    ]);
+  }
+
+  return json({
+    ok: true,
+    user: {
+      id: targetId,
+      active: body.active
+    }
+  });
+}
+
 
 async function readJson(request) {
   try {
@@ -473,7 +749,8 @@ async function requireSession(request, env) {
     SELECT
       u.id,
       u.username,
-      u.role
+      u.role,
+      u.must_change_password
     FROM sessions s
     INNER JOIN users u ON u.id = s.user_id
     WHERE s.token = ?
@@ -487,7 +764,8 @@ async function requireSession(request, env) {
   return {
     id: user.id,
     username: user.username,
-    role: user.role
+    role: user.role,
+    must_change_password: user.must_change_password
   };
 }
 
@@ -561,34 +839,16 @@ function stripForRole(payload, role) {
     return payload;
   }
 
-  const result = { ...payload };
+  const result = stripMoneyForRole(payload, role);
 
-  if (Array.isArray(result.products)) {
-    result.products = result.products.map(product => {
-      const {
-        cost_per_unit,
-        avg_cost,
-        last_cost,
-        ...safeProduct
-      } = product;
-
-      return safeProduct;
-    });
-  }
-
-  if (result.totals) {
-    result.totals = { ...result.totals };
-
+  if (result.totals && typeof result.totals === "object") {
     for (const period of ["today", "month"]) {
-      if (!result.totals[period]) continue;
-
-      const {
-        cost,
-        net,
-        ...safeTotals
-      } = result.totals[period];
-
-      result.totals[period] = safeTotals;
+      if (
+        result.totals[period] &&
+        typeof result.totals[period] === "object"
+      ) {
+        delete result.totals[period].net;
+      }
     }
   }
 
@@ -774,8 +1034,53 @@ async function login(request, env) {
     return errorResponse("invalid_credentials", 401);
   }
 
+  const ip = request.headers.get("cf-connecting-ip") || "";
+  const now = new Date();
+  const nowMs = now.getTime();
+  const createdAt = now.toISOString();
+  const windowStart = new Date(nowMs - 15 * 60 * 1000).toISOString();
+
+  const attemptsResult = await env.DB.prepare(`
+    SELECT COUNT(*) AS count
+    FROM login_attempts
+    WHERE username = ?
+      AND ip = ?
+      AND created_at >= ?
+  `).bind(username, ip, windowStart).first();
+
+  if (n(attemptsResult?.count) >= 5) {
+    const oldestAttempt = await env.DB.prepare(`
+      SELECT created_at
+      FROM login_attempts
+      WHERE username = ?
+        AND ip = ?
+        AND created_at >= ?
+      ORDER BY created_at ASC, id ASC
+      LIMIT 1 OFFSET 4
+    `).bind(username, ip, windowStart).first();
+
+    const retryAfterSeconds = Math.max(
+      1,
+      Math.ceil(
+        (new Date(oldestAttempt.created_at).getTime() +
+          15 * 60 * 1000 -
+          nowMs) / 1000
+      )
+    );
+
+    return json({
+      error: "too_many_attempts",
+      retry_after_seconds: retryAfterSeconds
+    }, 429);
+  }
+
   const user = await env.DB.prepare(`
-    SELECT id, username, password_hash, role
+    SELECT
+      id,
+      username,
+      password_hash,
+      role,
+      must_change_password
     FROM users
     WHERE username = ?
       AND active = 1
@@ -786,42 +1091,71 @@ async function login(request, env) {
     !user ||
     !(await verifyPassword(body.password, user.password_hash))
   ) {
+    await env.DB.prepare(`
+      INSERT INTO login_attempts (username, ip, created_at)
+      VALUES (?, ?, ?)
+    `).bind(username, ip, createdAt).run();
+
     return errorResponse("invalid_credentials", 401);
   }
 
   const token = randomHex(32);
-  const now = new Date();
-  const createdAt = now.toISOString();
   const expiresAt = new Date(
-    now.getTime() + SESSION_MAX_AGE * 1000
+    nowMs + SESSION_MAX_AGE * 1000
   ).toISOString();
 
-  await env.DB.prepare(`
-    INSERT INTO sessions (
+  await env.DB.batch([
+    env.DB.prepare(`
+      INSERT INTO sessions (
+        token,
+        user_id,
+        created_at,
+        expires_at
+      )
+      VALUES (?, ?, ?, ?)
+    `).bind(
       token,
-      user_id,
-      created_at,
-      expires_at
-    )
-    VALUES (?, ?, ?, ?)
-  `).bind(
-    token,
-    user.id,
-    createdAt,
-    expiresAt
-  ).run();
+      user.id,
+      createdAt,
+      expiresAt
+    ),
+    env.DB.prepare(`
+      DELETE FROM login_attempts
+      WHERE username = ?
+        AND ip = ?
+    `).bind(username, ip)
+  ]);
 
   return json({
     ok: true,
     user: {
+      id: user.id,
       username: user.username,
-      role: user.role
+      role: user.role,
+      must_change_password: user.must_change_password
     }
   }, 200, {
     "set-cookie":
       `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE}`
   });
 }
+
+async function logout(request, env) {
+  const token = getCookie(request, SESSION_COOKIE);
+
+  if (token) {
+    await env.DB.prepare(`
+      DELETE FROM sessions
+      WHERE token = ?
+    `).bind(token).run();
+  }
+
+  return json({ ok: true }, 200, {
+    "set-cookie":
+      `${SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`
+  });
+}
+
 
 async function getState(env, role) {
   const today = cairoDate();
@@ -911,23 +1245,20 @@ async function getState(env, role) {
     `).all(),
 
     env.DB.prepare(`
-      SELECT day
-      FROM (
-        SELECT date(created_at) AS day
+        SELECT created_at
         FROM sales
         WHERE created_at >= ? AND created_at < ?
         UNION
-        SELECT date(created_at) AS day
+        SELECT created_at
         FROM expenses
         WHERE created_at >= ? AND created_at < ?
-      )
-      ORDER BY day ASC
-    `).bind(
-      cairoMidnightUtc(shiftIsoDate(today, -13)),
-      todayRange.until,
-      cairoMidnightUtc(shiftIsoDate(today, -13)),
-      todayRange.until
-    ).all(),
+        ORDER BY created_at ASC
+      `).bind(
+        cairoMidnightUtc(shiftIsoDate(today, -13)),
+        todayRange.until,
+        cairoMidnightUtc(shiftIsoDate(today, -13)),
+        todayRange.until
+      ).all(),
 
     env.DB.prepare(`
       SELECT id, name, phone, balance
@@ -1122,7 +1453,11 @@ async function getState(env, role) {
     returns_today: returnsToday,
     expenses_today: expensesToday,
     expense_categories: rows(categoriesResult),
-    days: rows(daysResult).map(row => row.day)
+    days: [...new Set(
+      rows(daysResult).map(row =>
+        cairoDate(new Date(row.created_at))
+      )
+    )].sort()
   };
 
   return stripForRole(payload, role);
@@ -1143,6 +1478,8 @@ async function saveState(request, env) {
   }
 
   const statements = [];
+  const newProducts = [];
+  const existingProducts = [];
   const now = new Date().toISOString();
 
   for (const [key, value] of Object.entries(body.settings)) {
@@ -1227,100 +1564,163 @@ async function saveState(request, env) {
       return errorResponse("invalid_product", 400);
     }
 
+    const values = {
+      id,
+      name,
+      kind,
+      unit,
+      stockQty,
+      costPerUnit,
+      salePrice,
+      sizeMl,
+      category,
+      minQty,
+      packUnit,
+      packFactor,
+      packPrice,
+      allowPackBreak,
+      description,
+      imageKey,
+      imageRev
+    };
+
     if (id === null) {
-      statements.push(
-        env.DB.prepare(`
-          INSERT INTO products (
-            name, kind, unit, stock_qty,
-            cost_per_unit, sale_price, size_ml,
-            category, min_qty,
-            pack_unit, pack_factor, pack_price, allow_pack_break,
-            description, image_key, rev,
-            created_at, updated_at
-          )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).bind(
-          name,
-          kind,
-          unit,
-          stockQty,
-          costPerUnit,
-          salePrice,
-          sizeMl,
-          category,
-          minQty,
-          packUnit,
-          packFactor,
-          packPrice,
-          allowPackBreak,
-          description,
-          imageKey,
-          imageRev,
-          now,
-          now
-        )
-      );
+      newProducts.push(values);
     } else {
+      existingProducts.push(values);
+    }
+  }
+
+  for (const product of newProducts) {
+    const result = await env.DB.prepare(`
+      INSERT INTO products (
+        name, kind, unit, stock_qty,
+        cost_per_unit, avg_cost, last_cost,
+        sale_price, size_ml,
+        category, min_qty,
+        pack_unit, pack_factor, pack_price, allow_pack_break,
+        description, image_key, rev,
+        created_at, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      product.name,
+      product.kind,
+      product.unit,
+      product.stockQty,
+      product.costPerUnit,
+      product.costPerUnit,
+      product.costPerUnit,
+      product.salePrice,
+      product.sizeMl,
+      product.category,
+      product.minQty,
+      product.packUnit,
+      product.packFactor,
+      product.packPrice,
+      product.allowPackBreak,
+      product.description,
+      product.imageKey,
+      product.imageRev,
+      now,
+      now
+    ).run();
+
+    const newProductId = result.meta.last_row_id;
+
+    if (product.stockQty > 0) {
       statements.push(
         env.DB.prepare(`
-          INSERT INTO products (
-            id, name, kind, unit, stock_qty,
-            cost_per_unit, sale_price, size_ml,
-            category, min_qty,
-            pack_unit, pack_factor, pack_price, allow_pack_break,
-            description, image_key, rev,
-            created_at, updated_at
+          INSERT INTO stock_movements (
+            product_id, movement_type, qty, unit_cost,
+            reference_id, note, created_at
           )
-          VALUES (
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            COALESCE(
-              (SELECT created_at FROM products WHERE id = ?),
-              ?
-            ),
-            ?
-          )
-          ON CONFLICT(id) DO UPDATE SET
-            name = excluded.name,
-            kind = excluded.kind,
-            unit = excluded.unit,
-            stock_qty = products.stock_qty,
-            cost_per_unit = excluded.cost_per_unit,
-            sale_price = excluded.sale_price,
-            size_ml = excluded.size_ml,
-            category = excluded.category,
-            min_qty = excluded.min_qty,
-            pack_unit = excluded.pack_unit,
-            pack_factor = excluded.pack_factor,
-            pack_price = excluded.pack_price,
-            allow_pack_break = excluded.allow_pack_break,
-            description = excluded.description,
-            image_key = excluded.image_key,
-            rev = excluded.rev,
-            updated_at = excluded.updated_at
+          VALUES (?, 'stock_in', ?, ?, ?, ?, ?)
         `).bind(
-          id,
-          name,
-          kind,
-          unit,
-          stockQty,
-          costPerUnit,
-          salePrice,
-          sizeMl,
-          category,
-          minQty,
-          packUnit,
-          packFactor,
-          packPrice,
-          allowPackBreak,
-          description,
-          imageKey,
-          imageRev,
-          id,
-          now,
+          newProductId,
+          product.stockQty,
+          product.costPerUnit,
+          `opening:${newProductId}`,
+          "رصيد افتتاحي",
           now
         )
       );
     }
+  }
+
+  for (const product of existingProducts) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO products (
+          id, name, kind, unit, stock_qty,
+          cost_per_unit, avg_cost, last_cost,
+          sale_price, size_ml,
+          category, min_qty,
+          pack_unit, pack_factor, pack_price, allow_pack_break,
+          description, image_key, rev,
+          created_at, updated_at
+        )
+        VALUES (
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          COALESCE(
+            (SELECT created_at FROM products WHERE id = ?),
+            ?
+          ),
+          ?
+        )
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          kind = excluded.kind,
+          unit = excluded.unit,
+          stock_qty = products.stock_qty,
+          cost_per_unit = excluded.cost_per_unit,
+          avg_cost = CASE
+            WHEN excluded.cost_per_unit IS NOT products.cost_per_unit
+              THEN excluded.cost_per_unit
+            ELSE products.avg_cost
+          END,
+          last_cost = CASE
+            WHEN excluded.cost_per_unit IS NOT products.cost_per_unit
+              THEN excluded.cost_per_unit
+            ELSE products.last_cost
+          END,
+          sale_price = excluded.sale_price,
+          size_ml = excluded.size_ml,
+          category = excluded.category,
+          min_qty = excluded.min_qty,
+          pack_unit = excluded.pack_unit,
+          pack_factor = excluded.pack_factor,
+          pack_price = excluded.pack_price,
+          allow_pack_break = excluded.allow_pack_break,
+          description = excluded.description,
+          image_key = excluded.image_key,
+          rev = excluded.rev,
+          updated_at = excluded.updated_at
+      `).bind(
+        product.id,
+        product.name,
+        product.kind,
+        product.unit,
+        product.stockQty,
+        product.costPerUnit,
+        product.costPerUnit,
+        product.costPerUnit,
+        product.salePrice,
+        product.sizeMl,
+        product.category,
+        product.minQty,
+        product.packUnit,
+        product.packFactor,
+        product.packPrice,
+        product.allowPackBreak,
+        product.description,
+        product.imageKey,
+        product.imageRev,
+        product.id,
+        now,
+        now
+      )
+    );
   }
 
   if (statements.length) {
@@ -1329,7 +1729,6 @@ async function saveState(request, env) {
 
   return json({ ok: true });
 }
-
 
 
 async function getSale(request, env, id) {
@@ -1700,42 +2099,6 @@ async function recalcCustomerBalance(env, customerId) {
   `).bind(id, new Date().toISOString(), id).run();
 }
 
-// المرتجع بيقلل اللي على العميل من الفاتورة الآجلة
-async function adjustSaleCreditAfterReturn(env, saleId) {
-  const sale = await env.DB.prepare(`
-    SELECT id, total, paid, remaining, customer_id
-    FROM sales
-    WHERE id = ?
-  `).bind(saleId).first();
-
-  if (!sale) return;
-
-  const returnedRow = await env.DB.prepare(`
-    SELECT COALESCE(SUM(total), 0) AS returned
-    FROM returns
-    WHERE sale_id = ? AND status <> 'canceled'
-  `).bind(saleId).first();
-
-  const net = Math.max(0, money2(n(sale.total) - n(returnedRow?.returned)));
-  const paid = money2(Math.min(n(sale.paid), net));
-  const remaining = money2(Math.max(0, net - paid));
-
-  if (
-    paid !== money2(n(sale.paid)) ||
-    remaining !== money2(n(sale.remaining))
-  ) {
-    await env.DB.prepare(`
-      UPDATE sales
-      SET paid = ?, remaining = ?
-      WHERE id = ?
-    `).bind(paid, remaining, saleId).run();
-  }
-
-  if (sale.customer_id) {
-    await recalcCustomerBalance(env, sale.customer_id);
-  }
-}
-
 async function listCustomers(env) {
   const result = await env.DB.prepare(`
     SELECT
@@ -1941,29 +2304,7 @@ async function paySale(request, env, id) {
 
   if (!body) return errorResponse("invalid_request", 400);
 
-  const sale = await env.DB.prepare(`
-    SELECT id, total, paid, remaining, customer_id
-    FROM sales
-    WHERE id = ?
-  `).bind(id).first();
-
-  if (!sale) return errorResponse("not_found", 404);
-
-  if (!sale.customer_id) {
-    return errorResponse("no_customer", 409);
-  }
-
-  const remaining = money2(n(sale.remaining));
-
-  if (remaining <= 0) {
-    return errorResponse("nothing_due", 409);
-  }
-
   const amount = money2(n(body.amount, NaN));
-
-  if (!Number.isFinite(amount) || amount <= 0 || amount > remaining) {
-    return errorResponse("invalid_amount", 400);
-  }
 
   const method = String(body.method || "cash");
 
@@ -1973,43 +2314,115 @@ async function paySale(request, env, id) {
 
   const note = String(body.note ?? "").trim().slice(0, 300);
   const now = new Date().toISOString();
-  const newPaid = money2(n(sale.paid) + amount);
-  const newRemaining = money2(remaining - amount);
 
-  await env.DB.batch([
-    env.DB.prepare(`
+  let sale = await env.DB.prepare(`
+    SELECT id, total, paid, remaining, customer_id
+    FROM sales
+    WHERE id = ?
+  `).bind(id).first();
+
+  if (!sale) return errorResponse("not_found", 404);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!sale.customer_id) {
+      return errorResponse("no_customer", 409);
+    }
+
+    const customer = await env.DB.prepare(`
+      SELECT id
+      FROM customers
+      WHERE id = ?
+    `).bind(sale.customer_id).first();
+
+    if (!customer) {
+      return errorResponse("no_customer", 409);
+    }
+
+    const remaining = money2(n(sale.remaining));
+
+    if (remaining <= 0) {
+      return errorResponse("nothing_due", 409);
+    }
+
+    if (
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      amount > remaining
+    ) {
+      return errorResponse("invalid_amount", 400);
+    }
+
+    const oldPaid = money2(n(sale.paid));
+    const newPaid = money2(oldPaid + amount);
+    const newRemaining = money2(remaining - amount);
+
+    const updateResult = await env.DB.prepare(`
       UPDATE sales
       SET paid = ?, remaining = ?
       WHERE id = ?
-    `).bind(newPaid, newRemaining, sale.id),
+        AND paid = ?
+        AND remaining = ?
+    `).bind(
+      newPaid,
+      newRemaining,
+      sale.id,
+      sale.paid,
+      sale.remaining
+    ).run();
 
-    env.DB.prepare(`
+    if (updateResult.meta?.changes !== 1) {
+      if (attempt === 1) {
+        return errorResponse("payment_conflict", 409);
+      }
+
+      sale = await env.DB.prepare(`
+        SELECT id, total, paid, remaining, customer_id
+        FROM sales
+        WHERE id = ?
+      `).bind(id).first();
+
+      if (!sale) return errorResponse("not_found", 404);
+
+      continue;
+    }
+
+    await env.DB.prepare(`
       INSERT INTO customer_payments (
         customer_id, sale_id, amount, method, note, created_at
       )
       VALUES (?, ?, ?, ?, ?, ?)
-    `).bind(sale.customer_id, sale.id, amount, method, note, now)
-  ]);
+    `).bind(
+      sale.customer_id,
+      sale.id,
+      amount,
+      method,
+      note,
+      now
+    ).run();
 
-  await recalcCustomerBalance(env, sale.customer_id);
+    await recalcCustomerBalance(env, sale.customer_id);
 
-  const customer = await env.DB.prepare(
-    "SELECT balance FROM customers WHERE id = ?"
-  ).bind(sale.customer_id).first();
+    const updatedCustomer = await env.DB.prepare(
+      "SELECT balance FROM customers WHERE id = ?"
+    ).bind(sale.customer_id).first();
 
-  return json({
-    ok: true,
-    sale: {
-      id: sale.id,
-      paid: newPaid,
-      remaining: newRemaining
-    },
-    customer: {
-      id: sale.customer_id,
-      balance: n(customer?.balance)
-    }
-  });
+    return json({
+      ok: true,
+      sale: {
+        id: sale.id,
+        paid: newPaid,
+        remaining: newRemaining
+      },
+      customer: {
+        id: sale.customer_id,
+        balance: n(updatedCustomer?.balance)
+      }
+    });
+  }
+
+  return errorResponse("payment_conflict", 409);
 }
+
 
 async function getPurchase(env, id) {
   const purchaseId = Number(id);
@@ -2132,7 +2545,12 @@ async function createPurchase(request, env) {
 
     const lineTotal = money2(qty * unitCost);
     subtotal = money2(subtotal + lineTotal);
-    lines.push({ product_id: productId, qty, unit_cost: unitCost, line_total: lineTotal });
+    lines.push({
+      product_id: productId,
+      qty,
+      unit_cost: unitCost,
+      line_total: lineTotal
+    });
   }
 
   if (discount > subtotal) {
@@ -2153,8 +2571,10 @@ async function createPurchase(request, env) {
   const note = String(body.note ?? "").trim().slice(0, 300);
   const number = String(body.number || "").trim().slice(0, 40) || purchaseNumber(now);
 
-  const statements = [
-    env.DB.prepare(`
+  let purchaseId;
+
+  try {
+    const insertResult = await env.DB.prepare(`
       INSERT INTO purchases (
         number, supplier_id, purchase_date, subtotal, discount,
         total, paid, remaining, payment_method, status, note,
@@ -2164,37 +2584,54 @@ async function createPurchase(request, env) {
     `).bind(
       number, supplierId, purchaseDate, subtotal, discount,
       total, paid, remaining, paymentMethod, note, now, now
-    )
-  ];
+    ).run();
 
-  for (const line of lines) {
-    statements.push(
+    purchaseId = insertResult?.meta?.last_row_id;
+
+    if (!Number.isInteger(Number(purchaseId)) || Number(purchaseId) <= 0) {
+      throw new Error("Purchase insert did not return a valid id.");
+    }
+
+    purchaseId = Number(purchaseId);
+
+    const statements = lines.map((line) =>
       env.DB.prepare(`
         INSERT INTO purchase_items (
           purchase_id, product_id, qty, received_qty, unit_cost, line_total
         )
-        SELECT id, ?, ?, 0, ?, ? FROM purchases WHERE created_at = ?
+        VALUES (?, ?, ?, 0, ?, ?)
       `).bind(
-        line.product_id, line.qty, line.unit_cost, line.line_total, now
+        purchaseId,
+        line.product_id,
+        line.qty,
+        line.unit_cost,
+        line.line_total
       )
     );
-  }
 
-  try {
-    await env.DB.batch(statements);
+    if (statements.length > 0) {
+      await env.DB.batch(statements);
+    }
   } catch (error) {
     console.error("Misk: create purchase failed.", error);
+
+    if (purchaseId) {
+      try {
+        await env.DB.prepare(
+          "DELETE FROM purchases WHERE id = ?"
+        ).bind(purchaseId).run();
+      } catch (cleanupError) {
+        console.error("Misk: purchase cleanup failed.", cleanupError);
+      }
+    }
+
     return errorResponse("purchase_failed", 500);
   }
-
-  const created = await env.DB.prepare(`
-    SELECT id FROM purchases WHERE created_at = ? ORDER BY id DESC LIMIT 1
-  `).bind(now).first();
 
   return json({
     ok: true,
     purchase: {
-      id: created?.id || null,
+      id: purchaseId,
       number,
       total,
       paid,
@@ -2202,7 +2639,6 @@ async function createPurchase(request, env) {
     }
   });
 }
-
 async function receivePurchase(request, env, id, url) {
   const purchaseId = Number(id);
 
@@ -2211,7 +2647,7 @@ async function receivePurchase(request, env, id, url) {
   }
 
   const purchase = await env.DB.prepare(
-    "SELECT id, status FROM purchases WHERE id = ?"
+    "SELECT id, status, subtotal, total FROM purchases WHERE id = ?"
   ).bind(purchaseId).first();
 
   if (!purchase) return errorResponse("not_found", 404);
@@ -2252,6 +2688,10 @@ async function receivePurchase(request, env, id, url) {
   const statements = [];
   const received = [];
 
+  const subtotal = n(purchase.subtotal);
+  const total = n(purchase.total);
+  const costFactor = subtotal > 0 ? total / subtotal : 1;
+
   for (const item of items) {
     const outstanding = money2(n(item.qty) - n(item.received_qty));
 
@@ -2289,7 +2729,7 @@ async function receivePurchase(request, env, id, url) {
 
     const oldQty = n(product.stock_qty);
     const oldAvg = n(product.avg_cost) || n(product.cost_per_unit);
-    const unitCost = n(item.unit_cost);
+    const unitCost = money2(n(item.unit_cost) * costFactor);
     const newQty = money2(oldQty + amount);
     const newAvg = newQty > 0
       ? money2(((oldQty * oldAvg) + (amount * unitCost)) / newQty)
@@ -2581,7 +3021,7 @@ async function createReturn(request, env) {
   const saleId = body.sale_id.trim();
 
   const sale = await env.DB.prepare(`
-    SELECT id, created_at
+    SELECT id, created_at, total, paid, customer_id
     FROM sales
     WHERE id = ?
     LIMIT 1
@@ -2590,6 +3030,14 @@ async function createReturn(request, env) {
   if (!sale) {
     return errorResponse("sale_not_found", 404);
   }
+
+  const returnedTotalRow = await env.DB.prepare(`
+    SELECT COALESCE(SUM(total), 0) AS returned
+    FROM returns
+    WHERE sale_id = ? AND status = 'posted'
+  `).bind(saleId).first();
+
+  const returnedBefore = n(returnedTotalRow?.returned);
 
   const itemsResult = await env.DB.prepare(`
     SELECT
@@ -2621,6 +3069,7 @@ async function createReturn(request, env) {
   const lines = [];
   let total = 0;
   let totalCost = 0;
+  const requestedBySaleItem = new Map();
 
   for (const raw of body.items) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -2648,8 +3097,9 @@ async function createReturn(request, env) {
     const sold = n(item.qty);
     const already = returnedMap.get(saleItemId) || 0;
     const available = money2(sold - already);
+    const accumulated = (requestedBySaleItem.get(saleItemId) || 0) + qty;
 
-    if (qty > available + 1e-9) {
+    if (accumulated > available + 1e-9) {
       return json({
         error: "invalid_return_qty",
         sale_item_id: saleItemId,
@@ -2659,6 +3109,13 @@ async function createReturn(request, env) {
         available: Math.max(0, available)
       }, 409);
     }
+
+    // Reject duplicate sale_item_id entries instead of silently merging them.
+    if (requestedBySaleItem.has(saleItemId)) {
+      return errorResponse("invalid_item", 400);
+    }
+
+    requestedBySaleItem.set(saleItemId, accumulated);
 
     const unitPrice = n(item.price);
     const factor = n(item.factor) || 1;
@@ -2679,6 +3136,11 @@ async function createReturn(request, env) {
     total = money2(total + unitPrice * qty);
     totalCost = money2(totalCost + lineCost);
   }
+
+  const net = money2(Math.max(0, n(sale.total) - returnedBefore - total));
+  const refundAmount = money2(Math.max(0, n(sale.paid) - net));
+  const remaining = money2(Math.max(0, net - n(sale.paid)));
+  const refundMethod = "cash";
 
   const returnId = randomHex(16);
   const now = new Date().toISOString();
@@ -2777,6 +3239,35 @@ async function createReturn(request, env) {
     );
   }
 
+  if (refundAmount > 0) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO refunds (
+          id, sale_id, return_id, customer_id,
+          amount, method, note, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(
+        randomHex(16),
+        saleId,
+        returnId,
+        sale.customer_id ?? null,
+        refundAmount,
+        refundMethod,
+        `Refund for return ${returnId}`,
+        now
+      )
+    );
+  }
+
+  statements.push(
+    env.DB.prepare(`
+      UPDATE sales
+      SET remaining = ?
+      WHERE id = ?
+    `).bind(remaining, saleId)
+  );
+
   try {
     await env.DB.batch(statements);
   } catch (error) {
@@ -2784,7 +3275,14 @@ async function createReturn(request, env) {
     return errorResponse("return_failed", 500);
   }
 
-  await adjustSaleCreditAfterReturn(env, saleId);
+  if (sale.customer_id) {
+    await recalcCustomerBalance(env, sale.customer_id);
+  }
+
+  const refund = {
+    amount: refundAmount,
+    method: refundMethod
+  };
 
   return json({
     ok: true,
@@ -2795,6 +3293,7 @@ async function createReturn(request, env) {
       cost: totalCost,
       reason,
       at: now,
+      refund,
       items: lines.map(line => ({
         sale_item_id: Number(line.item.id),
         name: line.item.name,
@@ -2805,6 +3304,7 @@ async function createReturn(request, env) {
     }
   });
 }
+
 
 async function createSale(request, env) {
   const body = await readJson(request);
@@ -3475,7 +3975,7 @@ async function listProductMovements(request, env, id) {
   });
 }
 
-async function adjustStock(request, env, id) {
+async function adjustStock(request, env, id, currentUser) {
   if (!/^\d+$/.test(id)) {
     return errorResponse("invalid_id", 400);
   }
@@ -3536,8 +4036,57 @@ async function adjustStock(request, env, id) {
     return errorResponse("no_change", 400);
   }
 
+  const approvedByCashier = currentUser.role === "cashier";
+
+  if (approvedByCashier) {
+    const approvalToken =
+      typeof body.approval_token === "string"
+        ? body.approval_token.trim()
+        : "";
+
+    if (!approvalToken) {
+      return errorResponse("approval_required", 403);
+    }
+
+    const now = new Date().toISOString();
+
+    const approval = await env.DB.prepare(`
+      SELECT id
+      FROM approvals
+      WHERE token = ?
+        AND purpose = 'stock_adjust'
+        AND target = ?
+        AND used_at IS NULL
+        AND expires_at > ?
+      LIMIT 1
+    `).bind(
+      approvalToken,
+      `product:${productId}`,
+      now
+    ).first();
+
+    if (!approval) {
+      return errorResponse("approval_required", 403);
+    }
+
+    const consumed = await env.DB.prepare(`
+      UPDATE approvals
+      SET used_at = ?
+      WHERE id = ?
+        AND used_at IS NULL
+    `).bind(now, approval.id).run();
+
+    if (consumed.meta.changes !== 1) {
+      return errorResponse("approval_required", 403);
+    }
+  }
+
   const diff = Math.round((newQty - oldQty + Number.EPSILON) * 1000) / 1000;
   const now = new Date().toISOString();
+
+  const movementNote = approvedByCashier
+    ? `${reason} — بموافقة المدير`
+    : reason;
 
   await env.DB.batch([
     env.DB.prepare(
@@ -3553,7 +4102,7 @@ async function adjustStock(request, env, id) {
       diff,
       n(product.cost_per_unit),
       null,
-      reason,
+      movementNote,
       now
     )
   ]);
@@ -3564,11 +4113,98 @@ async function adjustStock(request, env, id) {
     old_qty: oldQty,
     new_qty: newQty,
     diff,
-    reason
+    reason,
+    approved_by_cashier: approvedByCashier
   });
 }
 
-async function stockIn(request, id, env) {
+// --- POST /api/approvals ---
+
+async function approveAction(request, env, currentUser) {
+  const body = await readJson(request);
+
+  if (!body) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  if (body.purpose !== "stock_adjust") {
+    return errorResponse("invalid_purpose", 400);
+  }
+
+  if (
+    typeof body.target !== "string" ||
+    !/^product:[1-9]\d*$/.test(body.target) ||
+    !Number.isSafeInteger(Number(body.target.slice(8)))
+  ) {
+    return errorResponse("invalid_target", 400);
+  }
+
+  const password =
+    typeof body.password === "string"
+      ? body.password
+      : "";
+
+  if (!password) {
+    return errorResponse("invalid_credentials", 401);
+  }
+
+  const managers = await env.DB.prepare(`
+    SELECT id, password_hash
+    FROM users
+    WHERE role = 'manager'
+      AND active = 1
+  `).all();
+
+  let validPassword = false;
+
+  for (const manager of managers.results || []) {
+    if (await verifyPassword(password, manager.password_hash)) {
+      validPassword = true;
+      break;
+    }
+  }
+
+  if (!validPassword) {
+    return errorResponse("invalid_credentials", 401);
+  }
+
+  const id = randomHex(16);
+  const token = randomHex(24);
+  const now = new Date();
+  const createdAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO approvals (
+      id,
+      token,
+      purpose,
+      target,
+      approved_by,
+      created_at,
+      expires_at,
+      used_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+  `).bind(
+    id,
+    token,
+    body.purpose,
+    body.target,
+    currentUser.id,
+    createdAt,
+    expiresAt
+  ).run();
+
+  return json({
+    ok: true,
+    token,
+    expires_at: expiresAt
+  });
+}
+
+
+async function stockIn(request, id, env, currentUser) {
   if (!/^\d+$/.test(id)) {
     return errorResponse("invalid_id", 400);
   }
@@ -3580,12 +4216,17 @@ async function stockIn(request, id, env) {
   }
 
   const qty = positive(body.qty);
-  const unitCost = n(body.unit_cost, NaN);
+  const isManager = currentUser?.role === "manager";
+  const unitCost = isManager
+    ? n(body.unit_cost, NaN)
+    : null;
 
   if (
     !qty ||
-    !Number.isFinite(unitCost) ||
-    unitCost < 0
+    (isManager && (
+      !Number.isFinite(unitCost) ||
+      unitCost < 0
+    ))
   ) {
     return errorResponse("invalid_stock_in", 400);
   }
@@ -3611,13 +4252,29 @@ async function stockIn(request, id, env) {
   const oldAvg = n(product.avg_cost) || oldCost;
   const newQty = oldQty + qty;
 
-  const newCost = newQty > 0
-    ? ((oldQty * oldCost) + (qty * unitCost)) / newQty
-    : unitCost;
+  const movementCost = isManager
+    ? unitCost
+    : oldAvg;
 
-  const newAvg = newQty > 0
-    ? ((oldQty * oldAvg) + (qty * unitCost)) / newQty
-    : unitCost;
+  const newCost = isManager
+    ? (newQty > 0
+        ? ((oldQty * oldCost) + (qty * unitCost)) / newQty
+        : unitCost)
+    : oldCost;
+
+  const newAvg = isManager
+    ? (newQty > 0
+        ? ((oldQty * oldAvg) + (qty * unitCost)) / newQty
+        : unitCost)
+    : oldAvg;
+
+  const newLastCost = isManager
+    ? unitCost
+    : n(product.last_cost);
+
+  const note = isManager
+    ? "stock_in"
+    : "stock_in - بانتظار تأكيد التكلفة";
 
   const now = new Date().toISOString();
 
@@ -3634,7 +4291,7 @@ async function stockIn(request, id, env) {
       newQty,
       newCost,
       newAvg,
-      unitCost,
+      newLastCost,
       now,
       productId
     ),
@@ -3648,8 +4305,8 @@ async function stockIn(request, id, env) {
     `).bind(
       productId,
       qty,
-      unitCost,
-      "stock_in",
+      movementCost,
+      note,
       now
     )
   ]);
@@ -3660,7 +4317,8 @@ async function stockIn(request, id, env) {
       ...product,
       stock_qty: newQty,
       cost_per_unit: newCost
-    }
+    },
+    cost_confirmation_required: !isManager
   });
 }
 
@@ -3742,17 +4400,46 @@ async function handleApi(request, env) {
     return login(request, env);
   }
 
+  if (pathname === "/api/logout" && method === "POST") {
+    return logout(request, env);
+  }
+
   const currentUser = await requireSession(request, env);
 
   if (!currentUser) {
     return errorResponse("unauthorized", 401);
   }
 
+  if (currentUser.must_change_password === 1) {
+    const isMeRoute =
+      pathname === "/api/me" &&
+      method === "GET";
+
+    const isLogoutRoute =
+      pathname === "/api/logout" &&
+      method === "POST";
+
+    const passwordRoute = pathname.match(
+      /^\/api\/users\/(\d+)\/password$/
+    );
+
+    const isOwnPasswordRoute =
+      passwordRoute &&
+      Number(passwordRoute[1]) === currentUser.id &&
+      method === "POST";
+
+    if (!isMeRoute && !isLogoutRoute && !isOwnPasswordRoute) {
+      return errorResponse("must_change_password", 403);
+    }
+  }
+
   if (pathname === "/api/me" && method === "GET") {
     return json({
       user: {
+        id: currentUser.id,
         username: currentUser.username,
-        role: currentUser.role
+        role: currentUser.role,
+        must_change_password: currentUser.must_change_password
       }
     });
   }
@@ -3764,15 +4451,47 @@ if (pathname === "/api/users" && method === "GET") {
   }
 
   const result = await env.DB.prepare(`
-    SELECT id, username, role
+    SELECT id, username, role, active
     FROM users
-    WHERE active = 1
     ORDER BY
       CASE WHEN role = 'manager' THEN 0 ELSE 1 END,
       username COLLATE NOCASE ASC
   `).all();
 
   return json({ users: result.results || [] });
+}
+
+// POST /api/users
+if (pathname === "/api/users" && method === "POST") {
+  return createUser(request, env, currentUser);
+}
+
+// POST /api/users/:id/password
+const userPasswordMatch = pathname.match(
+  /^\/api\/users\/(\d+)\/password$/
+);
+
+if (userPasswordMatch && method === "POST") {
+  return changeUserPassword(
+    request,
+    env,
+    userPasswordMatch[1],
+    currentUser
+  );
+}
+
+// POST /api/users/:id/active
+const userActiveMatch = pathname.match(
+  /^\/api\/users\/(\d+)\/active$/
+);
+
+if (userActiveMatch && method === "POST") {
+  return setUserActive(
+    request,
+    env,
+    userActiveMatch[1],
+    currentUser
+  );
 }
 
   const managerOnly =
@@ -3787,7 +4506,12 @@ if (pathname === "/api/users" && method === "GET") {
     (method === "DELETE" && (
       /^\/api\/products\/\d+$/.test(pathname) ||
       /^\/api\/expenses\/\d+$/.test(pathname)
-    ));
+    )) ||
+    (method === "POST" && /^\/api\/products\/\d+\/status$/.test(pathname)) ||
+    (method === "POST" && pathname === "/api/expenses") ||
+    (method === "POST" && pathname === "/api/customers") ||
+    (method === "PUT" && /^\/api\/customers\/\d+$/.test(pathname)) ||
+    (method === "DELETE" && /^\/api\/customers\/\d+$/.test(pathname));
 
   if (managerOnly && currentUser.role !== "manager") {
     return errorResponse("forbidden", 403);
@@ -3913,7 +4637,7 @@ if (
   }
 
   if (pathname === "/api/returns" && method === "GET") {
-    return listReturns(url, env);
+    return stripResponseForRole(await listReturns(url, env), currentUser.role);
   }
 
   if (pathname === "/api/returns" && method === "POST") {
@@ -4059,8 +4783,12 @@ if (
     /^\/api\/products\/(\d+)\/adjust$/
   );
 
+  if (pathname === "/api/approvals" && method === "POST") {
+    return approveAction(request, env, currentUser);
+  }
+
   if (adjustMatch && method === "POST") {
-    return adjustStock(request, env, adjustMatch[1]);
+    return adjustStock(request, env, adjustMatch[1], currentUser);
   }
 
   const stockInMatch = pathname.match(
@@ -4068,7 +4796,7 @@ if (
   );
 
   if (stockInMatch && method === "POST") {
-    return stockIn(request, stockInMatch[1], env);
+    return stockIn(request, stockInMatch[1], env, currentUser);
   }
 
   return errorResponse("not_found", 404);
@@ -4519,10 +5247,8 @@ async function buildReport(env, selectedMonth, rangeMode) {
     0
   );
 
-  const outCount = movements.filter(
-    movement =>
-      movement.movement_type === "sale" &&
-      n(movement.qty) < 0
+  const outCount = products.filter(
+    product => n(product.stock_qty) <= 0
   ).length;
 
   const lowStock = rows(lowStockResult).map(product => ({
@@ -4647,8 +5373,7 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       try {
         return await handleApi(request, env);
-      } catch (error) {
-        await logError(env, request, error);
+      } catch {
         return errorResponse("server_error", 500);
       }
     }
