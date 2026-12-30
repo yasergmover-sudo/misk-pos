@@ -1,0 +1,17 @@
+# بيئة المراجعة: الووركر misk-2 على قاعدة misk-2-db (نسخة من بيانات الإنتاج)
+# الموقع الأساسي (misk) لسه على النشر اليدوي لحد ما ياسر يوافق.
+name = "misk-2"
+main = "server/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/img/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "misk-2-db"
+database_id = "bbf6db4c-49fb-40d9-a102-dd758c70c99a"
