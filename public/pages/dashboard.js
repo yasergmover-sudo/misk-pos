@@ -52,14 +52,23 @@ function formatTime(value) {
   }).format(date);
 }
 
-function dayLabel(value) {
+const ARABIC_MONTHS = [
+  'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+  'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
+];
+
+function dayLabel(value, isToday = false) {
   if (typeof value !== 'string') return '';
+  if (isToday) return 'النهارده';
 
   const parts = value.split('-');
   if (parts.length !== 3) return value;
 
   const toAr = v => String(v).replace(/[0-9]/g, d => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
-  return `${toAr(parts[2])}/${toAr(parts[1])}`;
+  const month = ARABIC_MONTHS[Number(parts[1]) - 1];
+  const day = toAr(String(Number(parts[2])));
+
+  return month ? `${day} ${month}` : `${day}/${toAr(parts[1])}`;
 }
 
 function sumTodaySales(sales) {
@@ -133,7 +142,7 @@ function renderChart(days, series, todaySales, currency) {
               <div class="sales-chart-track">
                 ${value > 0 ? `<span class="sales-chart-bar" style="height:${height}%"></span>` : ''}
               </div>
-              <span class="sales-chart-label">${escapeHtml(dayLabel(day))}</span>
+              <span class="sales-chart-label">${escapeHtml(dayLabel(day, isToday))}</span>
             </div>
           `;
         }).join('')}
