@@ -142,6 +142,7 @@ footer{margin-top:16px;font-size:.78rem;color:#A59DBA;text-align:center}
   const $ = id => document.getElementById(id);
   const form = $('loginForm'), input = $('password'), userInput = $('username'), error = $('error'),
         submit = $('submit'), label = $('label'), toggle = $('toggle');
+
   let busy = false;
 
   $('year').textContent = new Date().getFullYear()
@@ -151,6 +152,7 @@ footer{margin-top:16px;font-size:.78rem;color:#A59DBA;text-align:center}
     busy = on;
     submit.disabled = on;
     input.readOnly = on;
+    userInput.readOnly = on;
     submit.classList.toggle('loading', on);
     submit.setAttribute('aria-busy', on);
     label.textContent = on ? 'جاري الدخول…' : 'دخول';
@@ -161,16 +163,19 @@ footer{margin-top:16px;font-size:.78rem;color:#A59DBA;text-align:center}
     error.textContent = message;
     input.setAttribute('aria-invalid', 'true');
     form.classList.remove('shake');
-    void form.offsetWidth;          // إعادة تشغيل الحركة
+    void form.offsetWidth;
     form.classList.add('shake');
+
     const target = userInput.value.trim() ? input : userInput;
     target.focus();
+
     if (target === input) target.select();
   }
 
   function clearError() {
     error.textContent = '';
     input.removeAttribute('aria-invalid');
+    userInput.removeAttribute('aria-invalid');
   }
 
   input.addEventListener('input', clearError);
@@ -185,12 +190,16 @@ footer{margin-top:16px;font-size:.78rem;color:#A59DBA;text-align:center}
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
+
     if (busy) return;
-    if (!userInput.value.trim()) return fail('اكتب اسم المستخدم وكلمة السر');
-    if (!input.value) return fail('اكتب اسم المستخدم وكلمة السر');
+
+    if (!userInput.value.trim() || !input.value) {
+      return fail('اكتب اسم المستخدم وكلمة السر');
+    }
 
     clearError();
     setLoading(true);
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
 
@@ -205,22 +214,53 @@ footer{margin-top:16px;font-size:.78rem;color:#A59DBA;text-align:center}
         }),
         signal: controller.signal
       });
-      if (res.status === 200) return location.replace('/');
-      if (res.status === 401) return fail('اسم المستخدم أو كلمة السر غلط');
-      if (res.status === 429) return fail('محاولات كتير، استنى شوية وجرّب تاني');
+
+      if (res.status === 200) {
+        const data = await res.json();
+
+        if (
+          !data.user ||
+          !Number.isSafeInteger(data.user.id) ||
+          !['manager', 'cashier'].includes(data.user.role)
+        ) {
+          return fail('استجابة تسجيل الدخول غير صالحة');
+        }
+
+        if (data.user.must_change_password) {
+          location.replace('/change-password.html');
+        } else {
+          location.replace('/');
+        }
+
+        return;
+      }
+
+      if (res.status === 401) {
+        return fail('اسم المستخدم أو كلمة السر غلط');
+      }
+
+      if (res.status === 429) {
+        return fail('محاولات كتير، استنى شوية وجرّب تاني');
+      }
+
       fail('حصلت مشكلة في السيرفر، جرّب تاني');
     } catch (err) {
-      fail(err && err.name === 'AbortError'
-        ? 'السيرفر بطيء، جرّب تاني'
-        : 'مفيش اتصال بالسيرفر، جرّب تاني');
+      fail(
+        err && err.name === 'AbortError'
+          ? 'السيرفر بطيء، جرّب تاني'
+          : 'مفيش اتصال بالسيرفر، جرّب تاني'
+      );
     } finally {
       clearTimeout(timer);
     }
   });
 
-  // الرجوع بزرار المتصفح ما يسيبش الزرار معلّق
   addEventListener('pageshow', e => {
-    if (e.persisted) { setLoading(false); input.value = ''; clearError(); }
+    if (e.persisted) {
+      setLoading(false);
+      input.value = '';
+      clearError();
+    }
   });
 })();
 </script>

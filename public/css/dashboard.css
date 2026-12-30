@@ -183,7 +183,7 @@
 
 .sales-chart-label {
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -383,7 +383,7 @@
   }
 
   .sales-chart-label {
-    font-size: 11px;
+    font-size: 9px;
   }
 
   .dash-panel-value {

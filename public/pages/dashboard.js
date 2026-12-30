@@ -1,15 +1,11 @@
-import { toArabicDigits } from '/js/number-input.js';
 import { openInvoice } from '/js/invoice.js';
+import { money, headline, quantity, digits } from '../js/money.js';
 'use strict';
 
 import { isManager } from '../js/role.js';
 
 let requestController = null;
 let mountedContainer = null;
-
-const numberFormatter = new Intl.NumberFormat('ar-EG', {
-  maximumFractionDigits: 2
-});
 
 function escapeHtml(value) {
   return String(value == null ? '' : value).replace(
@@ -30,11 +26,18 @@ function numeric(value) {
 }
 
 function formatNumber(value) {
-  return numberFormatter.format(numeric(value));
+  return quantity(value);
 }
 
 function formatMoney(value, currency) {
-  const amount = formatNumber(value);
+  const amount = money(value);
+  return currency
+    ? `${amount} ${escapeHtml(currency)}`
+    : amount;
+}
+
+function formatHeadline(value, currency) {
+  const amount = headline(value);
   return currency
     ? `${amount} ${escapeHtml(currency)}`
     : amount;
@@ -44,31 +47,21 @@ function formatTime(value) {
   if (!value) return '—';
 
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return escapeHtml(value);
+  if (Number.isNaN(date.getTime())) return escapeHtml(digits(value));
 
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('en-EG-u-nu-latn', {
     hour: '2-digit',
     minute: '2-digit'
   }).format(date);
 }
 
-const ARABIC_MONTHS = [
-  'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-  'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
-];
-
-function dayLabel(value, isToday = false) {
+function dayLabel(value) {
   if (typeof value !== 'string') return '';
-  if (isToday) return 'النهارده';
 
   const parts = value.split('-');
-  if (parts.length !== 3) return value;
+  if (parts.length !== 3) return digits(value);
 
-  const toAr = v => String(v).replace(/[0-9]/g, d => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
-  const month = ARABIC_MONTHS[Number(parts[1]) - 1];
-  const day = toAr(String(Number(parts[2])));
-
-  return month ? `${day} ${month}` : `${day}/${toAr(parts[1])}`;
+  return `${digits(parts[2])}/${digits(parts[1])}`;
 }
 
 function sumTodaySales(sales) {
@@ -131,7 +124,7 @@ function renderChart(days, series, todaySales, currency) {
 
   return `
     <div class="sales-chart" role="img"
-      aria-label="مبيعات آخر ${days.length} يومًا">
+      aria-label="مبيعات آخر ${digits(days.length)} يومًا">
       <div class="sales-chart-bars">
         ${days.map(day => {
           const value = map.get(day) || 0;
@@ -142,7 +135,7 @@ function renderChart(days, series, todaySales, currency) {
               <div class="sales-chart-track">
                 ${value > 0 ? `<span class="sales-chart-bar" style="height:${height}%"></span>` : ''}
               </div>
-              <span class="sales-chart-label">${escapeHtml(dayLabel(day, isToday))}</span>
+              <span class="sales-chart-label">${escapeHtml(dayLabel(day))}</span>
             </div>
           `;
         }).join('')}
@@ -211,7 +204,7 @@ function renderSales(sales, currency) {
       ${latest.map(sale => `
         <div class="dash-sale-row" role="button" tabindex="0" data-sale="${escapeHtml(sale.id)}" data-invoice="${escapeHtml(invoiceNo.get(sale) || "")}">
           <div class="dash-sale-meta">
-            <strong>فاتورة #${escapeHtml(toArabicDigits(invoiceNo.get(sale) || "001"))}</strong>
+            <strong>فاتورة #${digits(invoiceNo.get(sale) || "001")}</strong>
             <time>${formatTime(sale.at)}</time>
           </div>
           <strong class="dash-sale-total money">
@@ -257,19 +250,19 @@ function renderDashboard(container, state) {
       <section class="dash-kpis" aria-label="المؤشرات الرئيسية">
         ${isManager() ? renderKpi({
           label: 'صافي النهارده',
-          value: formatMoney(todayNet, currency),
+          value: formatHeadline(todayNet, currency),
           note: 'حسب إجمالي اليوم في الحالة',
           icon: 'money'
         }) : ''}
         ${renderKpi({
           label: 'مبيعات الشهر',
-          value: formatMoney(monthGross, currency),
+          value: formatHeadline(monthGross, currency),
           note: 'إجمالي مبيعات الشهر (نفس رقم التقارير)',
           icon: 'chart'
         })}
         ${isManager() ? renderKpi({
           label: 'قيمة المخزون',
-          value: formatMoney(stockValue, currency),
+          value: formatHeadline(stockValue, currency),
           note: 'الكمية × تكلفة الوحدة',
           icon: 'box'
         }) : ''}
