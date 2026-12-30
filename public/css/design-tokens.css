@@ -99,6 +99,7 @@ html[data-theme="dawn"] {
 
   /* ---------- أنواع ---------- */
   --font-body: "Cairo", Tahoma, Arial, sans-serif;
+  --font-numeric: Arial, "Liberation Sans", "IBM Plex Sans Arabic", Tahoma, sans-serif;
   --font-display: "Cairo", Tahoma, Arial, sans-serif;
 
   --fs-display: 40px;

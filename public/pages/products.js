@@ -3,6 +3,7 @@
 import { isManager } from '../js/role.js';
 
 import { openStockInDialog } from '/js/stock-in.js';
+import { money, headline, quantity, digits } from '../js/money.js';
 let requestController = null;
 let mountedContainer = null;
 let products = [];
@@ -50,16 +51,12 @@ function numberValue(value) {
   return Number.isFinite(number) ? number : 0;
 }
 
-const formatter = new Intl.NumberFormat('ar-EG', {
-  maximumFractionDigits: 2
-});
-
 function formatNumber(value) {
-  return formatter.format(numberValue(value));
+  return headline(numberValue(value));
 }
 
 function formatMoney(value) {
-  const amount = formatNumber(value);
+  const amount = money(numberValue(value));
   return currency ? `${amount} ${escapeHtml(currency)}` : amount;
 }
 

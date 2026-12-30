@@ -49,9 +49,10 @@ function formatTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return escapeHtml(digits(value));
 
-  return new Intl.DateTimeFormat('en-EG-u-nu-latn', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    hour12: true
   }).format(date);
 }
 
@@ -287,6 +288,15 @@ function renderDashboard(container, state) {
         ${renderChart(days, reportSeries, todayGross, currency)}
       </section>
 
+      <div data-shift-card-host>
+        <section class="dash-panel dash-shift-panel" data-shift-card>
+          <div class="dash-panel-heading">
+            <h2>الوردية</h2>
+            <p>جاري تحميل بيانات الوردية...</p>
+          </div>
+        </section>
+      </div>
+
       <div class="dash-lower-grid">
         <section class="dash-panel">
           <div class="dash-panel-heading">
@@ -310,6 +320,317 @@ function renderDashboard(container, state) {
       </div>
     </section>
   `;
+}
+
+function renderShiftCard(shiftState) {
+  const shift = shiftState?.shift;
+  const movements = Array.isArray(shiftState?.movements)
+    ? shiftState.movements
+    : [];
+
+  const dialogs = `
+    <dialog data-shift-dialog="open" aria-labelledby="shift-open-title">
+      <form data-shift-form="open" method="dialog">
+        <h2 id="shift-open-title">فتح الوردية</h2>
+        <label>
+          <span>الفكة الافتتاحية</span>
+          <input name="opening_float" type="number"
+            min="0" step="0.01" required inputmode="decimal">
+        </label>
+        <button type="submit">فتح الوردية</button>
+        <button type="button" data-shift-cancel>إلغاء</button>
+      </form>
+    </dialog>
+
+    <dialog data-shift-dialog="expense" aria-labelledby="shift-expense-title">
+      <form data-shift-form="expense" method="dialog">
+        <h2 id="shift-expense-title">مصروف نثري</h2>
+        <label>
+          <span>المبلغ</span>
+          <input name="amount" type="number"
+            min="0.01" step="0.01" required inputmode="decimal">
+        </label>
+        <label>
+          <span>السبب</span>
+          <input name="reason" type="text" maxlength="300" required>
+        </label>
+        <button type="submit">تسجيل المصروف</button>
+        <button type="button" data-shift-cancel>إلغاء</button>
+      </form>
+    </dialog>
+
+    <dialog data-shift-dialog="close" aria-labelledby="shift-close-title">
+      <form data-shift-form="close" method="dialog">
+        <h2 id="shift-close-title">إقفال الوردية</h2>
+        <p>النقدية المتوقعة:
+          <strong data-shift-expected>—</strong>
+        </p>
+        <label>
+          <span>النقدية المعدودة</span>
+          <input name="counted_cash" type="number"
+            min="0" step="0.01" required inputmode="decimal">
+        </label>
+        <label>
+          <span>سبب الفرق عند وجوده</span>
+          <input name="close_note" type="text" maxlength="300">
+        </label>
+        <p data-shift-close-error role="alert" hidden></p>
+        <button type="submit">تأكيد الإقفال</button>
+        <button type="button" data-shift-cancel>إلغاء</button>
+      </form>
+    </dialog>
+  `;
+
+  if (!shift) {
+    return `
+      <section class="dash-panel" data-shift-card>
+        <div class="dash-panel-heading">
+          <div>
+            <h2>الوردية</h2>
+            <p>مفيش وردية مفتوحة</p>
+          </div>
+        </div>
+        <button type="button" data-shift-action="open">
+          فتح الوردية
+        </button>
+        ${dialogs}
+      </section>
+    `;
+  }
+
+  const expected = numeric(shiftState.expected_cash);
+
+  return `
+    <section class="dash-panel dash-shift-panel" data-shift-card
+      data-shift-id="${escapeHtml(shift.id)}">
+      <div class="dash-panel-heading">
+        <div>
+          <h2>الوردية الحالية</h2>
+          <p>بدأت ${formatTime(shift.opened_at)}</p>
+        </div>
+        <span class="dash-count">${formatNumber(movements.length)} حركة</span>
+      </div>
+
+      <div class="dash-shift-balance">
+        <span class="dash-kpi-label">النقدية المتوقعة</span>
+        <strong class="dash-shift-amount display-number">
+          ${formatMoney(expected, currentCurrency)}
+        </strong>
+      </div>
+
+      <div class="dash-shift-actions">
+        <button type="button" data-shift-action="expense">
+          مصروف نثري
+        </button>
+        <button type="button" data-shift-action="cash-out">
+          سحب نقدي من الدرج
+        </button>
+        <button type="button" data-shift-action="close">
+          إقفال الوردية
+        </button>
+      </div>
+      ${dialogs}
+    </section>
+  `;
+}
+
+async function fetchCurrentShift() {
+  const response = await fetch('/api/shifts/current', {
+    headers: { Accept: 'application/json' }
+  });
+
+  if (!response.ok) {
+    throw new Error(`تعذّر تحميل الوردية (${response.status}).`);
+  }
+
+  return response.json();
+}
+
+async function refreshShiftCard(container) {
+  const card = container.querySelector('[data-shift-card]');
+  if (!card) return;
+
+  try {
+    const state = await fetchCurrentShift();
+    if (!container.isConnected) return;
+
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = renderShiftCard(state);
+    card.replaceWith(wrapper.firstElementChild);
+  } catch (error) {
+    console.error('Misk shift:', error);
+    card.insertAdjacentHTML(
+      'beforeend',
+      `<p class="dash-error" role="alert">
+        تعذّر تحميل بيانات الوردية.
+      </p>`
+    );
+  }
+}
+
+function openShiftDialog(container, name) {
+  const dialog = container.querySelector(
+    `[data-shift-dialog="${name}"]`
+  );
+
+  if (dialog && typeof dialog.showModal === 'function') {
+    dialog.showModal();
+  }
+}
+
+function closeShiftDialog(dialog) {
+  if (dialog?.open) dialog.close();
+}
+
+async function handleShiftSubmit(event, container) {
+  const form = event.target.closest('[data-shift-form]');
+  if (!form || !container.contains(form)) return;
+
+  event.preventDefault();
+
+  const kind = form.dataset.shiftForm;
+  const data = new FormData(form);
+  const card = container.querySelector('[data-shift-card]');
+  const shiftId = card?.dataset.shiftId;
+
+  let url = '/api/shifts/open';
+  let payload = {};
+
+  if (kind === 'open') {
+    payload = {
+      opening_float: Number(data.get('opening_float'))
+    };
+  } else if (kind === 'expense' || kind === 'cash-out') {
+    if (!shiftId) return;
+
+    url = `/api/shifts/${encodeURIComponent(shiftId)}/movement`;
+    payload = {
+      kind: kind === 'expense' ? 'petty_expense' : 'cash_out',
+      amount: Number(data.get('amount')),
+      reason: String(data.get('reason') || '').trim()
+    };
+  } else if (kind === 'close') {
+    if (!shiftId) return;
+
+    url = `/api/shifts/${encodeURIComponent(shiftId)}/close`;
+    payload = {
+      counted_cash: Number(data.get('counted_cash')),
+      close_note: String(data.get('close_note') || '').trim()
+    };
+  } else {
+    return;
+  }
+
+  const submit = form.querySelector('[type="submit"]');
+  if (submit) submit.disabled = true;
+
+  const errorNode = form.querySelector('[data-shift-close-error]');
+  if (errorNode) {
+    errorNode.hidden = true;
+    errorNode.textContent = '';
+  }
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      if (errorNode) {
+        errorNode.textContent =
+          result.error === 'close_note_required'
+            ? `الفرق ${formatMoney(result.difference, currentCurrency)}. اكتب سبب الفرق.`
+            : result.error || 'تعذّر تنفيذ العملية.';
+        errorNode.hidden = false;
+      } else {
+        window.alert(result.error || 'تعذّر تنفيذ العملية.');
+      }
+      return;
+    }
+
+    closeShiftDialog(form.closest('dialog'));
+    await refreshShiftCard(container);
+  } catch (error) {
+    if (errorNode) {
+      errorNode.textContent = error.message || 'تعذّر الاتصال بالسيرفر.';
+      errorNode.hidden = false;
+    } else {
+      window.alert(error.message || 'تعذّر الاتصال بالسيرفر.');
+    }
+  } finally {
+    if (submit) submit.disabled = false;
+  }
+}
+
+function bindShiftEvents(container) {
+  if (container.dataset.shiftBound === 'true') return;
+  container.dataset.shiftBound = 'true';
+
+  container.addEventListener('click', event => {
+    const cancel = event.target.closest('[data-shift-cancel]');
+    if (cancel) {
+      closeShiftDialog(cancel.closest('dialog'));
+      return;
+    }
+
+    const actionButton = event.target.closest('[data-shift-action]');
+    if (!actionButton || !container.contains(actionButton)) return;
+
+    const action = actionButton.dataset.shiftAction;
+
+    if (action === 'open') {
+      openShiftDialog(container, 'open');
+    } else if (action === 'expense') {
+      openShiftDialog(container, 'expense');
+    } else if (action === 'cash-out') {
+      openShiftDialog(container, 'expense');
+      const form = container.querySelector(
+        '[data-shift-form="expense"]'
+      );
+      if (form) {
+        form.dataset.shiftForm = 'cash-out';
+        form.querySelector('h2').textContent = 'سحب نقدي من الدرج';
+      }
+    } else if (action === 'close') {
+      const card = container.querySelector('[data-shift-card]');
+      const expectedText = card?.querySelector('.dash-kpi-value')?.textContent || '';
+      const expected = card?.querySelector('.dash-kpi-value');
+      const dialog = container.querySelector(
+        '[data-shift-dialog="close"]'
+      );
+      const expectedNode = dialog?.querySelector('[data-shift-expected]');
+
+      if (expectedNode) expectedNode.textContent = expectedText;
+      if (dialog) {
+        const countInput = dialog.querySelector('[name="counted_cash"]');
+        if (countInput) countInput.value = '';
+        openShiftDialog(container, 'close');
+      }
+    }
+  });
+
+  container.addEventListener('submit', event => {
+    if (!event.target.matches('[data-shift-form]')) return;
+    handleShiftSubmit(event, container);
+  });
+
+  container.addEventListener('close', event => {
+    if (event.target.matches('[data-shift-dialog="expense"]')) {
+      const form = event.target.querySelector('[data-shift-form]');
+      if (form) {
+        form.dataset.shiftForm = 'expense';
+        const title = form.querySelector('h2');
+        if (title) title.textContent = 'مصروف نثري';
+      }
+    }
+  }, true);
 }
 
 export async function mount(container, state) {
@@ -378,6 +699,19 @@ export async function mount(container, state) {
     }
 
     renderDashboard(container, currentState);
+
+    bindShiftEvents(container);
+
+    const shiftState = await fetchCurrentShift().catch(() => null);
+
+    if (mountedContainer !== container || requestController.signal.aborted) {
+      return;
+    }
+
+    const shiftHost = container.querySelector('[data-shift-card-host]');
+    if (shiftHost) {
+      shiftHost.innerHTML = renderShiftCard(shiftState);
+    }
   } catch (error) {
     if (error.name === 'AbortError') return;
 

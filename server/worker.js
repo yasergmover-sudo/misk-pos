@@ -1190,7 +1190,7 @@ async function getState(env, role) {
         sale_price, size_ml,
         category, min_qty,
         pack_unit, pack_factor, pack_price, allow_pack_break,
-        description, image_key, rev,
+        description, image_key, rev, expiry_date,
         active
       FROM products
       ORDER BY active DESC, id DESC
@@ -2239,7 +2239,7 @@ async function getCustomer(env, id) {
 
   const [salesResult, paymentsResult, totals] = await Promise.all([
     env.DB.prepare(`
-      SELECT id, created_at, total, paid, remaining, profit
+      SELECT id, invoice_no, created_at, total, paid, remaining, profit
       FROM sales
       WHERE customer_id = ?
       ORDER BY created_at DESC, id DESC
@@ -2282,6 +2282,7 @@ async function getCustomer(env, id) {
     },
     sales: rows(salesResult).map(sale => ({
       id: sale.id,
+      invoice_no: sale.invoice_no == null ? null : Number(sale.invoice_no),
       at: sale.created_at,
       total: n(sale.total),
       paid: n(sale.paid),
@@ -2852,6 +2853,7 @@ async function listSales(url, env) {
     SELECT
       s.id, s.created_at, s.total, s.cost, s.profit, s.discount,
       s.customer_id, s.paid, s.remaining,
+      s.payment_method, s.invoice_type, s.invoice_no,
       c.name AS customer_name
     FROM sales s
     LEFT JOIN customers c ON c.id = s.customer_id
@@ -2931,6 +2933,9 @@ async function listSales(url, env) {
       customer_name: sale.customer_name || null,
       paid: n(sale.paid),
       remaining: n(sale.remaining),
+      payment_method: sale.payment_method || "cash",
+      invoice_type: sale.invoice_type || "sale",
+      invoice_no: sale.invoice_no == null ? null : Number(sale.invoice_no),
       items: itemsBySale.get(sale.id) || []
     }))
   });
@@ -3714,6 +3719,25 @@ async function createSale(request, env) {
     return errorResponse("customer_required", 400);
   }
 
+  const paymentMethod = body.payment_method === undefined
+    ? "cash"
+    : String(body.payment_method);
+
+  if (!["cash", "card"].includes(paymentMethod)) {
+    return errorResponse("invalid_payment_method", 400);
+  }
+
+  // createSale ينشئ فاتورة بيع فقط.
+  // المرتجع له مسار مستقل createReturn.
+  if (
+    body.invoice_type !== undefined &&
+    body.invoice_type !== "sale"
+  ) {
+    return errorResponse("invalid_invoice_type", 400);
+  }
+
+  const invoiceType = "sale";
+
   const saleId = randomHex(16);
   const now = new Date().toISOString();
 
@@ -3722,9 +3746,11 @@ async function createSale(request, env) {
       INSERT INTO sales (
         id, created_at, total, subtotal,
         cost, profit, discount, override,
-        customer_id, paid, remaining
+        customer_id, paid, remaining,
+        payment_method, invoice_type, invoice_no
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        (SELECT COALESCE(MAX(invoice_no), 0) + 1 FROM sales))
     `).bind(
       saleId,
       now,
@@ -3736,7 +3762,9 @@ async function createSale(request, env) {
       override ? 1 : 0,
       customerId,
       paid,
-      remaining
+      remaining,
+      paymentMethod,
+      invoiceType
     )
   ];
 
@@ -3925,7 +3953,440 @@ async function deleteExpense(id, env) {
   return json({ ok: true });
 }
 
+async function openShift(request, env, currentUser) {
+  const body = await readJson(request);
+  if (!body) return errorResponse("invalid_request", 400);
+  if (Object.keys(body).some(key => key !== "opening_float")) {
+    return errorResponse("invalid_request", 400);
+  }
+
+
+  const openingFloat = Number(body.opening_float);
+
+  if (!Number.isFinite(openingFloat) || openingFloat < 0) {
+    return errorResponse("invalid_opening_float", 400);
+  }
+
+  const now = new Date().toISOString();
+
+  // INSERT ... SELECT يجعل فحص الوردية المفتوحة والإضافة
+  // عملية ذرية واحدة، بدل SELECT ثم INSERT قابلين للتسابق.
+  const result = await env.DB.prepare(`
+    INSERT INTO shifts (
+      opened_by_user_id,
+      opening_float,
+      opened_at,
+      status
+    )
+    SELECT ?, ?, ?, 'open'
+    WHERE NOT EXISTS (
+      SELECT 1 FROM shifts WHERE status = 'open'
+    )
+    RETURNING id, opened_by_user_id, opening_float, opened_at, status
+  `).bind(
+    currentUser.id,
+    openingFloat,
+    now
+  ).all();
+
+  const shift = rows(result)[0];
+
+  if (!shift) {
+    return errorResponse("shift_already_open", 409);
+  }
+
+  return json({ ok: true, shift });
+}
+
+async function createShiftMovement(request, env, currentUser, shiftId) {
+  const body = await readJson(request);
+  if (!body) return errorResponse("invalid_request", 400);
+
+  const id = Number(shiftId);
+  const kind = String(body.kind ?? "");
+  const amount = Number(body.amount);
+  const reason = String(body.reason ?? "").trim();
+
+  if (
+    !Number.isInteger(id) ||
+    id <= 0 ||
+    !["cash_in", "cash_out", "petty_expense"].includes(kind) ||
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    (kind === "petty_expense" && !reason)
+  ) {
+    return errorResponse("invalid_movement", 400);
+  }
+
+  const now = new Date().toISOString();
+
+  // لا يمكن إضافة حركة إلا إذا كانت الوردية ما زالت مفتوحة.
+  const result = await env.DB.prepare(`
+    INSERT INTO drawer_movements (
+      shift_id,
+      kind,
+      amount,
+      reason,
+      reference,
+      user_id,
+      created_at
+    )
+    SELECT ?, ?, ?, ?, NULL, ?, ?
+    WHERE EXISTS (
+      SELECT 1
+      FROM shifts
+      WHERE id = ? AND status = 'open'
+    )
+    RETURNING id, shift_id, kind, amount, reason, user_id, created_at
+  `).bind(
+    id,
+    kind,
+    amount,
+    reason,
+    currentUser.id,
+    now,
+    id
+  ).all();
+
+  const movement = rows(result)[0];
+
+  if (!movement) {
+    const shift = await env.DB.prepare(`
+      SELECT id, status FROM shifts WHERE id = ? LIMIT 1
+    `).bind(id).first();
+
+    if (!shift) return errorResponse("shift_not_found", 404);
+    return errorResponse("shift_closed", 409);
+  }
+
+  return json({ ok: true, movement });
+}
+
+async function getCurrentShift(request, env) {
+  const shift = await env.DB.prepare(`
+    SELECT
+      id,
+      opened_by_user_id,
+      opening_float,
+      opened_at,
+      status
+    FROM shifts
+    WHERE status = 'open'
+    ORDER BY id DESC
+    LIMIT 1
+  `).first();
+
+  if (!shift) {
+    return json({
+      ok: true,
+      shift: null,
+      movements: [],
+      expected_cash: null
+    });
+  }
+
+  const movementsResult = await env.DB.prepare(`
+    SELECT
+      id,
+      kind,
+      amount,
+      reason,
+      reference,
+      user_id,
+      created_at
+    FROM drawer_movements
+    WHERE shift_id = ?
+    ORDER BY created_at, id
+  `).bind(shift.id).all();
+
+  const totals = await env.DB.prepare(`
+    SELECT
+      COALESCE(SUM(
+        CASE WHEN kind = 'cash_in' THEN amount ELSE 0 END
+      ), 0) AS cash_in,
+      COALESCE(SUM(
+        CASE WHEN kind = 'cash_out' THEN amount ELSE 0 END
+      ), 0) AS cash_out,
+      COALESCE(SUM(
+        CASE WHEN kind = 'petty_expense' THEN amount ELSE 0 END
+      ), 0) AS petty_expense
+    FROM drawer_movements
+    WHERE shift_id = ?
+  `).bind(shift.id).first();
+
+  const cashSales = await env.DB.prepare(`
+    SELECT COALESCE(SUM(paid), 0) AS amount
+    FROM sales
+    WHERE payment_method = 'cash'
+      AND invoice_type = 'sale'
+      AND created_at >= ?
+      AND created_at <= ?
+  `).bind(
+    shift.opened_at,
+    new Date().toISOString()
+  ).first();
+
+  const cashRefunds = await env.DB.prepare(`
+    SELECT COALESCE(SUM(amount), 0) AS amount
+    FROM refunds
+    WHERE method = 'cash'
+      AND created_at >= ?
+      AND created_at <= ?
+  `).bind(
+    shift.opened_at,
+    new Date().toISOString()
+  ).first();
+
+  const expectedCash = money2(
+    Number(shift.opening_float) +
+    Number(totals?.cash_in || 0) -
+    Number(totals?.cash_out || 0) -
+    Number(totals?.petty_expense || 0) +
+    Number(cashSales?.amount || 0) -
+    Number(cashRefunds?.amount || 0)
+  );
+
+  return json({
+    ok: true,
+    shift,
+    movements: rows(movementsResult),
+    expected_cash: expectedCash
+  });
+}
+
+async function closeShift(request, env, currentUser, shiftId) {
+  const body = await readJson(request);
+  if (!body) return errorResponse("invalid_request", 400);
+
+  const id = Number(shiftId);
+  const countedCash = Number(body.counted_cash);
+  const closeNote = String(body.close_note ?? "").trim();
+
+  if (
+    !Number.isInteger(id) ||
+    id <= 0 ||
+    !Number.isFinite(countedCash) ||
+    countedCash < 0 ||
+    closeNote.length > 300
+  ) {
+    return errorResponse("invalid_close", 400);
+  }
+
+  const now = new Date().toISOString();
+
+  // الحساب داخل UPDATE نفسه، حتى لا يتغير المتوقع بين
+  // قراءته وتسجيل الإقفال. لا نستقبل expected_cash أو difference
+  // من العميل.
+  const expectedExpression = `
+    (
+      opening_float
+      + COALESCE((
+          SELECT SUM(
+            CASE
+              WHEN dm.kind = 'cash_in' THEN dm.amount
+              WHEN dm.kind IN ('cash_out', 'petty_expense') THEN -dm.amount
+              ELSE 0
+            END
+          )
+          FROM drawer_movements dm
+          WHERE dm.shift_id = shifts.id
+        ), 0)
+      + COALESCE((
+          SELECT SUM(s.paid)
+          FROM sales s
+          WHERE s.payment_method = 'cash'
+            AND s.invoice_type = 'sale'
+            AND s.created_at >= shifts.opened_at
+            AND s.created_at <= ?
+        ), 0)
+      - COALESCE((
+          SELECT SUM(r.amount)
+          FROM refunds r
+          WHERE r.method = 'cash'
+            AND r.created_at >= shifts.opened_at
+            AND r.created_at <= ?
+        ), 0)
+    )
+  `;
+
+  const sql = `
+    UPDATE shifts
+    SET
+      closed_at = ?,
+      counted_cash = ?,
+      expected_cash = ${expectedExpression},
+      difference = ? - ${expectedExpression},
+      close_note = ?,
+      status = 'closed'
+    WHERE id = ?
+      AND status = 'open'
+      AND (
+        ? = ${expectedExpression}
+        OR length(trim(?)) > 0
+      )
+    RETURNING
+      id,
+      opened_at,
+      closed_at,
+      opening_float,
+      counted_cash,
+      expected_cash,
+      difference,
+      close_note,
+      status
+  `;
+
+  const result = await env.DB.prepare(sql).bind(
+    now,
+    countedCash,
+    now,
+    now,
+    countedCash,
+    now,
+    now,
+    closeNote,
+    id,
+    countedCash,
+    now,
+    now,
+    closeNote
+  ).all();
+
+  const closedShift = rows(result)[0];
+
+  if (closedShift) {
+    return json({ ok: true, shift: closedShift });
+  }
+
+  const existing = await env.DB.prepare(`
+    SELECT id, status
+    FROM shifts
+    WHERE id = ?
+    LIMIT 1
+  `).bind(id).first();
+
+  if (!existing) return errorResponse("shift_not_found", 404);
+  if (existing.status !== "open") {
+    return errorResponse("shift_closed", 409);
+  }
+
+  const preview = await getCurrentShift(request, env);
+  const payload = await preview.json();
+  const expected = Number(payload.expected_cash || 0);
+  const difference = money2(countedCash - expected);
+
+  if (difference !== 0 && !closeNote) {
+    return json({
+      error: "close_note_required",
+      expected_cash: expected,
+      counted_cash: countedCash,
+      difference
+    }, 422);
+  }
+
+  return errorResponse("shift_close_failed", 409);
+}
+
 // ===== جرد وتعديل رصيد مسبب + سجل حركة الصنف =====
+
+async function createStockTester(request, env, currentUser) {
+  if (
+    currentUser?.role !== "manager" &&
+    currentUser?.role !== "cashier"
+  ) {
+    return errorResponse("forbidden", 403);
+  }
+
+  const body = await readJson(request);
+
+  if (!body) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  const productId = Number(body.product_id);
+  const qty = positive(body.qty);
+
+  if (
+    !Number.isSafeInteger(productId) ||
+    productId <= 0 ||
+    !qty
+  ) {
+    return errorResponse("invalid_tester", 400);
+  }
+
+  const product = await env.DB.prepare(`
+    SELECT id, name, unit, stock_qty, cost_per_unit
+    FROM products
+    WHERE id = ?
+    LIMIT 1
+  `).bind(productId).first();
+
+  if (!product) {
+    return errorResponse("not_found", 404);
+  }
+
+  const now = new Date().toISOString();
+
+  const results = await env.DB.batch([
+    env.DB.prepare(`
+      UPDATE products
+      SET
+        stock_qty = stock_qty - ?,
+        updated_at = ?
+      WHERE id = ?
+        AND stock_qty >= ?
+    `).bind(
+      qty,
+      now,
+      productId,
+      qty
+    ),
+
+    env.DB.prepare(`
+      INSERT INTO stock_movements (
+        product_id,
+        movement_type,
+        qty,
+        unit_cost,
+        reference_id,
+        note,
+        created_at
+      )
+      SELECT
+        ?,
+        'tester',
+        ?,
+        ?,
+        NULL,
+        'تستر',
+        ?
+      WHERE changes() = 1
+    `).bind(
+      productId,
+      -qty,
+      n(product.cost_per_unit),
+      now
+    )
+  ]);
+
+  if (results[1]?.meta?.changes !== 1) {
+    return errorResponse("insufficient_stock", 409);
+  }
+
+  return json({
+    ok: true,
+    movement: {
+      type: "tester",
+      product_id: productId,
+      product_name: product.name,
+      qty: -qty,
+      unit: product.unit,
+      note: "تستر",
+      at: now
+    },
+    stock_qty: n(product.stock_qty) - qty
+  });
+}
 
 async function listProductMovements(request, env, id) {
   if (!/^\d+$/.test(id)) {
@@ -3934,20 +4395,37 @@ async function listProductMovements(request, env, id) {
 
   const productId = Number(id);
 
-  const product = await env.DB.prepare(
-    "SELECT id, name, unit, stock_qty, cost_per_unit, avg_cost FROM products WHERE id = ? LIMIT 1"
-  ).bind(productId).first();
+  const product = await env.DB.prepare(`
+    SELECT
+      id, name, unit, stock_qty,
+      cost_per_unit, avg_cost, expiry_date
+    FROM products
+    WHERE id = ?
+    LIMIT 1
+  `).bind(productId).first();
 
-  if (!product) return errorResponse("not_found", 404);
+  if (!product) {
+    return errorResponse("not_found", 404);
+  }
 
   const url = new URL(request.url);
   const limitParam = Number(url.searchParams.get("limit"));
-  const limit = Number.isInteger(limitParam) && limitParam > 0
-    ? Math.min(limitParam, 200)
-    : 50;
+
+  const limit = Number.isInteger(limitParam) &&
+    limitParam > 0
+      ? Math.min(limitParam, 200)
+      : 50;
 
   const result = await env.DB.prepare(`
-    SELECT id, movement_type, qty, unit_cost, reference_id, note, created_at
+    SELECT
+      id,
+      movement_type,
+      qty,
+      unit_cost,
+      reference_id,
+      note,
+      created_at,
+      expiry_date
     FROM stock_movements
     WHERE product_id = ?
     ORDER BY created_at DESC, id DESC
@@ -3961,15 +4439,21 @@ async function listProductMovements(request, env, id) {
       unit: product.unit,
       stock_qty: n(product.stock_qty),
       cost_per_unit: n(product.cost_per_unit),
-      avg_cost: n(product.avg_cost)
+      avg_cost: n(product.avg_cost),
+      expiry_date: product.expiry_date
     },
+
     movements: rows(result).map(row => ({
       id: row.id,
       type: row.movement_type,
       qty: n(row.qty),
-      unit_cost: row.unit_cost == null ? null : n(row.unit_cost),
+      unit_cost:
+        row.unit_cost == null
+          ? null
+          : n(row.unit_cost),
       reference_id: row.reference_id || "",
       note: row.note || "",
+      expiry_date: row.expiry_date || null,
       at: row.created_at
     }))
   });
@@ -3986,9 +4470,10 @@ async function adjustStock(request, env, id, currentUser) {
     return errorResponse("invalid_request", 400);
   }
 
-  const reason = String(body.reason == null ? "" : body.reason).trim();
+  const reason = String(
+    body.reason == null ? "" : body.reason
+  ).trim();
 
-  // سبب إجباري: من 3 لـ120 حرف
   if (reason.length < 3 || reason.length > 120) {
     return errorResponse("reason_required", 400);
   }
@@ -3996,17 +4481,29 @@ async function adjustStock(request, env, id, currentUser) {
   const productId = Number(id);
 
   const product = await env.DB.prepare(`
-    SELECT id, name, unit, stock_qty, cost_per_unit
+    SELECT
+      id, name, unit, stock_qty, cost_per_unit,
+      expiry_date
     FROM products
     WHERE id = ?
     LIMIT 1
   `).bind(productId).first();
 
-  if (!product) return errorResponse("not_found", 404);
+  if (!product) {
+    return errorResponse("not_found", 404);
+  }
 
   const oldQty = n(product.stock_qty);
-  const hasNewQty = body.new_qty !== undefined && body.new_qty !== null && body.new_qty !== "";
-  const hasDelta = body.delta !== undefined && body.delta !== null && body.delta !== "";
+
+  const hasNewQty =
+    body.new_qty !== undefined &&
+    body.new_qty !== null &&
+    body.new_qty !== "";
+
+  const hasDelta =
+    body.delta !== undefined &&
+    body.delta !== null &&
+    body.delta !== "";
 
   if (hasNewQty === hasDelta) {
     return errorResponse("invalid_adjust", 400);
@@ -4016,27 +4513,44 @@ async function adjustStock(request, env, id, currentUser) {
 
   if (hasNewQty) {
     newQty = n(body.new_qty, NaN);
+
     if (!Number.isFinite(newQty) || newQty < 0) {
       return errorResponse("invalid_adjust", 400);
     }
   } else {
     const delta = n(body.delta, NaN);
+
     if (!Number.isFinite(delta) || delta === 0) {
       return errorResponse("invalid_adjust", 400);
     }
+
     newQty = oldQty + delta;
+
     if (newQty < 0) {
       return errorResponse("insufficient_stock", 409);
     }
   }
 
-  newQty = Math.round((newQty + Number.EPSILON) * 1000) / 1000;
+  newQty = Math.round(
+    (newQty + Number.EPSILON) * 1000
+  ) / 1000;
 
   if (newQty === oldQty) {
     return errorResponse("no_change", 400);
   }
 
-  const approvedByCashier = currentUser.role === "cashier";
+  const approvedByCashier =
+    currentUser?.role === "cashier";
+
+  if (
+    currentUser?.role !== "manager" &&
+    !approvedByCashier
+  ) {
+    return errorResponse("forbidden", 403);
+  }
+
+  let approval = null;
+  const now = new Date().toISOString();
 
   if (approvedByCashier) {
     const approvalToken =
@@ -4048,9 +4562,7 @@ async function adjustStock(request, env, id, currentUser) {
       return errorResponse("approval_required", 403);
     }
 
-    const now = new Date().toISOString();
-
-    const approval = await env.DB.prepare(`
+    approval = await env.DB.prepare(`
       SELECT id
       FROM approvals
       WHERE token = ?
@@ -4074,34 +4586,44 @@ async function adjustStock(request, env, id, currentUser) {
       SET used_at = ?
       WHERE id = ?
         AND used_at IS NULL
-    `).bind(now, approval.id).run();
+        AND expires_at > ?
+    `).bind(now, approval.id, now).run();
 
     if (consumed.meta.changes !== 1) {
       return errorResponse("approval_required", 403);
     }
   }
 
-  const diff = Math.round((newQty - oldQty + Number.EPSILON) * 1000) / 1000;
-  const now = new Date().toISOString();
+  const diff = Math.round(
+    (newQty - oldQty + Number.EPSILON) * 1000
+  ) / 1000;
 
   const movementNote = approvedByCashier
     ? `${reason} — بموافقة المدير`
     : reason;
 
   await env.DB.batch([
-    env.DB.prepare(
-      "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?"
-    ).bind(newQty, now, productId),
+    env.DB.prepare(`
+      UPDATE products
+      SET stock_qty = ?, updated_at = ?
+      WHERE id = ?
+    `).bind(newQty, now, productId),
+
     env.DB.prepare(`
       INSERT INTO stock_movements (
-        product_id, movement_type, qty, unit_cost, reference_id, note, created_at
+        product_id,
+        movement_type,
+        qty,
+        unit_cost,
+        reference_id,
+        note,
+        created_at
       )
-      VALUES (?, 'adjustment', ?, ?, ?, ?, ?)
+      VALUES (?, 'adjustment', ?, ?, NULL, ?, ?)
     `).bind(
       productId,
       diff,
       n(product.cost_per_unit),
-      null,
       movementNote,
       now
     )
@@ -4109,11 +4631,19 @@ async function adjustStock(request, env, id, currentUser) {
 
   return json({
     ok: true,
-    product_id: productId,
-    old_qty: oldQty,
-    new_qty: newQty,
-    diff,
-    reason,
+    product: {
+      id: product.id,
+      name: product.name,
+      unit: product.unit,
+      stock_qty: newQty,
+      expiry_date: product.expiry_date
+    },
+    movement: {
+      type: "adjustment",
+      qty: diff,
+      note: movementNote,
+      at: now
+    },
     approved_by_cashier: approvedByCashier
   });
 }
@@ -4204,6 +4734,21 @@ async function approveAction(request, env, currentUser) {
 }
 
 
+function isValidExpiryDate(value) {
+  if (typeof value !== "string") return false;
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+
+  return (
+    Number.isFinite(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+  );
+}
+
 async function stockIn(request, id, env, currentUser) {
   if (!/^\d+$/.test(id)) {
     return errorResponse("invalid_id", 400);
@@ -4217,16 +4762,26 @@ async function stockIn(request, id, env, currentUser) {
 
   const qty = positive(body.qty);
   const isManager = currentUser?.role === "manager";
+
   const unitCost = isManager
     ? n(body.unit_cost, NaN)
     : null;
 
+  const expiryDate =
+    body.expiry_date == null || body.expiry_date === ""
+      ? null
+      : body.expiry_date;
+
   if (
     !qty ||
-    (isManager && (
-      !Number.isFinite(unitCost) ||
-      unitCost < 0
-    ))
+    (
+      expiryDate !== null &&
+      !isValidExpiryDate(expiryDate)
+    ) ||
+    (
+      isManager &&
+      (!Number.isFinite(unitCost) || unitCost < 0)
+    )
   ) {
     return errorResponse("invalid_stock_in", 400);
   }
@@ -4236,8 +4791,9 @@ async function stockIn(request, id, env, currentUser) {
   const product = await env.DB.prepare(`
     SELECT
       id, name, kind, unit, stock_qty,
-      cost_per_unit, avg_cost, last_cost, sale_price, size_ml,
-      category, min_qty
+      cost_per_unit, avg_cost, last_cost,
+      sale_price, size_ml, category, min_qty,
+      expiry_date
     FROM products
     WHERE id = ?
     LIMIT 1
@@ -4257,20 +4813,23 @@ async function stockIn(request, id, env, currentUser) {
     : oldAvg;
 
   const newCost = isManager
-    ? (newQty > 0
-        ? ((oldQty * oldCost) + (qty * unitCost)) / newQty
-        : unitCost)
+    ? ((oldQty * oldCost) + (qty * unitCost)) / newQty
     : oldCost;
 
   const newAvg = isManager
-    ? (newQty > 0
-        ? ((oldQty * oldAvg) + (qty * unitCost)) / newQty
-        : unitCost)
+    ? ((oldQty * oldAvg) + (qty * unitCost)) / newQty
     : oldAvg;
 
   const newLastCost = isManager
     ? unitCost
     : n(product.last_cost);
+
+  const newExpiry = expiryDate !== null && (
+    !product.expiry_date ||
+    expiryDate < product.expiry_date
+  )
+    ? expiryDate
+    : product.expiry_date;
 
   const note = isManager
     ? "stock_in"
@@ -4281,33 +4840,43 @@ async function stockIn(request, id, env, currentUser) {
   await env.DB.batch([
     env.DB.prepare(`
       UPDATE products
-      SET stock_qty = ?,
-          cost_per_unit = ?,
-          avg_cost = ?,
-          last_cost = ?,
-          updated_at = ?
+      SET
+        stock_qty = ?,
+        cost_per_unit = ?,
+        avg_cost = ?,
+        last_cost = ?,
+        expiry_date = ?,
+        updated_at = ?
       WHERE id = ?
     `).bind(
       newQty,
       newCost,
       newAvg,
       newLastCost,
+      newExpiry,
       now,
       productId
     ),
 
     env.DB.prepare(`
       INSERT INTO stock_movements (
-        product_id, movement_type, qty,
-        unit_cost, reference_id, note, created_at
+        product_id,
+        movement_type,
+        qty,
+        unit_cost,
+        reference_id,
+        note,
+        created_at,
+        expiry_date
       )
-      VALUES (?, 'stock_in', ?, ?, NULL, ?, ?)
+      VALUES (?, 'stock_in', ?, ?, NULL, ?, ?, ?)
     `).bind(
       productId,
       qty,
       movementCost,
       note,
-      now
+      now,
+      expiryDate
     )
   ]);
 
@@ -4316,7 +4885,8 @@ async function stockIn(request, id, env, currentUser) {
     product: {
       ...product,
       stock_qty: newQty,
-      cost_per_unit: newCost
+      cost_per_unit: newCost,
+      expiry_date: newExpiry
     },
     cost_confirmation_required: !isManager
   });
@@ -4755,6 +5325,52 @@ if (
     return deleteExpense(expenseMatch[1], env);
   }
 
+if (
+  pathname === "/api/shifts/open" &&
+  method === "POST"
+) {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  return openShift(request, env, currentUser);
+}
+
+if (
+  pathname === "/api/shifts/current" &&
+  method === "GET"
+) {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  return getCurrentShift(request, env);
+}
+
+const shiftMovementMatch = pathname.match(
+  /^\/api\/shifts\/(\d+)\/movement$/
+);
+
+if (shiftMovementMatch && method === "POST") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+
+  return createShiftMovement(
+    request,
+    env,
+    currentUser,
+    shiftMovementMatch[1]
+  );
+}
+
+const shiftCloseMatch = pathname.match(
+  /^\/api\/shifts\/(\d+)\/close$/
+);
+
+if (shiftCloseMatch && method === "POST") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+
+  return closeShift(
+    request,
+    env,
+    currentUser,
+    shiftCloseMatch[1]
+  );
+}
+
   const movementsMatch = pathname.match(
     /^\/api\/products\/(\d+)\/movements$/
   );
@@ -4797,6 +5413,10 @@ if (
 
   if (stockInMatch && method === "POST") {
     return stockIn(request, stockInMatch[1], env, currentUser);
+  }
+
+  if (method === "POST" && pathname === "/api/stock/testers") {
+    return createStockTester(request, env, currentUser);
   }
 
   return errorResponse("not_found", 404);

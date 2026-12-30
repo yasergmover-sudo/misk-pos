@@ -1,6 +1,7 @@
 'use strict';
 
-import { toArabicDigits, parseNum } from '../js/number-input.js';
+import { parseNum } from '../js/number-input.js';
+import { headline, quantity as quantityText, digits } from '../js/money.js';
 
 let mountedContainer = null;
 let requestController = null;
@@ -25,19 +26,16 @@ function escapeHtml(value) {
 }
 
 function money(value) {
-  const rounded = Math.round((Number(value) + Number.EPSILON) * 100) / 100;
-  return toArabicDigits(rounded.toFixed(2).replace(/\.00$/, ''));
+  return headline(value);
 }
 
 function quantity(value) {
-  return toArabicDigits(
-    String(Math.round((Number(value) + Number.EPSILON) * 1000) / 1000)
-  );
+  return quantityText(value);
 }
 
 function dateLabel(value) {
   try {
-    return new Intl.DateTimeFormat('ar-EG', {
+    return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric'
@@ -435,7 +433,7 @@ export async function mount(container) {
       container.addEventListener('input', event => {
         const input = event.target.closest('input[inputmode="decimal"]');
         if (!input) return;
-        const digits = toArabicDigits(input.value.replace(/[^\d٠-٩.٫]/g, ''));
+        const digits = digits(input.value.replace(/[^\d٠-٩.٫]/g, ''));
         if (digits !== input.value) input.value = digits;
       });
 

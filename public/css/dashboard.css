@@ -58,8 +58,8 @@
   display: block;
   overflow-wrap: anywhere;
   color: var(--text);
-  font-size: clamp(19px, 2vw, 27px);
-  line-height: 1.35;
+  font-size: clamp(24px, 2.4vw, 34px);
+  line-height: 1.3;
   text-align: right;
 }
 
@@ -438,5 +438,141 @@
   .sales-chart-column .sales-chart-label {
     font-size: 9px;
     line-height: 1.7;
+  }
+}
+
+/* الأرقام: الصفر اللاتيني الواضح — الخط نفسه معرّف مرة واحدة في design-tokens.css */
+
+.display-number,
+.money,
+.num,
+input,
+.sales-chart-label,
+.dash-count,
+.dash-kpi-value,
+.dash-panel-value,
+.dash-shift-amount {
+  font-family: var(--font-numeric);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* بطاقة الوردية */
+.dash-shift-panel {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+
+.dash-shift-panel > .dash-panel-heading {
+  margin-bottom: 0;
+}
+
+.dash-shift-panel > .dash-panel-heading:first-child {
+  align-items: center;
+}
+
+.dash-shift-panel .dash-count {
+  flex: 0 0 auto;
+}
+
+.dash-shift-balance {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  padding: 15px 17px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.dash-shift-amount {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: clamp(23px, 3vw, 34px);
+  font-weight: 800;
+  line-height: 1.35;
+  direction: ltr;
+  text-align: right;
+  unicode-bidi: isolate;
+}
+
+.dash-shift-actions {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dash-shift-actions button,
+.dash-shift-panel > button[data-shift-action] {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.dash-shift-actions button:hover,
+.dash-shift-panel > button[data-shift-action]:hover {
+  border-color: var(--c1);
+  background: var(--surface);
+}
+
+.dash-shift-actions button:focus-visible,
+.dash-shift-panel > button[data-shift-action]:focus-visible {
+  outline: 2px solid var(--c1);
+  outline-offset: 3px;
+}
+
+.dash-shift-panel > button[data-shift-action="open"] {
+  width: 100%;
+  background: var(--c1);
+  border-color: var(--c1);
+  color: #FFFFFF;
+}
+
+.dash-shift-panel > button[data-shift-action="open"]:hover {
+  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 390px) {
+  .dash-shift-panel {
+    gap: 12px;
+  }
+
+  .dash-shift-balance {
+    padding: 13px;
+  }
+
+  .dash-shift-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .dash-shift-actions button {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+
+  .dash-shift-actions button:last-child {
+    grid-column: 1 / -1;
   }
 }

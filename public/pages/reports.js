@@ -1,3 +1,4 @@
+import { money as moneyText, headline, quantity, digits } from '../js/money.js';
 // public/pages/reports.js
 
 let container = null;
@@ -11,14 +12,7 @@ let controller = null;
 let mounted = false;
 let requestVersion = 0;
 
-const numberFormatter = new Intl.NumberFormat('ar-EG', {
-  maximumFractionDigits: 2
-});
 
-const moneyFormatter = new Intl.NumberFormat('ar-EG', {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2
-});
 
 const AR_MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 
@@ -42,12 +36,12 @@ function escapeHTML(value) {
 
 function number(value) {
   const n = Number(value);
-  return numberFormatter.format(Number.isFinite(n) ? n : 0);
+  return headline(Number.isFinite(n) ? n : 0);
 }
 
 function money(value) {
   const n = Number(value);
-  return moneyFormatter.format(Number.isFinite(n) ? n : 0);
+  return moneyText(Number.isFinite(n) ? n : 0);
 }
 
 function num(value) {
@@ -84,7 +78,7 @@ function formatTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return escapeHTML(value);
 
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',

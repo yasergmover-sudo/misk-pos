@@ -1,8 +1,9 @@
 // public/pages/settings.js
 
-import { toArabicDigits, parseNum } from '/js/number-input.js';
+import { parseNum } from '/js/number-input.js';
 import { applyTheme, getTheme, THEMES } from '../js/theme.js';
 import { isManager } from '../js/role.js';
+import { digits } from '../js/money.js';
 
 'use strict';
 
@@ -66,7 +67,8 @@ function getProductCount(state) {
 }
 
 function arabicNumber(value) {
-  return toArabicDigits(String(value ?? ''));
+  // one digit system in the program: Latin everywhere, Arabic-Indic nowhere
+  return digits(String(value ?? ''));
 }
 
 function getManagerTabs() {
@@ -661,7 +663,7 @@ function renderBackup() {
         <div class="settings-info-list">
           <div class="settings-info-row">
             <span>إصدار التطبيق</span>
-            <strong><bdi class="num" dir="ltr">١٫٠</bdi></strong>
+            <strong><bdi class="num" dir="ltr">1.0</bdi></strong>
           </div>
           <div class="settings-info-row">
             <span>عدد الأصناف</span>

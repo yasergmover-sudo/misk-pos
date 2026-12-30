@@ -55,7 +55,7 @@
 
 .stock-kpis {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   min-width: 0;
 }
@@ -951,3 +951,70 @@
   border-radius: 9px;
 }
 
+
+/* التبويبات والأزرار — هيكل برنامج المحل */
+.stock-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line, #E5E0D6);
+}
+
+.stock-tab {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-soft, #6B6257);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.stock-tab.is-active {
+  color: var(--text, #1F1B16);
+  border-bottom-color: var(--brand, #8A6A3B);
+  font-weight: 700;
+}
+
+.stock-tool-button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line, #E5E0D6);
+  border-radius: 10px;
+  background: #FFFFFF;
+  color: var(--text, #1F1B16);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.stock-tool-button:hover {
+  background: var(--surface-2, #F7F3EC);
+}
+
+.stock-panel-note {
+  padding: 18px 4px;
+  color: var(--text-soft, #6B6257);
+  font-size: 13px;
+}
+
+.stock-prices-head {
+  display: flex;
+  justify-content: flex-start;
+  padding: 10px 0;
+}
+
+.stock-print-button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line, #E5E0D6);
+  border-radius: 10px;
+  background: #FFFFFF;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}

@@ -3,30 +3,27 @@
 import { isManager } from './role.js';
 
 const ALL_ROUTES = Object.freeze([
-  { id: 'dashboard', icon: 'receipt', label: 'الدفتر' },
+  { id: 'dashboard', icon: 'receipt', label: 'لوحة التحكم' },
   { id: 'sale', icon: 'shopping-cart', label: 'البيع' },
+  { id: 'quote', icon: 'chart-column', label: 'حاسبة عرض السعر' },
   { id: 'stock', icon: 'boxes', label: 'المخزون' },
+  { id: 'invoices', icon: 'receipt', label: 'الفواتير والمرتجعات' },
   { id: 'customers', icon: 'users', label: 'العملاء' },
-  { id: 'expenses', icon: 'wallet', label: 'المصاريف' },
-  { id: 'reports', icon: 'chart-column', label: 'التقارير' },
+  { id: 'suppliers', icon: 'truck', label: 'الموردون' },
+  { id: 'expenses', icon: 'wallet', label: 'المصروفات اليومية' },
   { id: 'settings', icon: 'settings', label: 'الإعدادات' }
 ]);
 
 export const ROUTES = ALL_ROUTES;
 
-const MANAGER_ONLY_ROUTES = new Set(['purchases', 'reports']);
+const MANAGER_ONLY_ROUTES = new Set(['suppliers']);
 
 const LEGACY_ROUTES = Object.freeze({
   products: 'stock',
-  purchases: 'stock',
-  returns: 'sale'
+  purchases: 'suppliers',
+  returns: 'invoices',
+  reports: 'dashboard'
 });
-
-export function getRoutes() {
-  return ALL_ROUTES.filter(route =>
-    isManager() || !MANAGER_ONLY_ROUTES.has(route.id)
-  );
-}
 
 const routeIds = new Set(ALL_ROUTES.map(route => route.id));
 
@@ -37,6 +34,12 @@ function normalizeRoute(value) {
   const canonicalRoute = LEGACY_ROUTES[route] || route;
 
   return routeIds.has(canonicalRoute) ? canonicalRoute : 'dashboard';
+}
+
+export function getRoutes() {
+  return ALL_ROUTES.filter(route =>
+    isManager() || !MANAGER_ONLY_ROUTES.has(route.id)
+  );
 }
 
 export function getCurrentRoute() {

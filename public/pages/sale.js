@@ -2,6 +2,7 @@
 
 import { parseNum, toArabicDigits } from '/js/number-input.js';
 import { isManager } from '/js/role.js';
+import { headline, quantity } from '../js/money.js';
 
 let root = null;
 let data = null;
@@ -30,19 +31,9 @@ const moneyNumber = value => {
   return Number.isFinite(n) ? n : 0;
 };
 
-const fmt = value => {
-  return new Intl.NumberFormat('ar-EG', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2
-  }).format(moneyNumber(value));
-};
+const fmt = value => headline(moneyNumber(value));
 
-const fmtQty = value => {
-  return new Intl.NumberFormat('ar-EG', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 3
-  }).format(moneyNumber(value));
-};
+const fmtQty = value => quantity(moneyNumber(value));
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
   '&': '&amp;',
@@ -805,6 +796,14 @@ function renderCartHead() {
 
           <button type="button"
             data-action="pay-mode"
+            data-mode="card"
+            aria-pressed="${paymentMode === 'card'}"
+            class="${paymentMode === 'card' ? 'active' : ''}">
+            بطاقة
+          </button>
+
+          <button type="button"
+            data-action="pay-mode"
             data-mode="credit"
             aria-pressed="${paymentMode === 'credit'}"
             class="${paymentMode === 'credit' ? 'active' : ''}">
@@ -1256,7 +1255,8 @@ function buildPayload() {
 
   const payload = {
     items,
-    discount: roundMoney(t.discount)
+    discount: roundMoney(t.discount),
+    payment_method: paymentMode === 'card' ? 'card' : 'cash'
   };
 
   if (paymentMode === 'credit') {
@@ -1514,8 +1514,10 @@ function handleClick(event) {
   const index = Number(button.dataset.index);
 
   if (action === 'pay-mode') {
-    paymentMode = button.dataset.mode === 'credit'
-      ? 'credit'
+    const selectedMode = button.dataset.mode;
+
+    paymentMode = ['cash', 'card', 'credit'].includes(selectedMode)
+      ? selectedMode
       : 'cash';
 
     message = '';

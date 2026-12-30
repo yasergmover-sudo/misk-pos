@@ -23,7 +23,12 @@ export function money(value) {
 }
 
 export function headline(value) {
-  return headlineFormatter.format(numeric(value));
+  const amount = numeric(value);
+
+  // Whole when there are no piastres, two decimals when there are.
+  return Number.isInteger(amount)
+    ? headlineFormatter.format(amount)
+    : moneyFormatter.format(amount);
 }
 
 export function quantity(value) {

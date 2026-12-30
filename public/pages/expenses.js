@@ -1,5 +1,6 @@
 import { parseNum } from '/js/number-input.js';
 import { isManager } from '../js/role.js';
+import { money as moneyText, headline, quantity, digits } from '../js/money.js';
 // public/pages/expenses.js
 
 let root = null;
@@ -25,10 +26,7 @@ const number = value => {
   return Number.isFinite(n) ? n : 0;
 };
 
-const formatMoney = value => new Intl.NumberFormat('ar-EG', {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2
-}).format(number(value));
+const formatMoney = value => headline(number(value));
 
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
   '&': '&amp;',
@@ -53,7 +51,7 @@ function formatTime(value) {
     return String(value);
   }
 
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: true

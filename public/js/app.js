@@ -2,6 +2,7 @@
 
 import { initTheme } from './theme.js';
 import { loadRole } from './role.js';
+import { menuIcon } from './menu-icons.js';
 
 import {
   ROUTES,
@@ -42,19 +43,23 @@ if (!root) {
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
 const ASSET_VERSION = '28';
 
-const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'customers'];
+const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 
 const PAGES = {
   dashboard: () => import('/pages/dashboard.js'),
-  stock: () => import('/pages/stock.js'),
-  products: () => import('/pages/products.js'),
   sale: () => import('/pages/sale.js'),
+  quote: () => import('/pages/quote.js'),
+  stock: () => import('/pages/stock.js'),
+  invoices: () => import('/pages/returns.js'),
+  customers: () => import('/pages/customers.js'),
+  suppliers: () => import('/pages/purchases.js'),
+  expenses: () => import('/pages/expenses.js'),
+  settings: () => import('/pages/settings.js'),
+
+  products: () => import('/pages/products.js'),
   returns: () => import('/pages/returns.js'),
   purchases: () => import('/pages/purchases.js'),
-  customers: () => import('/pages/customers.js'),
-  expenses: () => import('/pages/expenses.js'),
-  reports: () => import('/pages/reports.js'),
-  settings: () => import('/pages/settings.js')
+  reports: () => import('/pages/reports.js')
 };
 
 const PAGE_STYLES = {
@@ -134,6 +139,7 @@ function iconTile(icon, className = '') {
 
 function routeButton(route, active, mobile = false) {
   const current = active === route.id;
+  const iconSize = mobile ? 22 : 26;
 
   return `
     <button
@@ -143,7 +149,9 @@ function routeButton(route, active, mobile = false) {
       ${current ? 'aria-current="page"' : ''}
       aria-label="${escapeHtml(route.label)}"
     >
-      ${iconTile(route.icon)}
+      <span class="ico-tile" aria-hidden="true">
+        ${menuIcon(route.id, iconSize)}
+      </span>
       <span>${escapeHtml(route.label)}</span>
     </button>
   `;
@@ -218,7 +226,7 @@ function mobileMoreSheetHtml() {
               class="mobile-more-item"
               data-more-route="${route.id}"
             >
-              ${iconTile(route.icon)}
+              <span class="ico-tile">${menuIcon(route.id, 22)}</span>
               <span>${escapeHtml(route.label)}</span>
             </button>
           `).join('')}

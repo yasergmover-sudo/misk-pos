@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS products (
   pack_price REAL NOT NULL DEFAULT 0,
   allow_pack_break INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
+  expiry_date TEXT,
   description TEXT NOT NULL DEFAULT '',
   image_key TEXT NOT NULL DEFAULT '',
   rev TEXT NOT NULL DEFAULT ''
@@ -57,6 +58,83 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_expires
 ON sessions(expires_at);
 
+CREATE TABLE IF NOT EXISTS shifts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  opened_by_user_id INTEGER NOT NULL,
+  opening_float REAL NOT NULL DEFAULT 0
+    CHECK (opening_float >= 0),
+  opened_at TEXT NOT NULL,
+  closed_at TEXT,
+  counted_cash REAL,
+  expected_cash REAL,
+  difference REAL,
+  close_note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open'
+    CHECK (status IN ('open', 'closed')),
+
+  CHECK (
+    (
+      status = 'open'
+      AND closed_at IS NULL
+      AND counted_cash IS NULL
+      AND expected_cash IS NULL
+      AND difference IS NULL
+    )
+    OR
+    (
+      status = 'closed'
+      AND closed_at IS NOT NULL
+      AND counted_cash IS NOT NULL
+      AND expected_cash IS NOT NULL
+      AND difference IS NOT NULL
+      AND difference = counted_cash - expected_cash
+      AND (
+        difference = 0
+        OR length(trim(close_note)) > 0
+      )
+    )
+  )
+);
+
+CREATE INDEX IF NOT EXISTS idx_shifts_status
+ON shifts(status);
+
+CREATE INDEX IF NOT EXISTS idx_shifts_opened_at
+ON shifts(opened_at);
+
+CREATE TABLE IF NOT EXISTS drawer_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  shift_id INTEGER NOT NULL,
+  kind TEXT NOT NULL
+    CHECK (
+      kind IN (
+        'cash_in',
+        'cash_out',
+        'petty_expense',
+        'sale',
+        'refund'
+      )
+    ),
+  amount REAL NOT NULL CHECK (amount > 0),
+  reason TEXT NOT NULL DEFAULT '',
+  reference TEXT,
+  user_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+
+  FOREIGN KEY (shift_id)
+    REFERENCES shifts(id)
+    ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_drawer_movements_shift
+ON drawer_movements(shift_id, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_drawer_movements_reference
+ON drawer_movements(reference);
+
+CREATE INDEX IF NOT EXISTS idx_drawer_movements_user
+ON drawer_movements(user_id);
+
 CREATE TABLE IF NOT EXISTS sales (
   id TEXT PRIMARY KEY,
   created_at TEXT NOT NULL,
@@ -69,7 +147,12 @@ CREATE TABLE IF NOT EXISTS sales (
     CHECK (override IN (0, 1)),
   customer_id INTEGER,
   paid REAL NOT NULL DEFAULT 0,
-  remaining REAL NOT NULL DEFAULT 0
+  remaining REAL NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL DEFAULT 'cash'
+    CHECK (payment_method IN ('cash', 'card')),
+  invoice_type TEXT NOT NULL DEFAULT 'sale'
+    CHECK (invoice_type IN ('sale', 'return')),
+  invoice_no INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_sales_created_at
@@ -77,6 +160,9 @@ ON sales(created_at);
 
 CREATE INDEX IF NOT EXISTS idx_sales_customer
 ON sales(customer_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_invoice_no
+ON sales(invoice_no);
 
 CREATE TABLE IF NOT EXISTS sale_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -97,6 +183,10 @@ CREATE TABLE IF NOT EXISTS sale_items (
   unit_kind TEXT NOT NULL DEFAULT 'base',
   factor REAL NOT NULL DEFAULT 1,
   base_qty REAL NOT NULL DEFAULT 0,
+  tax_rate REAL NOT NULL DEFAULT 0
+    CHECK (tax_rate >= 0),
+  tax_amount REAL NOT NULL DEFAULT 0
+    CHECK (tax_amount >= 0),
   FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE,
   FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL,
   FOREIGN KEY (bottle_id) REFERENCES products(id) ON DELETE SET NULL,
@@ -133,12 +223,22 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   product_id INTEGER NOT NULL,
   movement_type TEXT NOT NULL
-    CHECK (movement_type IN ('stock_in', 'sale', 'purchase', 'return', 'adjustment')),
+    CHECK (
+      movement_type IN (
+        'stock_in',
+        'sale',
+        'purchase',
+        'return',
+        'adjustment',
+        'tester'
+      )
+    ),
   qty REAL NOT NULL,
   unit_cost REAL,
   reference_id TEXT,
   note TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
+  expiry_date TEXT,
   FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
 );
 

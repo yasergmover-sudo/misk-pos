@@ -89,7 +89,7 @@ section > h2 {
 .dash-kpi strong,
 .purchases-kpi strong,
 .kpi-value {
-  font-family: var(--font-body);
+  font-family: var(--font-numeric);
   font-weight: 700;
   font-size: var(--t-display);
   line-height: 1.15;
@@ -390,7 +390,7 @@ button:disabled {
   min-height: 24px;
   padding: 0 10px;
   border-radius: var(--r-pill);
-  font-family: var(--font-body);
+  font-family: var(--font-numeric);
   font-size: var(--t-micro);
   font-weight: 600;
   line-height: 1.7;
