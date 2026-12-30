@@ -866,6 +866,16 @@ function render(container) {
             إضافة صنف جديد
           </button>
 
+          ${managerAccess ? `
+            <button
+              type="button"
+              class="stock-tool-button"
+              data-stock-categories
+            >
+              إدارة التصنيفات
+            </button>
+          ` : ''}
+
           <button type="button" class="stock-tool-button" data-stock-inactive>
             المعطّلة
           </button>
@@ -964,6 +974,246 @@ function goToProducts() {
   }
 
   window.location.hash = '#/products';
+}
+
+function categoryPanelMarkup(categories) {
+  return `
+    <div class="stock-drawer-backdrop" data-stock-backdrop></div>
+
+    <aside
+      class="stock-drawer"
+      dir="rtl"
+      role="dialog"
+      aria-modal="true"
+      aria-label="إدارة التصنيفات"
+      tabindex="-1"
+      data-stock-drawer
+      data-stock-category-panel
+    >
+      <header class="stock-drawer-head">
+        <div class="stock-drawer-heading">
+          <h2>إدارة التصنيفات</h2>
+        </div>
+
+        <button
+          type="button"
+          class="stock-drawer-close"
+          data-stock-close
+          aria-label="إغلاق"
+        >×</button>
+      </header>
+
+      <div class="stock-drawer-body">
+
+        <form data-stock-category-add-form>
+          <input
+            type="text"
+            name="name"
+            maxlength="80"
+            required
+            aria-label="اسم التصنيف"
+          >
+
+          <button
+            type="submit"
+            class="stock-tool-button"
+            data-stock-category-add
+          >إضافة</button>
+        </form>
+
+        <div data-stock-category-list>
+          ${categories.map(category => `
+            <div
+              data-stock-category-id="${Number(category.id)}"
+            >
+              <strong>${escapeHtml(category.name)}</strong>
+
+              <span>
+                ${formatNumber(category.product_count)}
+              </span>
+
+              <button
+                type="button"
+                class="stock-tool-button"
+                data-stock-category-rename="${Number(category.id)}"
+              >تعديل</button>
+
+              <button
+                type="button"
+                class="stock-tool-button"
+                data-stock-category-delete="${Number(category.id)}"
+              >حذف</button>
+            </div>
+          `).join('')}
+        </div>
+
+      </div>
+    </aside>
+  `;
+}
+
+async function listCategories() {
+  const response = await fetch('/api/categories', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    cache: 'no-store'
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || 'تعذّر تحميل التصنيفات.');
+  }
+
+  if (!Array.isArray(data.categories)) {
+    throw new Error('استجابة التصنيفات غير صالحة.');
+  }
+
+  return data.categories;
+}
+
+async function openCategoriesDialog() {
+  if (!mountedContainer || !managerAccess) return;
+
+  const host = mountedContainer.querySelector(
+    '[data-stock-drawer-host]'
+  );
+
+  if (!host) return;
+
+  try {
+    const categories = await listCategories();
+
+    if (!mountedContainer || !host.isConnected) return;
+
+    host.innerHTML = categoryPanelMarkup(categories);
+
+    const drawer = host.querySelector('[data-stock-drawer]');
+
+    drawer?.focus();
+
+  } catch (error) {
+    console.error('Misk categories:', error);
+    alert('تعذّر تحميل التصنيفات.');
+  }
+}
+
+async function addCategory(event) {
+  event.preventDefault();
+
+  const form = event.target;
+  const input = form.elements.namedItem('name');
+  const name = input.value.trim();
+
+  if (!name) return;
+
+  const response = await fetch('/api/categories', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    body: JSON.stringify({ name })
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    alert(
+      data.error === 'category_exists'
+        ? 'التصنيف موجود بالفعل.'
+        : 'تعذّرت إضافة التصنيف.'
+    );
+    return;
+  }
+
+  await refreshCategoriesDialog();
+}
+
+async function renameCategory(id) {
+  const row = mountedContainer?.querySelector(
+    `[data-stock-category-id="${id}"]`
+  );
+
+  const currentName = row?.querySelector('strong')?.textContent;
+
+  if (!currentName) return;
+
+  const name = prompt('اسم التصنيف', currentName);
+
+  if (name === null) return;
+
+  const trimmed = name.trim();
+
+  if (!trimmed || trimmed === currentName) return;
+
+  const response = await fetch(`/api/categories/${id}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    body: JSON.stringify({ name: trimmed })
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    alert(
+      data.error === 'category_exists'
+        ? 'التصنيف موجود بالفعل.'
+        : 'تعذّر تعديل التصنيف.'
+    );
+    return;
+  }
+
+  await refreshCategoriesDialog();
+  await refresh(mountedContainer);
+}
+
+async function deleteCategory(id) {
+  const confirmed = confirm('حذف التصنيف؟');
+
+  if (!confirmed) return;
+
+  const response = await fetch(`/api/categories/${id}`, {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' }
+  });
+
+  const data = await response.json();
+
+  if (response.status === 409 &&
+      data.error === 'category_in_use') {
+    alert(
+      `لا يمكن حذف التصنيف. عدد الأصناف المستخدمة له: ${formatNumber(data.count)}`
+    );
+    return;
+  }
+
+  if (!response.ok) {
+    alert('تعذّر حذف التصنيف.');
+    return;
+  }
+
+  await refreshCategoriesDialog();
+  await refresh(mountedContainer);
+}
+
+async function refreshCategoriesDialog() {
+  const host = mountedContainer?.querySelector(
+    '[data-stock-drawer-host]'
+  );
+
+  if (!host) return;
+
+  const categories = await listCategories();
+
+  if (!mountedContainer || !host.isConnected) return;
+
+  host.innerHTML = categoryPanelMarkup(categories);
+
+  host.querySelector('[data-stock-drawer]')?.focus();
 }
 
 function drawerMarkup(product, initialTab) {
@@ -1693,6 +1943,29 @@ function attachEvents(container) {
       return;
     }
 
+    if (event.target.closest('[data-stock-categories]')) {
+      openCategoriesDialog();
+      return;
+    }
+
+    const renameButton = event.target.closest(
+      '[data-stock-category-rename]'
+    );
+
+    if (renameButton) {
+      renameCategory(renameButton.dataset.stockCategoryRename);
+      return;
+    }
+
+    const deleteButton = event.target.closest(
+      '[data-stock-category-delete]'
+    );
+
+    if (deleteButton) {
+      deleteCategory(deleteButton.dataset.stockCategoryDelete);
+      return;
+    }
+
     if (event.target.closest('[data-stock-print]')) {
       window.print();
       return;
@@ -1847,6 +2120,11 @@ function attachEvents(container) {
   const handleSubmit = event => {
     if (event.target.matches('[data-stock-tester-form]')) {
       saveTester(event);
+      return;
+    }
+
+    if (event.target.matches('[data-stock-category-add-form]')) {
+      addCategory(event);
     }
   };
 

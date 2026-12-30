@@ -4616,6 +4616,208 @@ function stockOperationError(result) {
   return null;
 }
 
+function categoryJson(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8"
+    }
+  });
+}
+
+async function listCategories(request, env) {
+  const result = await env.DB.prepare(`
+    SELECT
+      c.id,
+      c.name,
+      COUNT(p.id) AS product_count
+    FROM categories c
+    LEFT JOIN products p ON p.category = c.name
+    GROUP BY c.id, c.name
+    ORDER BY c.name COLLATE NOCASE ASC
+  `).all();
+
+  return categoryJson({
+    categories: result.results || []
+  });
+}
+
+async function createCategory(request, env) {
+  let body;
+
+  try {
+    body = await request.json();
+  } catch {
+    return errorResponse("invalid_json", 400);
+  }
+
+  const name = typeof body.name === "string"
+    ? body.name.trim()
+    : "";
+
+  if (!name || name.length > 80) {
+    return errorResponse("invalid_category_name", 400);
+  }
+
+  try {
+    const result = await env.DB.prepare(`
+      INSERT INTO categories (name, created_at)
+      VALUES (?, CURRENT_TIMESTAMP)
+    `).bind(name).run();
+
+    const category = await env.DB.prepare(`
+      SELECT
+        id,
+        name,
+        0 AS product_count
+      FROM categories
+      WHERE id = ?
+    `).bind(result.meta.last_row_id).first();
+
+    return categoryJson({ category }, 201);
+
+  } catch (error) {
+    if (
+      String(error.message || "").includes("UNIQUE constraint failed")
+    ) {
+      return errorResponse("category_exists", 409);
+    }
+
+    throw error;
+  }
+}
+
+async function renameCategory(request, env, id) {
+  let body;
+
+  try {
+    body = await request.json();
+  } catch {
+    return errorResponse("invalid_json", 400);
+  }
+
+  const name = typeof body.name === "string"
+    ? body.name.trim()
+    : "";
+
+  if (!name || name.length > 80) {
+    return errorResponse("invalid_category_name", 400);
+  }
+
+  const current = await env.DB.prepare(`
+    SELECT id, name
+    FROM categories
+    WHERE id = ?
+  `).bind(id).first();
+
+  if (!current) {
+    return errorResponse("category_not_found", 404);
+  }
+
+  if (current.name === name) {
+    const category = await env.DB.prepare(`
+      SELECT
+        c.id,
+        c.name,
+        COUNT(p.id) AS product_count
+      FROM categories c
+      LEFT JOIN products p ON p.category = c.name
+      WHERE c.id = ?
+      GROUP BY c.id, c.name
+    `).bind(id).first();
+
+    return categoryJson({ category });
+  }
+
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`
+        UPDATE categories
+        SET name = ?
+        WHERE id = ?
+      `).bind(name, id),
+
+      env.DB.prepare(`
+        UPDATE products
+        SET category = ?
+        WHERE category = ?
+      `).bind(name, current.name)
+    ]);
+
+  } catch (error) {
+    if (
+      String(error.message || "").includes("UNIQUE constraint failed")
+    ) {
+      return errorResponse("category_exists", 409);
+    }
+
+    throw error;
+  }
+
+  const category = await env.DB.prepare(`
+    SELECT
+      c.id,
+      c.name,
+      COUNT(p.id) AS product_count
+    FROM categories c
+    LEFT JOIN products p ON p.category = c.name
+    WHERE c.id = ?
+    GROUP BY c.id, c.name
+  `).bind(id).first();
+
+  return categoryJson({ category });
+}
+
+async function deleteCategory(request, env, id) {
+  const current = await env.DB.prepare(`
+    SELECT id, name
+    FROM categories
+    WHERE id = ?
+  `).bind(id).first();
+
+  if (!current) {
+    return errorResponse("category_not_found", 404);
+  }
+
+  const result = await env.DB.prepare(`
+    DELETE FROM categories
+    WHERE id = ?
+      AND NOT EXISTS (
+        SELECT 1
+        FROM products
+        WHERE products.category = categories.name
+      )
+  `).bind(id).run();
+
+  if (result.meta.changes === 1) {
+    return categoryJson({
+      ok: true,
+      id: Number(id)
+    });
+  }
+
+  const category = await env.DB.prepare(`
+    SELECT id
+    FROM categories
+    WHERE id = ?
+  `).bind(id).first();
+
+  if (!category) {
+    return errorResponse("category_not_found", 404);
+  }
+
+  const count = await env.DB.prepare(`
+    SELECT COUNT(*) AS count
+    FROM products
+    WHERE category = ?
+  `).bind(current.name).first();
+
+  return categoryJson({
+    error: "category_in_use",
+    count: count.count
+  }, 409);
+}
+
 async function listProductMovements(request, env, id) {
   if (!/^\d+$/.test(id)) {
     return errorResponse("invalid_id", 400);
@@ -5847,6 +6049,58 @@ if (shiftCloseMatch && method === "POST") {
 
   if (method === "POST" && pathname === "/api/stock/testers") {
     return createStockTester(request, env, currentUser);
+  }
+
+  // Categories management
+
+  if (
+    pathname === "/api/categories" &&
+    (method === "GET" || method === "POST")
+  ) {
+    if (!currentUser) {
+      return errorResponse("unauthorized", 401);
+    }
+
+    if (!(await requireManager(request, env))) {
+      return errorResponse("forbidden", 403);
+    }
+
+    if (method === "GET") {
+      return listCategories(request, env);
+    }
+
+    return createCategory(request, env);
+  }
+
+  const categoryMatch = pathname.match(
+    /^\/api\/categories\/(\d+)$/
+  );
+
+  if (categoryMatch && (
+    method === "PATCH" ||
+    method === "DELETE"
+  )) {
+    if (!currentUser) {
+      return errorResponse("unauthorized", 401);
+    }
+
+    if (!(await requireManager(request, env))) {
+      return errorResponse("forbidden", 403);
+    }
+
+    if (method === "PATCH") {
+      return renameCategory(
+        request,
+        env,
+        categoryMatch[1]
+      );
+    }
+
+    return deleteCategory(
+      request,
+      env,
+      categoryMatch[1]
+    );
   }
 
   return errorResponse("not_found", 404);
