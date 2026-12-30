@@ -1021,31 +1021,35 @@ function categoryPanelMarkup(categories) {
           >إضافة</button>
         </form>
 
-        <div data-stock-category-list>
+        <ul class="stock-movements-list" data-stock-category-list>
           ${categories.map(category => `
-            <div
+            <li
+              class="stock-movement"
               data-stock-category-id="${Number(category.id)}"
             >
-              <strong>${escapeHtml(category.name)}</strong>
+              <div class="stock-movement-main">
+                <strong>${escapeHtml(category.name)}</strong>
+                <span class="stock-movement-qty">
+                  ${formatNumber(category.product_count)}
+                </span>
+              </div>
 
-              <span>
-                ${formatNumber(category.product_count)}
-              </span>
+              <div class="stock-movement-meta">
+                <button
+                  type="button"
+                  class="stock-tool-button"
+                  data-stock-category-rename="${Number(category.id)}"
+                >تعديل</button>
 
-              <button
-                type="button"
-                class="stock-tool-button"
-                data-stock-category-rename="${Number(category.id)}"
-              >تعديل</button>
-
-              <button
-                type="button"
-                class="stock-tool-button"
-                data-stock-category-delete="${Number(category.id)}"
-              >حذف</button>
-            </div>
+                <button
+                  type="button"
+                  class="stock-tool-button"
+                  data-stock-category-delete="${Number(category.id)}"
+                >حذف</button>
+              </div>
+            </li>
           `).join('')}
-        </div>
+        </ul>
 
       </div>
     </aside>

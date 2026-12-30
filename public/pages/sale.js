@@ -173,22 +173,7 @@ function stockStatus(product) {
 
 function productCard(product) {
   const stock = stockStatus(product);
-  const packFactor = Number(product.pack_factor) || 0;
-  const hasPack = packFactor > 0 &&
-    String(product.pack_unit || '').trim() !== '';
-
   const added = String(lastAddedProductId) === String(product.id);
-  const manager = isManager();
-
-  const packInfo = hasPack
-    ? `وحدة إضافية: ${esc(product.pack_unit)}`
-    : '';
-
-  const costInfo = manager
-    ? `التكلفة: ${fmt(productCost(product))} ج.م`
-    : '';
-
-  const footerInfo = [packInfo, costInfo].filter(Boolean).join(' · ');
 
   return `
     <article class="n-pcard ${added ? 'is-added' : ''}"
@@ -210,13 +195,15 @@ function productCard(product) {
           ${esc(productName(product))}
         </strong>
 
-        ${product.description
-          ? `<span class="n-pcard-desc">${esc(product.description)}</span>`
-          : ''}
-
-        ${String(product.unit || '').trim() ? `
+        ${String(product.category || '').trim() ? `
           <span class="n-pcard-meta">
-            ${esc(product.unit)}
+            الماركة/التصنيف: ${esc(product.category)}
+          </span>
+        ` : ''}
+
+        ${Number(product.size_ml) > 0 ? `
+          <span class="n-pcard-meta">
+            الحجم: ${fmt(product.size_ml)} مل
           </span>
         ` : ''}
 
@@ -230,21 +217,7 @@ function productCard(product) {
             ${esc(stock.label)}
           </span>
         </span>
-
-        ${footerInfo ? `
-          <span class="n-pcard-footer">${footerInfo}</span>
-        ` : ''}
       </button>
-
-      ${hasPack ? `
-        <button type="button"
-          class="n-pack-action"
-          data-action="add-item"
-          data-product-id="${esc(product.id)}"
-          data-unit="pack">
-          ${esc(product.pack_unit)} · ${fmt(product.pack_price)} ${esc(currency())}
-        </button>
-      ` : ''}
     </article>
   `;
 }
@@ -291,9 +264,9 @@ function renderTools() {
       <label class="n-tools-search">
         <input type="search"
           data-field="search"
-          placeholder="ابحث عن اسم الصنف..."
+          placeholder="ابحث بالاسم أو الماركة/التصنيف..."
           autocomplete="off"
-          aria-label="البحث عن صنف">
+          aria-label="البحث عن صنف بالاسم أو الماركة والتصنيف">
       </label>
 
       <label class="n-tools-barcode">
@@ -343,6 +316,9 @@ function renderBottleBuilder() {
   const bag = bagProduct();
   const alcohol = alcoholProduct();
 
+  const oilUnit = String(oils[0]?.unit || '').trim();
+  const alcoholUnit = String(alcohol?.unit || '').trim();
+
   return `
     <section class="sale-mix-card">
       <h2 class="sale-mix-title">تركيب زجاجة جديدة</h2>
@@ -357,7 +333,9 @@ function renderBottleBuilder() {
         </label>
 
         <label class="sale-field">
-          <span>جرامات الزيت</span>
+          <span data-role="oil-quantity-label">
+            ${oilUnit ? `${esc(oilUnit)} الزيت` : 'الكمية'}
+          </span>
           <input type="text"
             inputmode="decimal"
             dir="ltr"
@@ -374,7 +352,9 @@ function renderBottleBuilder() {
         </label>
 
         <label class="sale-field">
-          <span>جرامات الكحول</span>
+          <span data-role="alcohol-quantity-label">
+            ${alcoholUnit ? `${esc(alcoholUnit)} الكحول` : 'الكمية'}
+          </span>
           <input type="text"
             inputmode="decimal"
             dir="ltr"
@@ -961,7 +941,11 @@ function updateSearchResults(query) {
 
   const list = products().filter(p =>
     isReadyProduct(p) &&
-    (!q || normalize(p.name).includes(q))
+    (
+      !q ||
+      normalize(p.name).includes(q) ||
+      normalize(p.category || '').includes(q)
+    )
   ).slice(0, 100);
 
   target.innerHTML = renderProducts(list);
@@ -1046,15 +1030,34 @@ function bottleConfiguration() {
 function updateBottleCost() {
   if (!root || mode !== 'bottle') return;
 
-  const target = root.querySelector('[data-role="bottle-cost"]');
-  if (!target) return;
-
   const config = bottleConfiguration();
 
-  target.textContent = money(config.cost);
-}
+  const costTarget = root.querySelector(
+    '[data-role="bottle-cost"]'
+  );
 
-/* كمية الصنف الموجودة بالفعل في السلة */
+  if (costTarget) {
+    costTarget.textContent = money(config.cost);
+  }
+
+  const oilLabel = root.querySelector(
+    '[data-role="oil-quantity-label"]'
+  );
+
+  if (oilLabel) {
+    const unit = String(config.oil?.unit || '').trim();
+    oilLabel.textContent = unit ? `${unit} الزيت` : 'الكمية';
+  }
+
+  const alcoholLabel = root.querySelector(
+    '[data-role="alcohol-quantity-label"]'
+  );
+
+  if (alcoholLabel) {
+    const unit = String(config.alcohol?.unit || '').trim();
+    alcoholLabel.textContent = unit ? `${unit} الكحول` : 'الكمية';
+  }
+}
 
 function cartBaseFor(productId, skipIndex = -1) {
   return cart.reduce((sum, line, index) => {
