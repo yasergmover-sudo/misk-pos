@@ -60,9 +60,38 @@ function setMessage(container, text, kind) {
   box.dataset.kind = kind || '';
 }
 
+function supplierActionsMarkup(item) {
+  return `
+    <button type="button" class="purchases-action purchases-action-ghost" data-statement="${item.id}">كشف حساب</button>
+    ${canEdit ? `<button type="button" class="purchases-action purchases-action-ghost" data-edit="${item.id}">تعديل</button>` : ''}
+    ${canEdit && Number(item.purchases_count) === 0 ? `<button type="button" class="purchases-action purchases-action-ghost" data-delete="${item.id}">حذف</button>` : ''}
+  `;
+}
+
+/* على الموبايل الجدول بيتحول لكروت — الكروت بتتبني كماركب لوحده عشان CSS الجدول ما يتداخلش */
+function renderSuppliersCards() {
+  return `
+    <div class="sup-cards">
+      ${suppliers.map(item => `
+        <article class="sup-card">
+          <h3 class="sup-card-name">${escapeHtml(item.name)}</h3>
+          <p class="sup-card-row"><span>التليفون</span><b><bdi dir="ltr">${escapeHtml(item.phone || '—')}</bdi></b></p>
+          <p class="sup-card-row"><span>الرصيد</span><b class="num"><bdi dir="ltr">${money(item.balance)}</bdi> ${escapeHtml(currency)}</b></p>
+          <p class="sup-card-row"><span>آخر توريد</span><b>${item.last_purchase_date ? dateLabel(item.last_purchase_date) : '—'}</b></p>
+          <div class="sup-card-actions">${supplierActionsMarkup(item)}</div>
+        </article>
+      `).join('')}
+    </div>
+  `;
+}
+
 function renderSuppliersList() {
   if (!suppliers.length) {
     return '<p class="purchases-hint">مفيش موردين مسجلين.</p>';
+  }
+
+  if (window.matchMedia('(max-width: 700px)').matches) {
+    return renderSuppliersCards();
   }
 
   return `
@@ -80,11 +109,11 @@ function renderSuppliersList() {
         ${suppliers
           .map(item => `
             <tr>
-              <td>${escapeHtml(item.name)}</td>
-              <td><bdi dir="ltr">${escapeHtml(item.phone || '—')}</bdi></td>
-              <td class="num"><bdi dir="ltr">${money(item.balance)}</bdi> ${escapeHtml(currency)}</td>
-              <td>${item.last_purchase_date ? dateLabel(item.last_purchase_date) : '—'}</td>
-              <td>
+              <td class="sup-name" data-label="الاسم">${escapeHtml(item.name)}</td>
+              <td data-label="التليفون"><bdi dir="ltr">${escapeHtml(item.phone || '—')}</bdi></td>
+              <td class="num" data-label="الرصيد"><bdi dir="ltr">${money(item.balance)}</bdi> ${escapeHtml(currency)}</td>
+              <td data-label="آخر توريد">${item.last_purchase_date ? dateLabel(item.last_purchase_date) : '—'}</td>
+              <td class="sup-actions" data-label="إجراءات">
                 <button type="button" class="purchases-action purchases-action-ghost" data-statement="${item.id}">كشف حساب</button>
                 ${canEdit ? `<button type="button" class="purchases-action purchases-action-ghost" data-edit="${item.id}">تعديل</button>` : ''}
                 ${canEdit && Number(item.purchases_count) === 0 ? `<button type="button" class="purchases-action purchases-action-ghost" data-delete="${item.id}">حذف</button>` : ''}

@@ -1,0 +1,70 @@
+/* ===== [بند ٤] صفحة الموردين على 390 ===== */
+
+/* الجدول ما يعملش سكرول أفقي على الصفحة */
+.suppliers-table {
+  width: 100%;
+  max-width: 100%;
+}
+
+/* كروت الموبايل */
+.sup-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sup-card {
+  border: 1px solid var(--line, #eee9f6);
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: var(--surface, #fff);
+}
+
+.sup-card-name {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text, #251f35);
+}
+
+.sup-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0;
+  font-size: 13px;
+}
+
+.sup-card-row > span {
+  color: var(--muted, #6d6584);
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+.sup-card-row > b {
+  font-weight: 700;
+  min-width: 0;
+  text-align: left;
+}
+
+.sup-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* [بند ٤] على الموبايل: الكروت من غير كارت خارجي حواليها */
+@media (max-width: 700px) {
+  .purchases-page .purchases-panel {
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+    padding: 0;
+  }
+
+  .purchases-page .purchases-panel .purchases-row {
+    padding: 0 2px;
+  }
+}

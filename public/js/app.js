@@ -80,6 +80,7 @@ const PAGE_STYLES = {
   returns: '/css/returns.css',
   invoices: '/css/returns.css',
   purchases: '/css/purchases.css',
+  suppliers: '/css/suppliers.css',
   customers: '/css/customers.css',
   expenses: '/css/expenses.css',
   reports: '/css/reports.css',
@@ -187,7 +188,7 @@ function sidebarHtml(active) {
   return `
     <aside class="sidebar" aria-label="القائمة الرئيسية">
       <div class="brand">
-        <img class="brand-logo" src="/icons/brand-logo.svg" alt="مسك للعطور">
+        <img class="brand-logo" src="/img/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
         <div class="brand-copy">
           <span>إدارة المحل والمبيعات</span>
         </div>
@@ -515,6 +516,10 @@ function topbarHtml(active) {
 
   return `
     <header class="topbar">
+      <div class="topbar-brand">
+        <img class="topbar-logo" src="/img/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
+      </div>
+
       <div class="topbar-actions">
         <span class="topbar-shift chip ${shiftOpen ? 'chip-ok' : 'chip-bad'}"
           data-topbar-shift>
@@ -1468,6 +1473,12 @@ function applyNumberFix() {
   if (screen) {
     fixNumbers(screen);
     initNumberInputs(screen);
+
+    /* الصفحة اللي بتحط عنوانها بنفسها ما يتكررش عنوان الشل فوقه */
+    const shellTitle = root?.querySelector('.page-head .page-title');
+    if (shellTitle) {
+      shellTitle.hidden = Boolean(screen.querySelector('h1'));
+    }
   }
 }
 

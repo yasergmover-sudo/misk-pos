@@ -149,3 +149,21 @@
 /* لما تتكشف كلمة المرور (type=text) ترجع خط التصميم، والتحديد بلون الهوية بدل الرمادي */
 #misk-login-password[type="text"]{font-family:'MiskCairo','Cairo','Segoe UI',Tahoma,sans-serif;letter-spacing:normal}
 .misk-login-input::selection{background:rgba(168,132,44,.20);color:var(--misk-ink)}
+
+/* ===== [بند ٥] لوك-أب «خلية ١٩» فوق الكارت ===== */
+.misk-login-lockup {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.misk-login-lockup .misk-login-logo {
+  width: 170px;
+  height: auto;
+  max-height: 170px;
+  object-fit: contain;
+}
+
+.misk-login-lockup .misk-login-sep {
+  display: none;
+}
