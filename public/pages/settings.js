@@ -193,6 +193,23 @@ function renderField({
         `).join('')}
       </select>
     `;
+  } else if (type === 'checkbox') {
+    const on = String(getFieldValue(key)) === '1' || getFieldValue(key) === true;
+
+    return `
+      <div class="settings-field${fullClass}">
+        <label class="settings-check" for="setting-${escapeHtml(key)}">
+          <input
+            id="setting-${escapeHtml(key)}"
+            data-setting="${escapeHtml(key)}"
+            type="checkbox"
+            ${on ? 'checked' : ''}
+          >
+          <span>${escapeHtml(label)}</span>
+        </label>
+        ${hint ? `<span class="settings-field-hint">${escapeHtml(hint)}</span>` : ''}
+      </div>
+    `;
   } else if (type === 'textarea') {
     control = `
       <textarea
@@ -358,11 +375,18 @@ function renderIdentity() {
         })}
 
         ${renderField({
+          key: 'tax_enabled',
+          label: 'تفعيل الضريبة على الفواتير',
+          type: 'checkbox',
+          hint: 'لو مقفولة، الضريبة بتتقرأ صفر مهما كانت النسبة.'
+        })}
+
+        ${renderField({
           key: 'tax_rate',
           label: 'نسبة الضريبة (%)',
           placeholder: '0',
           inputmode: 'decimal',
-          hint: 'أدخل النسبة المئوية دون علامة %.'
+          hint: 'من 0 إلى 100، بدون علامة %. مش مسموح تفعيل الضريبة بنسبة صفر.'
         })}
       </div>
     </section>
@@ -1898,6 +1922,10 @@ function updateDraftField(target) {
   if (key === 'tax_rate') {
     const parsed = parseNum(value);
     value = parsed === null || parsed === undefined ? '' : String(parsed);
+  }
+
+  if (key === 'tax_enabled') {
+    value = target.checked ? '1' : '0';
   }
 
   draftSettings[key] = value;

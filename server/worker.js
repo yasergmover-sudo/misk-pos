@@ -1582,6 +1582,32 @@ async function hasPermission(env, user, permission) {
    syncNotifications — توليد الإشعارات (INSERT OR IGNORE على dedupe_key)
    بتشتغل قبل قراءة الإشعارات. مفيش تعديل على الجداول الموجودة.
    ============================================================ */
+/* إعدادات الضريبة: المفتاح هو اللي بيحدد، والنسبة رقم 0..100 */
+async function taxSettings(env) {
+  const result = await env.DB.prepare(
+    "SELECT key, value FROM settings WHERE key IN ('tax_enabled', 'tax_rate')"
+  ).all();
+
+  const map = new Map();
+
+  for (const row of rows(result)) {
+    map.set(String(row.key), String(row.value ?? '').replace(/^"|"$/g, '').trim());
+  }
+
+  const enabledRaw = String(map.get('tax_enabled') || '').trim().toLowerCase();
+  const enabled = enabledRaw === '1' || enabledRaw === 'true';
+
+  const rate = Number(String(map.get('tax_rate') || '').trim());
+  const safeRate = Number.isFinite(rate) && rate > 0 && rate <= 100 ? rate : 0;
+
+  return { enabled: enabled && safeRate > 0, rate: safeRate };
+}
+
+function taxOn(net, settings) {
+  if (!settings.enabled) return 0;
+  return money2(Math.round(net * settings.rate) / 100);
+}
+
 async function notifEnabled(env, type) {
   const row = await env.DB.prepare(
     `SELECT value FROM settings WHERE key = ? LIMIT 1`
@@ -2689,6 +2715,29 @@ async function saveState(request, env, currentUser) {
   const existingProducts = [];
   const now = new Date().toISOString();
 
+  /* الضريبة: النسبة رقم بين 0 و100، ولو المفتاح مفتوح النسبة لازم تبقى أكبر من صفر */
+  const incomingSettings = body.settings;
+
+  if ('tax_rate' in incomingSettings) {
+    const rawRate = incomingSettings.tax_rate;
+    const rate = Number(String(rawRate ?? '').trim());
+
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+      return errorResponse("invalid_tax_rate", 400);
+    }
+  }
+
+  const taxEnabledRaw = String(incomingSettings.tax_enabled ?? '').trim().toLowerCase();
+  const taxEnabledOn = taxEnabledRaw === '1' || taxEnabledRaw === 'true' || incomingSettings.tax_enabled === true;
+
+  if (taxEnabledOn) {
+    const rate = Number(String(incomingSettings.tax_rate ?? '').trim());
+
+    if (!Number.isFinite(rate) || rate <= 0) {
+      return errorResponse("tax_rate_required", 400);
+    }
+  }
+
   for (const [key, value] of Object.entries(body.settings)) {
     const normalizedKey = key.toLowerCase();
 
@@ -3003,6 +3052,8 @@ async function getSale(request, env, id) {
       s.discount, s.override, s.customer_id, s.paid, s.remaining,
       s.line_discount_total, s.payment_method,
       s.invoice_no, s.invoice_type,
+      COALESCE(s.tax_rate, 0) AS tax_rate,
+      COALESCE(s.tax_amount, 0) AS tax_amount,
       c.name AS customer_name, c.phone AS customer_phone
     FROM sales s
     LEFT JOIN customers c ON c.id = s.customer_id
@@ -3041,7 +3092,9 @@ async function getSale(request, env, id) {
       remaining: n(sale.remaining),
       payment_method: sale.payment_method || "cash",
       invoice_no: sale.invoice_no == null ? null : Number(sale.invoice_no),
-      invoice_type: sale.invoice_type || "sale"
+      invoice_type: sale.invoice_type || "sale",
+      tax_rate: n(sale.tax_rate),
+      tax_amount: n(sale.tax_amount)
     },
     items: rows(itemsResult).map(item => ({
       id: item.id,
@@ -4709,6 +4762,8 @@ async function listReturns(url, env) {
     SELECT
       r.id, r.sale_id, r.total, r.cost, r.reason, r.note, r.status,
       r.created_at, r.customer_id,
+      COALESCE(r.tax_rate, 0) AS tax_rate,
+      COALESCE(r.tax_amount, 0) AS tax_amount,
       c.name AS customer_name
     FROM returns r
     LEFT JOIN customers c ON c.id = r.customer_id
@@ -4779,6 +4834,8 @@ async function listReturns(url, env) {
         sale_id: item.sale_id,
         at: item.created_at,
         total: n(item.total),
+        tax_rate: n(item.tax_rate),
+        tax_amount: n(item.tax_amount),
         cost: n(item.cost),
         reason: item.reason,
         note: item.note || "",
@@ -4837,7 +4894,8 @@ async function createReturn(request, env, currentUser) {
 
   const sale = await env.DB.prepare(`
     SELECT id, created_at, total, subtotal, discount, line_discount_total,
-           paid, remaining, customer_id, payment_method
+           paid, remaining, customer_id, payment_method,
+           COALESCE(tax_rate, 0) AS tax_rate, COALESCE(tax_amount, 0) AS tax_amount
     FROM sales
     WHERE id = ?
     LIMIT 1
@@ -4848,17 +4906,20 @@ async function createReturn(request, env, currentUser) {
   }
 
   const saleTotal = money2(n(sale.total));
+  const saleTaxRate = n(sale.tax_rate);
   const salePaid = money2(n(sale.paid));
   const saleDiscount = money2(Math.max(0, n(sale.discount)));
   const paymentMethod = String(sale.payment_method || "cash");
 
   const returnedTotalRow = await env.DB.prepare(`
-    SELECT COALESCE(SUM(total), 0) AS returned
+    SELECT COALESCE(SUM(total), 0) AS returned,
+           COALESCE(SUM(COALESCE(tax_amount, 0)), 0) AS returned_tax
     FROM returns
     WHERE sale_id = ? AND status = 'posted'
   `).bind(saleId).first();
 
   const returnedBefore = money2(n(returnedTotalRow?.returned));
+  const returnedTaxBefore = money2(n(returnedTotalRow?.returned_tax));
 
   const itemsResult = await env.DB.prepare(`
     SELECT
@@ -4990,7 +5051,12 @@ async function createReturn(request, env, currentUser) {
   `).bind(saleId).first();
   const refundedSoFar = money2(n(refundedSoFarRow?.refunded));
 
-  const newSaleTotal = money2(Math.max(0, saleTotal - returnedBefore - total));
+  // الضريبة على صافي المرتجع بنفس نسبة الفاتورة الأصلية، والباقي/المرتجع بيتحسبوا على الإجمالي شامل الضريبة.
+  const returnTax = money2(total * saleTaxRate / 100);
+  const returnGross = money2(total + returnTax);
+  const returnedGrossBefore = money2(returnedBefore + returnedTaxBefore);
+  const saleGross = money2(saleTotal + n(sale.tax_amount));
+  const newSaleTotal = money2(Math.max(0, saleGross - returnedGrossBefore - returnGross));
   const netPaid = money2(salePaid - refundedSoFar);
   const refundAmount = money2(Math.max(0, Math.min(netPaid, netPaid - newSaleTotal)));
   const remaining = money2(Math.max(0, newSaleTotal - netPaid));
@@ -5016,10 +5082,11 @@ async function createReturn(request, env, currentUser) {
   const statements = [
     env.DB.prepare(`
       INSERT INTO returns (
-        id, sale_id, total, cost, reason, note, status, created_at
+        id, sale_id, total, cost, reason, note, status, created_at,
+        tax_rate, tax_amount
       )
-      VALUES (?, ?, ?, ?, ?, ?, 'posted', ?)
-    `).bind(returnId, saleId, total, totalCost, reason, note, now)
+      VALUES (?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?)
+    `).bind(returnId, saleId, total, totalCost, reason, note, now, saleTaxRate, returnTax)
   ];
 
   const requiredByProduct = new Map();
@@ -5655,8 +5722,13 @@ async function createSale(request, env, currentUser) {
     return errorResponse("invalid_discount", 400);
   }
 
+  /* total = الصافي قبل الضريبة (التقارير بتجمع منه)، والضريبة عمود لوحده */
   const total = money2(subtotal - lineDiscountTotal - discount);
   const profit = money2(total - totalCost);
+
+  const tax = await taxSettings(env);
+  const taxAmount = taxOn(total, tax);
+  const grandTotal = money2(total + taxAmount);
 
   const customerId = body.customer_id === undefined ||
     body.customer_id === null ||
@@ -5682,15 +5754,15 @@ async function createSale(request, env, currentUser) {
   const paidInput = body.paid === undefined ||
     body.paid === null ||
     body.paid === ""
-    ? total
+    ? grandTotal
     : n(body.paid, NaN);
 
-  if (!Number.isFinite(paidInput) || paidInput < 0 || paidInput > total) {
+  if (!Number.isFinite(paidInput) || paidInput < 0 || paidInput > grandTotal + 0.005) {
     return errorResponse("invalid_paid", 400);
   }
 
   const paid = money2(paidInput);
-  const remaining = money2(total - paid);
+  const remaining = money2(grandTotal - paid);
 
   if (remaining > 0 && customerId === null) {
     return errorResponse("customer_required", 400);
@@ -5727,10 +5799,12 @@ async function createSale(request, env, currentUser) {
         line_discount_total,
         cost, profit, discount, override,
         customer_id, paid, remaining,
-        payment_method, payment_status, invoice_type, invoice_no
+        payment_method, payment_status, invoice_type, invoice_no,
+        tax_rate, tax_amount
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-        (SELECT COALESCE(MAX(invoice_no), 0) + 1 FROM sales))
+        (SELECT COALESCE(MAX(invoice_no), 0) + 1 FROM sales),
+        ?, ?)
     `).bind(
       saleId,
       now,
@@ -5746,7 +5820,9 @@ async function createSale(request, env, currentUser) {
       remaining,
       paymentMethod,
       paymentStatus,
-      invoiceType
+      invoiceType,
+      tax.enabled ? tax.rate : 0,
+      taxAmount
     )
   ];
 

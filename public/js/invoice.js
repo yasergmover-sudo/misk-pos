@@ -150,9 +150,17 @@ export async function openInvoice(saleId, {
             rows.push(`<div><span>الخصم</span><strong>− ${money(lineDiscountTotal + invoiceDiscount, currency)}</strong></div>`);
           }
 
+          const taxRate = Number(sale.tax_rate) || 0;
+          const taxAmount = Number(sale.tax_amount) || 0;
+
+          if (taxRate > 0) {
+            rows.push(`<div><span>الإجمالي قبل الضريبة</span><strong>${money(total, currency)}</strong></div>`);
+            rows.push(`<div><span>الضريبة (${number(taxRate)}٪)</span><strong>${money(taxAmount, currency)}</strong></div>`);
+          }
+
           return rows.join('');
         })()}
-        <div class="invoice-total-row"><span>الإجمالي</span><strong>${money(sale.total, currency)}</strong></div>
+        <div class="invoice-total-row"><span>الإجمالي</span><strong>${money((Number(sale.tax_rate) || 0) > 0 ? (Number(sale.total) || 0) + (Number(sale.tax_amount) || 0) : sale.total, currency)}</strong></div>
       </footer>
 
       ${receiptFooter.trim() ? `<p class="invoice-footer">${escapeHtml(receiptFooter.trim())}</p>` : ''}

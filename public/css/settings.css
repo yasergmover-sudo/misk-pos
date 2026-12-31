@@ -789,3 +789,20 @@ input[inputmode="decimal"] {
   font-weight: 700;
   color: var(--text, #1E1A13);
 }
+
+/* مفتاح تشغيل الضريبة */
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent, #c8963e);
+  cursor: pointer;
+}

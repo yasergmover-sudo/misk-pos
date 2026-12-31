@@ -3835,3 +3835,8 @@ body:has(.sale-page) .topbar .icon-btn {
     align-items: center;
   }
 }
+
+/* سطر الضريبة في ملخص البيع */
+.totals .t-row.is-tax .v {
+  color: var(--text-muted, #8a8a8a);
+}

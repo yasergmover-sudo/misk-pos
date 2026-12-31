@@ -94,6 +94,17 @@ const alcoholProduct = () =>
 
 const currency = () => data?.settings?.currency || '';
 
+/* الضريبة: المفتاح هو اللي بيحدد، والنسبة رقم 0..100 */
+function taxConfig() {
+  const settings = data?.settings || {};
+  const raw = String(settings.tax_enabled ?? '').trim().toLowerCase();
+  const enabled = raw === '1' || raw === 'true';
+  const rate = Number(String(settings.tax_rate ?? '').trim());
+  const safeRate = Number.isFinite(rate) && rate > 0 && rate <= 100 ? rate : 0;
+
+  return { enabled: enabled && safeRate > 0, rate: safeRate };
+}
+
 const customers = () => Array.isArray(data?.customers) ? data.customers : [];
 
 const numInput = (value, min = 0) => {
@@ -167,10 +178,16 @@ function totals() {
     0
   );
 
+  const tax = taxConfig();
+  const taxAmount = tax.enabled ? roundMoney(Math.round(total * tax.rate) / 100) : 0;
+
   return {
     before,
     discount,
     total,
+    taxRate: tax.enabled ? tax.rate : 0,
+    taxAmount,
+    grandTotal: roundMoney(total + taxAmount),
     cost: roundMoney(cost),
     profit: roundMoney(total - cost)
   };
@@ -683,7 +700,7 @@ function renderDiscount() {
 
 /* حالة الفاتورة — نفس ترتيب أولويات صف «الحالة» في السيراميك (view-pos.js) */
 function paymentStatus(t, paidOverride) {
-  const net = roundMoney(Number(t.total) || 0);
+  const net = roundMoney(Number(t.grandTotal) || 0);
   const paid = paidOverride === undefined
     ? paidValue(net)
     : roundMoney(Math.max(0, Number(paidOverride) || 0));
@@ -792,7 +809,7 @@ function renderTotals() {
   const discountRow = hasDiscount ? `
     <div class="t-row is-discount">
       <span>الخصم</span>
-      <span class="v" data-total="discount"><bdi class="num">−${money(t.discount)}</bdi></span>
+      <span class="v" data-total="discount"><bdi class="num" dir="ltr">−${money(t.discount)}</bdi></span>
     </div>
   ` : '';
 
@@ -810,15 +827,33 @@ function renderTotals() {
     </div>
   ` : '';
 
+  const tax = taxConfig();
+
+  const netRow = tax.enabled ? `
+    <div class="t-row">
+      <span>الإجمالي قبل الضريبة</span>
+      <span class="v" data-total="net">${money(t.total)}</span>
+    </div>
+  ` : '';
+
+  const taxRow = tax.enabled ? `
+    <div class="t-row is-tax">
+      <span>الضريبة (${fmt(tax.rate)}٪)</span>
+      <span class="v" data-total="tax">${money(t.taxAmount)}</span>
+    </div>
+  ` : '';
+
   return `
     <section class="totals">
         ${beforeRow}
         ${discountRow}
         ${costRow}
         ${profitRow}
+        ${netRow}
+        ${taxRow}
         <div class="t-row grand">
-          <span>الصافي</span>
-          <span class="v" data-total="total">${money(t.total)}</span>
+          <span>الإجمالي</span>
+          <span class="v" data-total="total">${money(t.grandTotal)}</span>
         </div>
         ${renderStatusRow(t)}
     </section>
@@ -851,14 +886,14 @@ function debtDeltaText(delta) {
 }
 
 function renderDeferredPayment(t) {
-  const paid = paidValue(t.total);
-  const diff = roundMoney(paid - t.total);
+  const paid = paidValue(t.grandTotal);
+  const diff = roundMoney(paid - t.grandTotal);
   const isShort = diff < -0.005;
   const isOver = diff > 0.005;
 
   const remainingDisplay = isOver
     ? Math.abs(diff)
-    : Math.max(0, t.total - paid);
+    : Math.max(0, t.grandTotal - paid);
 
   const remainingWord = isShort
     ? 'ناقص'
@@ -868,7 +903,7 @@ function renderDeferredPayment(t) {
 
   const remainingTone = isShort ? 'is-bad' : 'is-ok';
 
-  const remaining = roundMoney(Math.max(0, t.total - paid));
+  const remaining = roundMoney(Math.max(0, t.grandTotal - paid));
 
   const cid = String(customerId || '').trim();
   const customer = cid ? customers().find(c => String(c.id) === cid) : null;
@@ -902,7 +937,7 @@ function renderDeferredPayment(t) {
       </div>
 
       <div class="n-quick-payments" aria-label="مبالغ دفع سريعة">
-        ${quickPaymentValues(t.total).map(value => `
+        ${quickPaymentValues(t.grandTotal).map(value => `
           <button type="button"
             data-action="quick-payment"
             data-value="${value}">
@@ -934,7 +969,7 @@ function refreshCustomerDebtRow(t, paid) {
 
   const cid = String(customerId || '').trim();
   const customer = cid ? customers().find(c => String(c.id) === cid) : null;
-  const left = roundMoney(Math.max(0, t.total - paid));
+  const left = roundMoney(Math.max(0, t.grandTotal - paid));
   const row = root.querySelector('.n-customer-debt');
 
   if (customer && left > 0) {
@@ -962,12 +997,12 @@ function refreshCustomerDebtRow(t, paid) {
 
     const value = document.createElement('strong');
     value.className = 'n-debt-value';
-    value.dataset.total = 'customer-debt';
+    value.dataset.grandTotal = 'customer-debt';
     value.textContent = total;
 
     const diff = document.createElement('span');
     diff.className = 'n-debt-delta';
-    diff.dataset.total = 'debt-delta';
+    diff.dataset.grandTotal = 'debt-delta';
     diff.innerHTML = delta;
 
     created.append(label, value, diff);
@@ -1058,7 +1093,7 @@ function renderSavedResult() {
       <div class="sale-saved-summary">
         <div class="sale-saved-item">
           <span>الإجمالي</span>
-          <strong>${money(lastResult.total)}</strong>
+          <strong>${money(lastResult.grandTotal)}</strong>
         </div>
 
         <div class="sale-saved-item">
@@ -1969,7 +2004,7 @@ function buildPayload() {
     payload.customer_id = Number(customerId);
   }
 
-  payload.paid = paidValue(t.total);
+  payload.paid = paidValue(t.grandTotal);
 
   return payload;
 }
@@ -2177,7 +2212,7 @@ async function submitSale(override = false) {
     }
 
     lastResult = {
-      total: result.sale?.total ?? result.total,
+      total: result.sale?.total ?? result.grandTotal,
       cost: result.sale?.cost ?? result.cost,
       profit: result.sale?.profit ?? result.profit,
       paid: result.sale?.paid,
@@ -2204,12 +2239,16 @@ async function submitSale(override = false) {
     clearConfirm = false;
     render();
 
-    const barcodeField = root?.querySelector('[data-field="barcode"]');
+    /* بعد الحفظ المؤشر بيرجع على خانة الباركود عشان الكاشير يكمّل مسح */
+    const focusBarcode = () => {
+      const barcodeField = root?.querySelector('[data-field="barcode"]');
 
-    if (barcodeField && barcodeField.offsetParent !== null) {
-      /* preventScroll: الفوكس ما يزحلقش الصفحة بعد الحفظ */
-      barcodeField.focus({ preventScroll: true });
-    }
+      if (barcodeField && !barcodeField.disabled) {
+        barcodeField.focus({ preventScroll: true });
+      }
+    };
+
+    requestAnimationFrame(focusBarcode);
 
   } catch (error) {
     busy = false;
@@ -2588,8 +2627,8 @@ function syncDiscountRows(t) {
     const firstRow = totalsEl.querySelector('.t-row');
     if (!beforeRow.isConnected) totalsEl.insertBefore(beforeRow, firstRow);
     if (!discountRow.isConnected) totalsEl.insertBefore(discountRow, firstRow);
-    beforeRow.querySelector('[data-total="before"]').innerHTML = `<bdi class="num">${money(t.before)}</bdi>`;
-    discountRow.querySelector('[data-total="discount"]').innerHTML = `<bdi class="num">\u2212${money(t.discount)}</bdi>`;
+    beforeRow.querySelector('[data-total="before"]').innerHTML = `<bdi class="num" dir="ltr">${money(t.before)}</bdi>`;
+    discountRow.querySelector('[data-total="discount"]').innerHTML = `<bdi class="num" dir="ltr">\u2212${money(t.discount)}</bdi>`;
   } else {
     beforeRow?.remove();
     discountRow?.remove();
@@ -2609,7 +2648,9 @@ function refreshLiveSummary() {
     discount: t.discount,
     cost: t.cost,
     profit: t.profit,
-    total: t.total
+    net: t.grandTotal,
+    tax: t.taxAmount,
+    total: t.grandTotal
   };
 
   Object.entries(values).forEach(([key, value]) => {
@@ -2617,32 +2658,32 @@ function refreshLiveSummary() {
 
     if (element) {
       if (key === 'discount') {
-        element.innerHTML = `<bdi class="num">\u2212${money(value)}</bdi>`;
+        element.innerHTML = `<bdi class="num" dir="ltr">\u2212${money(value)}</bdi>`;
       } else if (key === 'before') {
-        element.innerHTML = `<bdi class="num">${money(value)}</bdi>`;
+        element.innerHTML = `<bdi class="num" dir="ltr">${money(value)}</bdi>`;
       } else {
         element.textContent = money(value);
       }
     }
   });
 
-  paintRemaining(t.total, paidValue(t.total));
+  paintRemaining(t.grandTotal, paidValue(t.grandTotal));
 
   const switchTotal = root.querySelector('.n-switch-total');
 
   if (switchTotal) {
-    switchTotal.textContent = `${fmt(t.total)} ${currency()}`;
+    switchTotal.textContent = `${fmt(t.grandTotal)} ${currency()}`;
   }
 
   const line = root.querySelector('.n-grand strong');
 
   if (line) {
-    line.textContent = money(t.total);
+    line.textContent = money(t.grandTotal);
   }
 
   /* صف «الحالة» بيتحدّث مع أي تغيير في الخصم أو الأصناف */
   refreshStatusPill(t);
-  refreshCustomerDebtRow(t, paidValue(t.total));
+  refreshCustomerDebtRow(t, paidValue(t.grandTotal));
 
   // إجمالي كل سطر بيتحدّث مع تعديل السعر أو خصم السطر، من غير ما نعيد رسم السطور (عشان الفوكس مايضيعش)
   root.querySelectorAll('.n-cart-line').forEach((element, index) => {
@@ -2722,11 +2763,11 @@ function handleInput(event) {
     paidNow = event.target.value;
 
     const t = totals();
-    const paid = paidValue(t.total);
+    const paid = paidValue(t.grandTotal);
 
     /* الرقم الظاهر = الرقم المحسوب: السيرفر بيرفض paid > total
        (invalid_paid في createSale)، فالخانة بتقف عند إجمالي الفاتورة. */
-    if (numInput(paidNow) > t.total) {
+    if (numInput(paidNow) > t.grandTotal) {
       paidNow = String(paid);
       event.target.value = toLatinDigits(String(paid));
     }
@@ -2737,7 +2778,7 @@ function handleInput(event) {
       paidEl.textContent = money(paid);
     }
 
-    paintRemaining(t.total, paid);
+    paintRemaining(t.grandTotal, paid);
 
     refreshCustomerDebtRow(t, paid);
     refreshStatusPill(t, paid);
