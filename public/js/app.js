@@ -188,7 +188,7 @@ function sidebarHtml(active) {
   return `
     <aside class="sidebar" aria-label="القائمة الرئيسية">
       <div class="brand">
-        <img class="brand-logo" src="/img/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
+        <img class="brand-logo" src="/brand/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
         <div class="brand-copy">
           <span>إدارة المحل والمبيعات</span>
         </div>
@@ -517,7 +517,7 @@ function topbarHtml(active) {
   return `
     <header class="topbar">
       <div class="topbar-brand">
-        <img class="topbar-logo" src="/img/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
+        <img class="topbar-logo" src="/brand/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
       </div>
 
       <div class="topbar-actions">

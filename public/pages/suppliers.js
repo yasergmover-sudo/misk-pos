@@ -238,7 +238,6 @@ function render(container) {
 
       <section class="purchases-panel">
         <div class="purchases-row">
-          <h2>قائمة الموردين</h2>
           ${canEdit ? '<button type="button" class="purchases-action" data-new-supplier>+ مورد جديد</button>' : ''}
         </div>
 
