@@ -223,6 +223,72 @@ function injectStyles() {
       font-weight: 800;
     }
 
+    /* [البند ١١] هيدر العملاء سطر واحد: العنوان + العدد + الزرار */
+    .customers-header {
+      flex-wrap: nowrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .customers-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 0 0 auto;
+      min-width: 0;
+    }
+
+    .customers-header-actions .customers-search {
+      width: 260px;
+      max-width: 38vw;
+      margin: 0;
+    }
+
+    @media (max-width: 600px) {
+      .customers-header-actions {
+        width: 100%;
+      }
+
+      .customers-header-actions .customers-search {
+        width: 100%;
+        max-width: none;
+      }
+    }
+
+    .customers-header-title {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .customers-header-heading {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 800;
+    }
+
+    .customers-header-subtitle {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-secondary, #777);
+    }
+
+    /* الشِل ما يرسمش هيدر مكرر فوق هيدر الشاشة */
+    .page-container:has(.customers-page) .page-head,
+    .page-container:has(.customers-page) .page-heading {
+      display: none;
+    }
+
+    @media (max-width: 600px) {
+      .customers-header {
+        flex-wrap: wrap;
+      }
+    }
+
     .customers-header p {
       margin: 6px 0 0;
       font-size: 13px;
@@ -1171,16 +1237,32 @@ function render() {
     }
   }));
 
+  const subtitleText = `${digits(String(customers.length))} عميل · إجمالي الآجل ${moneyText(totalOutstanding)}`;
+
   mountedContainer.innerHTML = `
     <section class="customers-page" dir="rtl">
 
       <header class="customers-header">
 
-        <button type="button"
-          class="customers-btn customers-btn-primary"
-          data-new>
-          + عميل جديد
-        </button>
+        <div class="customers-header-title">
+          <h1 class="customers-header-heading">العملاء</h1>
+          <p class="customers-header-subtitle" data-role="customers-subtitle">${subtitleText}</p>
+        </div>
+
+        <div class="customers-header-actions">
+          <input type="search"
+            class="customers-search"
+            data-search
+            value="${escapeHtml(search)}"
+            placeholder="ابحث بالاسم أو التليفون"
+            aria-label="ابحث بالاسم أو التليفون">
+
+          <button type="button"
+            class="customers-btn customers-btn-primary"
+            data-new>
+            + عميل جديد
+          </button>
+        </div>
       </header>
 
       ${message ? `
@@ -1192,13 +1274,6 @@ function render() {
       ${renderDetail()}
 
       <section class="customers-panel">
-        <input type="search"
-          class="customers-search"
-          data-search
-          value="${escapeHtml(search)}"
-          placeholder="ابحث بالاسم أو التليفون"
-          aria-label="ابحث بالاسم أو التليفون">
-
         ${list.length ? `
           <div class="customers-table-desktop customers-table-wrap">
             <table class="customers-table">
@@ -1221,7 +1296,7 @@ function render() {
           </div>
         ` : `
           <p class="customers-note">
-            مفيش عملاء. اضغط «+ عميل جديد».
+            مفيش عملاء. اضغط + عميل جديد.
           </p>
         `}
       </section>
