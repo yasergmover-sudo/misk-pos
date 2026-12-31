@@ -1140,3 +1140,216 @@
     transition: none;
   }
 }
+
+/* ── بند ١٣ / ١٤: جرد على السطر + معاينة الحالي ← الجديد + المسح ── */
+
+/* ممنوع display: flex على <td> — بيطلّع الخلية من تخطيط الجدول فتبقى فوق الخلية اللي جنبها */
+.stock-actions-cell {
+  white-space: nowrap;
+}
+
+.stock-actions-cell .stock-row-adjust {
+  vertical-align: middle;
+  margin-inline-end: 6px;
+}
+
+.stock-actions-cell .stock-menu-trigger {
+  vertical-align: middle;
+}
+
+.stock-row-adjust {
+  min-height: 44px;
+  font-size: 12px;
+  line-height: 1.2;
+  padding: 0 10px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.stock-row-adjust:hover {
+  border-color: var(--c1, #75551b);
+}
+
+.stock-adjust-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2, #f6f4ef);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.stock-adjust-preview .stock-numeric {
+  font-size: 15px;
+}
+
+.stock-adjust-arrow {
+  font-weight: 700;
+  color: var(--text-muted, #7a7266);
+}
+
+.stock-adjust-same {
+  margin-inline-start: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted, #7a7266);
+}
+
+.stock-scan-miss {
+  color: #c0392b;
+  font-size: 12px;
+  font-weight: 700;
+  margin-inline-start: 8px;
+}
+
+.stock-scan-miss[hidden] {
+  display: none;
+}
+
+.stock-table tr.is-selected,
+.stock-mobile-card.is-selected {
+  outline: 2px solid var(--c1, #75551b);
+  outline-offset: -2px;
+  background: rgba(117, 85, 27, 0.07);
+}
+
+/* ── سكرول أفقي على ١٠٢٤: الـmin-width بتاع الجدول كان بيطلع للآباء ── */
+.stock-page,
+.stock-table-panel,
+.stock-table-scroll {
+  min-width: 0;
+}
+
+/* الحاوية .stock-page جريد، وعناصر الجريد min-width: auto — فالسطر اللي جوه
+   كان بيمدّ اللوحة لـ914 ويدفعها لبره. ده اللي كان بيعمل سكرول أفقي على 1024. */
+.stock-page {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stock-page > [data-stock-panel] {
+  min-width: 0;
+}
+
+.stock-toolbar,
+.stock-table-panel,
+.stock-table-scroll {
+  min-width: 0;
+}
+
+
+/* الجدول يدخل في عرضه على 1024 من غير سكرول جوه: مسافات الخلايا أضيق،
+   عمود الحجم رقم بس، وزرار «جرد/تعديل» أضيق. الخط زي ما هو 12 وأكبر. */
+.stock-table th,
+.stock-table td {
+  padding: 8px 4px;
+}
+
+.stock-table .stock-product-cell {
+  padding-inline-start: 8px;
+}
+
+.stock-row-adjust {
+  padding: 0 6px;
+  flex: 0 0 auto;
+}
+
+
+
+.stock-table .stock-thumb,
+.stock-table .stock-product-cell img {
+  width: 30px;
+  height: 34px;
+}
+
+/* سقف لعمود الصنف عشان الجدول يدخل في 717px على 1024 (الاسم بيلف سطرين) */
+.stock-table .stock-product-cell {
+  max-width: 230px;
+}
+
+.stock-table {
+  min-width: 700px;
+}
+
+/* آخر 60px: مسافات أضيق وعمود الحالة والصلاحية على قد محتواهم */
+.stock-table th,
+.stock-table td {
+  padding: 10px 8px;
+}
+
+.stock-table .stock-product-cell {
+  max-width: 240px;
+  padding-inline-start: 10px;
+}
+
+.stock-actions-cell .stock-row-adjust {
+  margin-inline-end: 2px;
+}
+
+/* أعمدة الحالة والصلاحية على قد محتواهم بالظبط */
+.stock-table th:nth-child(7),
+.stock-table td:nth-child(7) {
+  width: 58px;
+}
+
+.stock-table th:nth-child(6),
+.stock-table td:nth-child(6) {
+  width: 52px;
+}
+
+.stock-table .stock-product-cell {
+  max-width: 240px;
+}
+
+.stock-drawer-edit {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* آخر ضبط: الطاولة تدخل 717 وهي مرتاحة — الحجم 72 والاسم 230 والمسافات 10/6 */
+.stock-table th,
+.stock-table td {
+  padding: 10px 6px;
+}
+
+.stock-actions-cell {
+  padding-inline: 4px !important;
+}
+
+.stock-table .stock-product-cell {
+  max-width: 230px;
+}
+
+.stock-table th:nth-child(2),
+.stock-table td:nth-child(2) {
+  width: 72px;
+}
+
+/* عمود الحالة على قد الشيب بالظبط، وزرار الإجراءات 72 */
+.stock-table td:has(.stock-status),
+.stock-table th:nth-child(7) {
+  width: 60px;
+}
+
+.stock-table .stock-actions-cell {
+  width: 76px;
+}
+
+/* على 1024 الشاشة ضيقة: نقلل هامش الصفحة بدل ما نعصر الأعمدة */
+@media (max-width: 1100px) {
+  .page-container:has(.stock-page) {
+    padding-inline: 4px;
+  }
+}

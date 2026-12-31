@@ -295,7 +295,7 @@ function renderBalance(products) {
           <thead>
             <tr>
               <th scope="col">الصنف</th>
-              <th scope="col">الماركة/التصنيف</th>
+
               ${showSize ? '<th scope="col">الحجم (مل)</th>' : ''}
               ${managerAccess ? '<th scope="col">التكلفة</th>' : ''}
               <th scope="col">سعر البيع</th>
@@ -314,7 +314,7 @@ function renderBalance(products) {
                   <td class="stock-product-cell">
                     ${renderProductIdentity(product)}
                   </td>
-                  <td>${escapeHtml(product.category || 'بدون تصنيف')}</td>
+
                   ${showSize ? `<td class="stock-numeric">${product.size_ml == null ? '—' : formatNumber(product.size_ml)}</td>` : ''}
                   ${managerAccess ? `
                     <td class="stock-numeric">${formatMoney(numberValue(product.avg_cost) > 0 ? product.avg_cost : product.cost_per_unit)}</td>
@@ -330,7 +330,12 @@ function renderBalance(products) {
                     <span class="stock-status ${status.key}">${status.label}</span>
                   </td>
                   <td class="stock-actions-cell">
-                    ${renderMenu(product)}
+                    <button
+                      type="button"
+                      class="stock-row-adjust"
+                      data-stock-action="adjust"
+                      data-product-id="${escapeHtml(product.id)}"
+                    >جرد/تعديل</button>
                   </td>
                 </tr>
               `;
@@ -733,9 +738,6 @@ function renderMenu(product) {
         <button type="button" data-stock-action="details" data-product-id="${id}">
           تفاصيل وحركة
         </button>
-        <button type="button" data-stock-action="adjust" data-product-id="${id}">
-          جرد/تعديل
-        </button>
       </span>
     </span>
   `;
@@ -754,7 +756,12 @@ function renderTableRows(products) {
         <td class="stock-numeric">${formatMoney(product.cost_per_unit)}</td>
       ` : ''}
       <td class="stock-actions-cell">
-        ${renderMenu(product)}
+        <button
+          type="button"
+          class="stock-row-adjust"
+          data-stock-action="adjust"
+          data-product-id="${escapeHtml(product.id)}"
+        >جرد/تعديل</button>
       </td>
     </tr>
   `).join('');
@@ -870,6 +877,8 @@ function render(container) {
               autocomplete="off"
             >
           </label>
+
+          <span class="stock-scan-miss" data-stock-scan-miss role="status" hidden></span>
 
           <label class="stock-category">
             <span class="stock-visually-hidden">اختيار التصنيف</span>
@@ -1283,7 +1292,13 @@ function drawerMarkup(product, initialTab) {
           data-stock-close
           aria-label="إغلاق"
         >×</button>
-      </header>
+        <button
+        type="button"
+        class="stock-drawer-edit"
+        data-stock-action="edit"
+        data-product-id="${escapeHtml(product.id)}"
+      >تعديل صنف</button>
+    </header>
 
       <div class="stock-drawer-body">
         <div class="stock-detail-stats">
@@ -1329,6 +1344,8 @@ function drawerMarkup(product, initialTab) {
 
           <form class="stock-adjust-form" data-stock-adjust-form>
             <p>اكتب الرصيد الفعلي بعد الجرد. لازم تسجل سبب التعديل عشان يظهر في سجل الحركة.</p>
+
+            <p class="stock-adjust-preview" data-stock-adjust-preview aria-live="polite"></p>
 
             <div class="stock-form-field">
               <label for="stock-new-qty">الرصيد الفعلي بعد الجرد</label>
@@ -1459,6 +1476,13 @@ async function openProductDetails(product, initialTab = 'details') {
       `;
     });
 
+  form.dataset.currentQty = String(product.stock_qty);
+
+  const qtyField = form.querySelector('[data-field="new-qty"]');
+  qtyField?.addEventListener('input', updateAdjustPreview);
+
+  updateAdjustPreview();
+
   form.addEventListener('submit', event => {
     saveAdjustment(event, product, form);
   });
@@ -1473,6 +1497,136 @@ function adjustmentErrorMessage(code, status) {
   };
 
   return messages[code] || `تعذّر حفظ التعديل (${status}).`;
+}
+
+
+/* ── بند ١٣: المسح يختار السطر ويوريك الحالي ← الجديد، والحالة بتفضل بعد الحفظ ── */
+
+let scanBuffer = '';
+let scanTimer = null;
+const SCAN_IDLE_MS = 120;
+
+function clearScanMiss() {
+  const miss = mountedContainer?.querySelector('[data-stock-scan-miss]');
+  if (!miss) return;
+  miss.hidden = true;
+  miss.textContent = '';
+}
+
+function showScanMiss() {
+  const miss = mountedContainer?.querySelector('[data-stock-scan-miss]');
+  if (!miss) return;
+  miss.textContent = 'مفيش صنف بالباركود ده';
+  miss.hidden = false;
+}
+
+function selectStockRow(productId) {
+  const container = mountedContainer;
+  if (!container) return;
+
+  container.querySelectorAll('[data-product-row].is-selected, [data-product-card].is-selected')
+    .forEach(el => {
+      el.classList.remove('is-selected');
+      el.removeAttribute('aria-selected');
+    });
+
+  const safeId = String(productId).replace(/["\\]/g, '\\$&');
+  const row = container.querySelector(
+    `[data-product-row="${safeId}"], [data-product-card="${safeId}"]`
+  );
+
+  if (!row) return;
+
+  row.classList.add('is-selected');
+  row.setAttribute('aria-selected', 'true');
+  row.scrollIntoView({ block: 'center' });
+}
+
+function updateAdjustPreview() {
+  const form = mountedContainer?.querySelector('[data-stock-adjust-form]');
+  if (!form) return;
+
+  const box = form.querySelector('[data-stock-adjust-preview]');
+  if (!box) return;
+
+  const current = numberValue(form.dataset.currentQty);
+  const input = form.querySelector('[data-field="new-qty"]');
+  const next = input ? parseNum(input.value) : NaN;
+
+  const currentText = `<bdi class="stock-numeric">${escapeHtml(formatNumber(current))}</bdi>`;
+
+  if (!Number.isFinite(next)) {
+    box.innerHTML = `الحالي ${currentText}`;
+    return;
+  }
+
+  const nextText = `<bdi class="stock-numeric">${escapeHtml(formatNumber(next))}</bdi>`;
+  const same = next === current
+    ? '<span class="stock-adjust-same">نفس الرصيد</span>'
+    : '';
+
+  box.innerHTML = `الحالي ${currentText} <span class="stock-adjust-arrow" aria-hidden="true">←</span> الجديد ${nextText} ${same}`;
+}
+
+function flushScanBuffer() {
+  const code = scanBuffer.trim();
+  scanBuffer = '';
+
+  if (scanTimer) {
+    clearTimeout(scanTimer);
+    scanTimer = null;
+  }
+
+  if (!code) return;
+
+  const product = (currentProducts || []).find(
+    item => String(item.barcode || '') === code
+  );
+
+  if (!product) {
+    showScanMiss();
+    return;
+  }
+
+  clearScanMiss();
+  selectStockRow(product.id);
+
+  openProductDetails(product, 'adjust').then(() => {
+    const form = mountedContainer?.querySelector('[data-stock-adjust-form]');
+    const input = form?.querySelector('[data-field="new-qty"]');
+
+    if (input) {
+      input.focus();
+      if (typeof input.select === 'function') input.select();
+    }
+
+    updateAdjustPreview();
+  });
+}
+
+function handleStockScanKeydown(event) {
+  if (!mountedContainer) return;
+
+  if (event.key === 'Enter') {
+    if (scanBuffer) {
+      event.preventDefault();
+      event.stopPropagation();
+      flushScanBuffer();
+    }
+    return;
+  }
+
+  if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
+
+  const target = event.target;
+  if (target && target.matches && target.matches('input, textarea, select, [contenteditable="true"]')) {
+    return;
+  }
+
+  scanBuffer += event.key;
+
+  if (scanTimer) clearTimeout(scanTimer);
+  scanTimer = setTimeout(flushScanBuffer, SCAN_IDLE_MS);
 }
 
 async function saveAdjustment(event, product, form) {
@@ -1529,10 +1683,32 @@ async function saveAdjustment(event, product, form) {
       throw new Error(adjustmentErrorMessage(code, response.status));
     }
 
+    const keepQuery = currentQuery;
+    const keepTab = currentTab;
+    const keepCategory = currentCategory;
+    const keepPageY = window.scrollY;
+    const scrollWrap = mountedContainer?.querySelector('.stock-table-scroll');
+    const keepTableY = scrollWrap ? scrollWrap.scrollTop : 0;
+
     await refresh(mountedContainer);
     movementsCache = null;
     adjustmentIdempotencyKey = null;
     closeDrawer();
+
+    currentQuery = keepQuery;
+    currentTab = keepTab;
+    currentCategory = keepCategory;
+
+    const search = mountedContainer?.querySelector('[data-stock-search]');
+    if (search && search.value !== keepQuery) {
+      search.value = keepQuery;
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    window.scrollTo(0, keepPageY);
+
+    const wrapAfter = mountedContainer?.querySelector('.stock-table-scroll');
+    if (wrapAfter) wrapAfter.scrollTop = keepTableY;
   } catch (error) {
     errorElement.textContent = error.message || 'تعذّر حفظ التعديل.';
   } finally {
@@ -2197,6 +2373,7 @@ function attachEvents(container) {
 
   document.addEventListener('pointerdown', handleDocumentPointerDown);
   document.addEventListener('keydown', handleDocumentKeyDown);
+  document.addEventListener('keydown', handleStockScanKeydown, true);
 }
 
 function detachEvents(container) {
@@ -2220,6 +2397,12 @@ function detachEvents(container) {
   document.removeEventListener(
     'keydown',
     handleDocumentKeyDown
+  );
+
+  document.removeEventListener(
+    'keydown',
+    handleStockScanKeydown,
+    true
   );
 }
 
