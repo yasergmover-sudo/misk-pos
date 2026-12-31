@@ -218,6 +218,16 @@ function productCard(product) {
           </span>
         </span>
       </button>
+
+      ${Number(product.pack_factor) > 0 && String(product.pack_unit || '').trim() ? `
+        <button type="button"
+          class="n-pack-action"
+          data-action="add-item"
+          data-product-id="${esc(product.id)}"
+          data-unit="pack">
+          ${esc(product.pack_unit)} · ${fmt(product.pack_price)} ${esc(currency())}
+        </button>
+      ` : ''}
     </article>
   `;
 }
