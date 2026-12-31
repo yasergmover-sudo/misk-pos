@@ -581,7 +581,9 @@ input,
 [data-shift-summary] {
   display: grid;
   gap: 14px;
-  min-width: min(420px, 78vw);
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 [data-shift-summary] h2 {
