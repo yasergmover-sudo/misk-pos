@@ -81,7 +81,7 @@
 
 .expenses-total-card small {
   color: var(--muted, #777181);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .expenses-card {
@@ -113,7 +113,7 @@
   border-radius: 8px;
   background: var(--surface-2, #f2eff6);
   color: var(--muted, #777181);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -293,7 +293,7 @@
 
 .expenses-time {
   color: var(--muted, #777181);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -328,7 +328,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--danger, #d74747);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   transition: none;
 }
@@ -348,7 +348,7 @@
 .expenses-delete-confirm span {
   width: 100%;
   color: var(--danger, #c53c3c);
-  font-size: 11px;
+  font-size: 12px;
   text-align: right;
 }
 
@@ -357,7 +357,7 @@
   min-height: 30px;
   padding: 4px 10px;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -541,7 +541,7 @@
   border: 1px solid var(--border, #e5e0eb);
   background: var(--surface-2, #f5f2fb);
   color: var(--muted, #777181);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.5;
   vertical-align: middle;

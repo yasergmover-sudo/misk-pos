@@ -20,7 +20,7 @@ html[data-theme="dawn"] {
   --t-body: 15px;
   --t-sm: 13.5px;
   --t-label: 13px;
-  --t-micro: 11.5px;
+  --t-micro: 12px;
 }
 
 html,
@@ -1308,7 +1308,7 @@ table tbody tr {
   display: flex;
   justify-content: space-between;
   color: var(--text-soft);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1338,7 +1338,7 @@ table tbody tr {
 
 .settings-preview-item-qty {
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .settings-preview-item-amount {
@@ -1516,7 +1516,7 @@ table tbody tr {
 
 .dash-day-summary-note {
   color: var(--text-soft);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1548,7 +1548,7 @@ table tbody tr {
 .dash-products-table th {
   padding: 6px 8px;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   text-align: right;
   background: var(--surface-2);

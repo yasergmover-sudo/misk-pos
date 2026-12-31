@@ -45,6 +45,17 @@ const ASSET_VERSION = '28';
 
 const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 
+// أسماء مختصرة لشريط الموبايل بس — نفس الكلمة المستخدمة في البرنامج، مش مصطلح جديد.
+// الطويلة «الفواتير والمرتجعات» و«لوحة التحكم» مش بتفوت في خانة واحدة على 12px.
+const MOBILE_LABELS = {
+  dashboard: 'التحكم',
+  invoices: 'الفواتير'
+};
+
+function mobileLabel(route) {
+  return MOBILE_LABELS[route.id] || route.label;
+}
+
 const PAGES = {
   dashboard: () => import('/pages/dashboard.js'),
   sale: () => import('/pages/sale.js'),
@@ -140,6 +151,7 @@ function iconTile(icon, className = '') {
 function routeButton(route, active, mobile = false) {
   const current = active === route.id;
   const iconSize = mobile ? 22 : 26;
+  const label = mobile ? mobileLabel(route) : route.label;
 
   return `
     <button
@@ -147,12 +159,12 @@ function routeButton(route, active, mobile = false) {
       class="${mobile ? 'mobile-nav-item' : 'nav-item'}"
       data-route="${route.id}"
       ${current ? 'aria-current="page"' : ''}
-      aria-label="${escapeHtml(route.label)}"
+      aria-label="${escapeHtml(label)}"
     >
       <span class="ico-tile" aria-hidden="true">
         ${menuIcon(route.id, iconSize)}
       </span>
-      <span>${escapeHtml(route.label)}</span>
+      <span>${escapeHtml(label)}</span>
     </button>
   `;
 }

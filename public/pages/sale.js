@@ -1550,6 +1550,14 @@ function processScan(code) {
 function handleEscapeKey(event) {
   if (event.key !== 'Escape') return;
 
+  const sheet = document.querySelector('[data-shortcuts-backdrop]:not([hidden])');
+
+  if (sheet) {
+    event.stopPropagation();
+    closeShortcuts();
+    return;
+  }
+
   handleEscape(event);
 }
 
@@ -2846,8 +2854,72 @@ function handleEscape(event) {
   }
 }
 
-function handleKeydown(event) {
+function shortcutsSheetHtml() {
+  return `
+    <div class="n-shortcuts-backdrop" data-shortcuts-backdrop hidden>
+      <section class="n-shortcuts-sheet" data-shortcuts role="dialog" aria-modal="true"
+        aria-labelledby="shortcutsTitle" tabindex="-1">
+        <h2 id="shortcutsTitle">اختصارات الكيبورد</h2>
+        <ul>
+          <li><kbd>F1</kbd><span>مساعدة</span></li>
+          <li><kbd>F2</kbd><span>حفظ</span></li>
+          <li><kbd>F3</kbd><span>تفريغ</span></li>
+          <li><kbd>F4</kbd><span>باركود</span></li>
+          <li><kbd>F5</kbd><span>بحث</span></li>
+          <li><kbd>F6</kbd><span>تبديل نوع البيع</span></li>
+        </ul>
+        <button type="button" class="n-shortcuts-close" data-shortcuts-close>إغلاق</button>
+      </section>
+    </div>
+  `;
+}
+
+function openShortcuts() {
   if (!root) return;
+
+  let backdrop = root.querySelector('[data-shortcuts-backdrop]');
+
+  if (!backdrop) {
+    root.insertAdjacentHTML('beforeend', shortcutsSheetHtml());
+    backdrop = root.querySelector('[data-shortcuts-backdrop]');
+  }
+
+  if (!backdrop) return;
+
+  backdrop.hidden = false;
+
+  const sheet = backdrop.querySelector('[data-shortcuts]');
+  const closeButton = sheet?.querySelector('[data-shortcuts-close]');
+
+  if (closeButton) closeButton.focus();
+  else sheet?.focus();
+}
+
+function closeShortcuts() {
+  const backdrop = root.querySelector('[data-shortcuts-backdrop]');
+  if (!backdrop) return;
+
+  backdrop.hidden = true;
+
+  const search = root.querySelector('[data-field="search"]');
+  if (search) search.focus();
+}
+
+document.addEventListener('click', event => {
+  if (!root || !root.isConnected) return;
+
+  if (event.target.closest('[data-shortcuts-close]')) {
+    closeShortcuts();
+    return;
+  }
+
+  if (event.target.matches('[data-shortcuts-backdrop]')) {
+    closeShortcuts();
+  }
+});
+
+function handleKeydown(event) {
+  if (!root || !root.isConnected) return;
 
   const target = event.target;
   const field = target?.dataset?.field;
@@ -2876,6 +2948,26 @@ function handleKeydown(event) {
   ) {
     event.preventDefault();
     handleBarcode(target.value);
+    return;
+  }
+
+  if (event.key === 'F1') {
+    event.preventDefault();
+
+    const backdrop = root.querySelector('[data-shortcuts-backdrop]');
+
+    if (backdrop && !backdrop.hidden) closeShortcuts();
+    else openShortcuts();
+
+    return;
+  }
+
+  if (event.key === 'F6') {
+    event.preventDefault();
+
+    const other = root.querySelector('[data-action="mode"]:not(.active)');
+    other?.click();
+
     return;
   }
 
@@ -2975,7 +3067,7 @@ export async function mount(container, state) {
   root.addEventListener('click', handleClick);
   root.addEventListener('input', handleInput);
   root.addEventListener('change', handleChange);
-  root.addEventListener('keydown', handleKeydown);
+  document.addEventListener('keydown', handleKeydown);
   document.addEventListener('keydown', handleScanKeydown, true);
   document.addEventListener('keydown', handleEscapeKey, true);
 
@@ -3029,6 +3121,8 @@ export async function mount(container, state) {
         </button>
       </section>
     `;
+
+    root.insertAdjacentHTML('beforeend', shortcutsSheetHtml());
   }
 }
 
@@ -3039,7 +3133,7 @@ export function unmount() {
     root.removeEventListener('click', handleClick);
     root.removeEventListener('input', handleInput);
     root.removeEventListener('change', handleChange);
-    root.removeEventListener('keydown', handleKeydown);
+    document.removeEventListener('keydown', handleKeydown);
     root.innerHTML = '';
   }
 

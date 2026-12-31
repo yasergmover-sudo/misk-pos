@@ -65,7 +65,7 @@
 
 .dash-kpi-note {
   color: var(--text-soft);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .dash-panel {
@@ -183,7 +183,7 @@
 
 .sales-chart-label {
   color: var(--text-soft);
-  font-size: 10px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -199,7 +199,7 @@
   gap: 10px 18px;
   margin-top: 13px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .sales-chart-legend > span {
@@ -275,7 +275,7 @@
 .dash-stock-product span,
 .dash-sale-meta time {
   color: var(--text-soft);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .dash-sale-total {
@@ -383,12 +383,12 @@
   }
 
   .sales-chart-label {
-    font-size: 9px;
+    font-size: 12px;
   }
 
   .dash-panel-value {
     max-width: 48%;
-    font-size: 11px;
+    font-size: 12px;
   }
 }
 
@@ -417,14 +417,14 @@
   }
 
   .sales-chart-legend {
-    font-size: 10px;
+    font-size: 12px;
   }
 }
 
 /* تسميات التواريخ تحت الشارت كانت بتتقص من تحت */
 .sales-chart-column .sales-chart-label {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.7;
   padding-top: 2px;
   overflow: visible;
@@ -436,7 +436,7 @@
 
 @media (max-width: 760px) {
   .sales-chart-column .sales-chart-label {
-    font-size: 9px;
+    font-size: 12px;
     line-height: 1.7;
   }
 }

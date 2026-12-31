@@ -167,7 +167,7 @@
   gap: 5px 12px;
   margin: 0 0 12px;
   color: var(--text-soft);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.8;
 }
 
@@ -178,7 +178,7 @@
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-body);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -289,7 +289,7 @@
   min-width: 0;
   margin: 0;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -311,7 +311,7 @@
 
 .n-pcard-unit {
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .n-chips {
@@ -333,7 +333,7 @@
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 99px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -363,7 +363,7 @@
   margin-top: 0;
   overflow: hidden;
   color: var(--text-soft);
-  font-size: 10.5px;
+  font-size: 12px;
   line-height: 1.5;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -386,7 +386,7 @@
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 9px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
@@ -454,7 +454,7 @@
   flex-direction: column;
   gap: 3px;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.7;
 }
 
@@ -609,7 +609,7 @@
   background: color-mix(in srgb, var(--c1) 10%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--c1) 25%, var(--border));
   border-radius: 99px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -661,7 +661,7 @@
   background: transparent;
   border: 1px solid transparent;
   border-radius: 7px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 800;
   white-space: nowrap;
   cursor: pointer;
@@ -831,7 +831,7 @@
 
 .n-line-discount span {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .n-cart-line-total {
@@ -981,7 +981,7 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 7px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
@@ -1203,7 +1203,7 @@
 
 .sale-saved-item span {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .sale-saved-item strong {
@@ -1241,7 +1241,7 @@
 
   .n-mode-switch button {
     padding-inline: 7px;
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .n-pgrid {
@@ -1342,7 +1342,7 @@
   .n-shortcuts {
     gap: 4px 12px;
     margin-bottom: 10px;
-    font-size: 11.5px;
+    font-size: 12px;
   }
 
   .n-pgrid {
@@ -1362,7 +1362,7 @@
   }
 
   .n-pcard-meta {
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .n-pcard-price {
@@ -1370,12 +1370,12 @@
   }
 
   .n-pcard-unit {
-    font-size: 10.5px;
+    font-size: 12px;
   }
 
   .n-chip {
     padding: 2.5px 8px;
-    font-size: 10.5px;
+    font-size: 12px;
   }
 
   .n-pcard-footer {
@@ -1480,7 +1480,7 @@
     color: var(--c1);
     background: var(--surface);
     border-radius: 50%;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 800;
   }
 
@@ -1489,7 +1489,7 @@
     min-width: max-content;
     overflow: visible;
     white-space: nowrap;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
   }
 
@@ -1684,11 +1684,11 @@
   }
 
   .n-switch-label {
-    font-size: 10.5px;
+    font-size: 12px;
   }
 
   .n-switch-total {
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .n-switch-count.is-zero {
@@ -3643,4 +3643,71 @@ body:has(.sale-page) .topbar .icon-btn {
 
 .sale-page .n-cart-bottom .totals {
   padding-block: 4px;
+}
+
+/* اختصارات الكيبورد (F1) — شيت عايم مش بيغطي زرار الحفظ */
+.n-shortcuts-backdrop {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  pointer-events: none;
+  z-index: 60;
+}
+
+.n-shortcuts-backdrop[hidden] {
+  display: none;
+}
+
+.n-shortcuts-sheet {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 260px);
+  overflow: auto;
+  pointer-events: auto;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #d0d5dd);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  z-index: 61;
+}
+
+.n-shortcuts-sheet h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.n-shortcuts-sheet ul {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.n-shortcuts-sheet li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.n-shortcuts-sheet kbd {
+  min-width: 36px;
+  text-align: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d0d5dd);
+  font-size: 12px;
+}
+
+.n-shortcuts-close {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 13px;
+  cursor: pointer;
 }

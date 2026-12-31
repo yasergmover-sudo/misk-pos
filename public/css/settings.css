@@ -570,7 +570,7 @@
 .settings-receipt-paper p {
   margin: 6px 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.8;
   overflow-wrap: anywhere;
 }
@@ -582,7 +582,7 @@
 
 .settings-receipt-placeholder {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 2;
 }
 
