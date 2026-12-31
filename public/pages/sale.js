@@ -206,7 +206,14 @@ function productCard(product) {
 
   const thumb = product.image_key && product.rev
     ? `<span class="n-pcard-thumb"><img src="/img/${encodeURIComponent(product.id)}?v=${encodeURIComponent(product.rev)}" alt="" loading="lazy" width="64" height="64"></span>`
-    : `<span class="n-pcard-thumb n-pcard-thumb--mono" aria-hidden="true">${esc(initials)}</span>`;
+    : `<span class="n-pcard-thumb n-pcard-thumb--mono" aria-hidden="true">
+         <svg viewBox="0 0 24 24" width="26" height="26" fill="none"
+           stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+           <path d="M9.6 2.6h4.8v2.6a2.4 2.4 0 0 1-.6 1.6l-.6.7a2.4 2.4 0 0 0-.6 1.6v.4"></path>
+           <rect x="6.6" y="9.4" width="10.8" height="12" rx="3.2"></rect>
+           <path d="M9.2 13.2h5.6"></path>
+         </svg>
+       </span>`;
 
   return `
     <article class="n-pcard ${added ? 'is-added' : ''}"
@@ -377,7 +384,7 @@ function renderBottleBuilder() {
             inputmode="decimal"
             dir="ltr"
             data-field="oil-grams"
-            value="١٠">
+            value="10">
         </label>
 
         <label class="sale-field">
@@ -396,7 +403,7 @@ function renderBottleBuilder() {
             inputmode="decimal"
             dir="ltr"
             data-field="alcohol-grams"
-            value="٠">
+            value="0">
         </label>
 
         <label class="sale-field">
@@ -405,7 +412,7 @@ function renderBottleBuilder() {
             inputmode="decimal"
             dir="ltr"
             data-field="bottle-price"
-            value="٠">
+            value="0">
         </label>
       </div>
 
@@ -686,6 +693,13 @@ function quickPaymentValues(total) {
   );
 }
 
+/* سطر «عليه»: الرقم الجديد بس، وتحته الفرق بالزيادة أو النقصان */
+function debtDeltaText(delta) {
+  const value = roundMoney(Number(delta) || 0);
+  const sign = value < 0 ? '-' : '+';
+  return `<bdi dir="ltr">${sign}${fmt(Math.abs(value))}</bdi> من الفاتورة دي`;
+}
+
 function renderDeferredPayment(t) {
   const paid = paidValue(t.total);
   const remaining = roundMoney(Math.max(0, t.total - paid));
@@ -709,7 +723,7 @@ function renderDeferredPayment(t) {
           dir="ltr"
           data-field="paid-now"
           value="${esc(toLatinDigits(String(paidNow || paid)))}"
-          placeholder="٠">
+          placeholder="0">
       </div>
 
       <button type="button"
@@ -734,9 +748,10 @@ function renderDeferredPayment(t) {
       </div>
 
       ${showDebt ? `
-        <div class="n-sum-row n-customer-debt">
-          <span>عليه</span>
-          <strong data-total="customer-debt">${money(customerBalance)} → ${money(customerBalance + remaining)}</strong>
+        <div class="n-customer-debt">
+          <span class="n-debt-label">عليه</span>
+          <strong class="n-debt-value" data-total="customer-debt">${money(customerBalance + remaining)}</strong>
+          <span class="n-debt-delta" data-total="debt-delta">${debtDeltaText(remaining)}</span>
         </div>
       ` : ''}
     </div>
@@ -751,15 +766,18 @@ function refreshCustomerDebtRow(t, paid) {
   const cid = String(customerId || '').trim();
   const customer = cid ? customers().find(c => String(c.id) === cid) : null;
   const left = roundMoney(Math.max(0, t.total - paid));
-  const row = root.querySelector('.n-sum-row.n-customer-debt');
+  const row = root.querySelector('.n-customer-debt');
 
   if (customer && left > 0) {
     const balance = Number(customer.balance || 0);
-    const text = `${money(balance)} → ${money(balance + left)}`;
+    const total = money(balance + left);
+    const delta = debtDeltaText(left);
 
     if (row) {
       const value = row.querySelector('[data-total="customer-debt"]');
-      if (value) value.textContent = text;
+      const diff = row.querySelector('[data-total="debt-delta"]');
+      if (value) value.textContent = total;
+      if (diff) diff.innerHTML = delta;
       return;
     }
 
@@ -767,16 +785,23 @@ function refreshCustomerDebtRow(t, paid) {
     if (!host) return;
 
     const created = document.createElement('div');
-    created.className = 'n-sum-row n-customer-debt';
+    created.className = 'n-customer-debt';
 
     const label = document.createElement('span');
+    label.className = 'n-debt-label';
     label.textContent = 'عليه';
 
     const value = document.createElement('strong');
+    value.className = 'n-debt-value';
     value.dataset.total = 'customer-debt';
-    value.textContent = text;
+    value.textContent = total;
 
-    created.append(label, value);
+    const diff = document.createElement('span');
+    diff.className = 'n-debt-delta';
+    diff.dataset.total = 'debt-delta';
+    diff.innerHTML = delta;
+
+    created.append(label, value, diff);
     host.appendChild(created);
     return;
   }

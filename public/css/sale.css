@@ -2517,21 +2517,39 @@
    صف زي .n-sum-row بس بلون تحذيري هادي.
    ============================================================ */
 
-.sale-page .n-sum-row.n-customer-debt {
+/* «عليه» فوق، الرقم الجديد كبير تحتها، والفرق سطر صغير تحته — من غير سهم */
+.sale-page .n-customer-debt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
   border-top: 1px dashed var(--border);
-  padding-top: 6px;
+  padding-top: 7px;
   margin-top: 4px;
   color: var(--tone-warn-ink, var(--warning));
 }
 
-.sale-page .n-sum-row.n-customer-debt span {
+.sale-page .n-customer-debt .n-debt-label {
   color: var(--tone-warn-ink, var(--warning));
+  font-size: 14px;
   font-weight: 700;
+  line-height: 1.45;
 }
 
-.sale-page .n-sum-row.n-customer-debt strong {
+.sale-page .n-customer-debt .n-debt-value {
   color: var(--tone-warn-ink, var(--warning));
+  font-size: 22px;
   font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sale-page .n-customer-debt .n-debt-delta {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -2562,4 +2580,14 @@
 .sale-page .n-cart-customer select {
   width: 100%;
   max-width: none;
+}
+
+/* ============================================================
+   كارت الصنف بدون صورة: أيقونة زجاجة باهتة بدل دايرة الحرفين
+   ============================================================ */
+
+.sale-page .n-pcard-thumb--mono svg {
+  display: block;
+  color: var(--text-muted);
+  opacity: .55;
 }
