@@ -206,15 +206,21 @@ function productCard(product) {
           ${esc(productName(product))}
         </strong>
 
-        ${String(product.category || '').trim() ? `
-          <span class="n-pcard-meta">
-            الماركة/التصنيف: ${esc(product.category)}
-          </span>
-        ` : ''}
-
         ${Number(product.size_ml) > 0 ? `
           <span class="n-pcard-meta">
             الحجم: ${fmt(product.size_ml)} مل
+          </span>
+        ` : ''}
+
+        ${String(product.manufacturer || '').trim() ? `
+          <span class="n-pcard-meta">
+            الشركة المصنعة: ${esc(product.manufacturer)}
+          </span>
+        ` : ''}
+
+        ${String(product.category || '').trim() ? `
+          <span class="n-pcard-meta">
+            الماركة/التصنيف: ${esc(product.category)}
           </span>
         ` : ''}
 
@@ -271,13 +277,12 @@ function renderProducts(list = null) {
   }
 
   return `
-    <div class="n-pgrid" data-role="products-grid">
+    <div class="n-pgrid" data-role="products-grid"
+      style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:12px;align-items:stretch">
       ${shown.map(productCard).join('')}
     </div>
   `;
 }
-
-/* أدوات البحث والباركود */
 
 function renderTools() {
   return `
@@ -321,15 +326,15 @@ function renderTools() {
     </div>
 
     <div class="n-shortcuts">
+      <span><kbd>F1</kbd> مساعدة</span>
       <span><kbd>F2</kbd> حفظ</span>
       <span><kbd>F3</kbd> تفريغ</span>
       <span><kbd>F4</kbd> باركود</span>
       <span><kbd>F5</kbd> بحث</span>
+      <span><kbd>F6</kbd> تبديل نوع البيع</span>
     </div>
   `;
 }
-
-/* لوحة تركيب الزجاجة */
 
 function renderBottleBuilder() {
   const oils = oilProducts();
