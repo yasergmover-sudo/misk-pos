@@ -748,6 +748,32 @@ function refreshStatusPill(t, paid) {
   pill.className = `n-status-pill is-${status.tone}`;
 }
 
+/* [البند ٧] عدّاد الأصناف والقطع — جمع عربي صح: ١ صنف · ٢ صنفين · ٣-١٠ أصناف · ١١+ صنف */
+
+function plural(count, one, two, few, many) {
+  const n = Math.abs(Number(count) || 0);
+
+  if (n === 1) return one;
+  if (n === 2) return two;
+  if (n >= 3 && n <= 10) return few;
+
+  return many;
+}
+
+function cartCountText() {
+  const items = Array.isArray(cart) ? cart : [];
+  const lines = items.length;
+  const pieces = items.reduce(
+    (sum, line) => sum + (Number(line.qty) || 0) * (Number(line.factor) || 1),
+    0
+  );
+
+  const linesText = `${fmtQty(lines)} ${plural(lines, 'صنف', 'صنفين', 'أصناف', 'صنف')}`;
+  const piecesText = `${fmtQty(pieces)} ${plural(pieces, 'قطعة', 'قطعتين', 'قطع', 'قطعة')}`;
+
+  return `${linesText} · ${piecesText}`;
+}
+
 function renderTotals() {
   const t = totals();
   const cartItems = Array.isArray(cart) ? cart : [];
@@ -1244,6 +1270,7 @@ function renderCartPanel() {
       <div class="n-cart-bottom">
         ${renderDiscount()}
         ${renderTotals()}
+        ${cart.length ? `<div class="n-cart-count" data-role="cart-count">${cartCountText()}</div>` : ''}
         ${renderDeferredPayment(totals())}
       </div>
 

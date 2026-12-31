@@ -3620,3 +3620,27 @@ body:has(.sale-page) .topbar .icon-btn {
   width: 44px;
   min-width: 44px;
 }
+
+
+/* ===== [البند ٧] عدّاد الأصناف والقطع جنب «الصافي» ===== */
+.sale-page .n-cart-bottom .n-cart-count {
+  display: block;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: start;
+}
+
+/* العدّاد بياخد ~15px: بنوفّرها من حشو صف الخصم وصف «الصافي» عشان سطور السلة
+   تفضل ٤ على 1024×768 زي البند ١ */
+.sale-page .sale-discount-block {
+  padding-block: 2px;
+}
+
+.sale-page .n-cart-bottom .totals {
+  padding-block: 4px;
+}
