@@ -14,6 +14,7 @@ let formOpen = false;
 let editingId = null;
 let form = { name: '', phone: '', note: '' };
 let detail = null;
+let detailBlends = [];
 let payForm = {
   saleId: '',
   amount: '',
@@ -171,6 +172,17 @@ async function loadDetail(id) {
     method: 'cash',
     note: ''
   };
+
+  detailBlends = [];
+
+  try {
+    const blendsResponse = await api(`/api/customers/${id}/blends`);
+    if (blendsResponse && Array.isArray(blendsResponse.blends)) {
+      detailBlends = blendsResponse.blends;
+    }
+  } catch {
+    detailBlends = [];
+  }
 }
 
 function injectStyles() {
@@ -965,6 +977,66 @@ function renderPaymentForm() {
   `;
 }
 
+function renderBlends() {
+  if (!Array.isArray(detailBlends) || detailBlends.length === 0) {
+    return `
+      <section class="customers-blends">
+        <h3>تركيباته المحفوظة</h3>
+        <p class="customers-blends-empty">مفيش تركيبات محفوظة</p>
+      </section>
+    `;
+  }
+
+  return `
+    <section class="customers-blends">
+      <h3>تركيباته المحفوظة</h3>
+      <div class="customers-blends-list">
+        ${detailBlends.map(blend => {
+          const oils = Array.isArray(blend.oils) ? blend.oils : [];
+          const oilsText = oils.length
+            ? oils
+                .map(oil => {
+                  const name = oil && oil.name ? String(oil.name) : '—';
+                  const ml = oil && oil.ml != null ? Number(oil.ml) : null;
+                  return ml != null && Number.isFinite(ml)
+                    ? `${escapeHtml(name)} ${quantityText(ml)} مل`
+                    : escapeHtml(name);
+                })
+                .join(' · ')
+            : '—';
+
+          const alcoholText = blend.alcohol_g != null && Number(blend.alcohol_g) > 0
+            ? ` · كحول ${quantityText(blend.alcohol_g)} مل`
+            : '';
+
+          const bagText = blend.bag_qty != null && Number(blend.bag_qty) > 0
+            ? ` · أكياس ${quantityText(blend.bag_qty)}`
+            : '';
+
+          const priceText = blend.sale_price != null && Number(blend.sale_price) > 0
+            ? moneyText(blend.sale_price)
+            : '—';
+
+          return `
+            <article class="customers-blend">
+              <div class="customers-blend-main">
+                <strong class="customers-blend-name">${escapeHtml(blend.name || '—')}</strong>
+                <p class="customers-blend-recipe">
+                  ${oilsText}${alcoholText}${bagText}
+                </p>
+              </div>
+              <div class="customers-blend-price">
+                <span>آخر سعر</span>
+                <strong>${priceText}</strong>
+              </div>
+            </article>
+          `;
+        }).join('')}
+      </div>
+    </section>
+  `;
+}
+
 function renderDetail() {
   if (!detail) return '';
 
@@ -999,6 +1071,8 @@ function renderDetail() {
       </header>
 
       ${renderPaymentForm()}
+
+      ${renderBlends()}
 
       <div>
         <h3>الفواتير</h3>

@@ -91,16 +91,51 @@ export async function openInvoice(saleId, { invoiceNo = '', currency = CURRENCY_
             <th scope="col" class="money">الإجمالي</th>
           </tr>
         </thead>
-        <tbody>${rows || '<tr><td colspan="4" class="invoice-empty">مفيش بنود.</td></tr>'}</tbody>
+        <tbody>${(() => {
+          const itemRows = (items || []).map((item) => {
+            const lineDiscount = Number(item.line_discount) || 0;
+            const netTotal = Number(item.net_line_total);
+            const displayTotal = Number.isFinite(netTotal)
+              ? netTotal
+              : Math.max(0, (Number(item.line_total) || 0) - lineDiscount);
+
+            return `
+              <tr>
+                <td>${escapeHtml(item.name)}</td>
+                <td class="numeric">${number(item.qty)}${item.unit_label ? ` ${escapeHtml(item.unit_label)}` : ''}</td>
+                <td class="money">${money(item.price, currency)}</td>
+                <td class="money">${money(displayTotal, currency)}${lineDiscount > 0 ? `<br><small class="invoice-line-discount">خصم ${money(lineDiscount, currency)}</small>` : ''}</td>
+              </tr>
+            `;
+          }).join('');
+
+          return itemRows || '<tr><td colspan="4" class="invoice-empty">مفيش بنود.</td></tr>';
+        })()}</tbody>
       </table>
 
       <footer class="invoice-totals">
-        ${Number(sale.subtotal) > 0 && Number(sale.subtotal) !== Number(sale.total)
-          ? `<div><span>الإجمالي الفرعي</span><strong>${money(sale.subtotal, currency)}</strong></div>`
-          : ''}
-        ${Number(sale.discount) > 0
-          ? `<div><span>الخصم</span><strong>− ${money(sale.discount, currency)}</strong></div>`
-          : ''}
+        ${(() => {
+          const subtotal = Number(sale.subtotal) || 0;
+          const total = Number(sale.total) || 0;
+          const lineDiscountTotal = Number(sale.line_discount_total) || 0;
+          const invoiceDiscount = Number(sale.discount) || 0;
+          const anyDiscount = lineDiscountTotal + invoiceDiscount > 0;
+
+          const rows = [];
+
+          if (subtotal > 0 && subtotal !== total) {
+            rows.push(`<div><span>الإجمالي الفرعي</span><strong>${money(subtotal, currency)}</strong></div>`);
+          }
+
+          if (lineDiscountTotal > 0 && invoiceDiscount > 0) {
+            rows.push(`<div><span>خصم أصناف</span><strong>− ${money(lineDiscountTotal, currency)}</strong></div>`);
+            rows.push(`<div><span>خصم الفاتورة</span><strong>− ${money(invoiceDiscount, currency)}</strong></div>`);
+          } else if (anyDiscount) {
+            rows.push(`<div><span>الخصم</span><strong>− ${money(lineDiscountTotal + invoiceDiscount, currency)}</strong></div>`);
+          }
+
+          return rows.join('');
+        })()}
         <div class="invoice-total-row"><span>الإجمالي</span><strong>${money(sale.total, currency)}</strong></div>
       </footer>
 

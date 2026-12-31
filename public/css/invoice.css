@@ -201,3 +201,11 @@ dialog.invoice-dialog::backdrop {
     border-color: #999;
   }
 }
+
+/* خصم السطر في الإيصال المطبوع */
+.invoice-line-discount {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #666;
+}
