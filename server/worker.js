@@ -4367,56 +4367,104 @@ async function listReturns(url, env) {
     : 20;
 
   const returnsResult = await env.DB.prepare(`
-    SELECT id, sale_id, total, cost, reason, status, created_at
-    FROM returns
-    ORDER BY created_at DESC, id DESC
+    SELECT
+      r.id, r.sale_id, r.total, r.cost, r.reason, r.status,
+      r.created_at, r.customer_id,
+      c.name AS customer_name
+    FROM returns r
+    LEFT JOIN customers c ON c.id = r.customer_id
+    ORDER BY r.created_at DESC, r.id DESC
     LIMIT ?
   `).bind(limit).all();
 
   const returns = rows(returnsResult);
 
-  if (!returns.length) {
-    return json({ returns: [] });
-  }
+  let itemsByReturn = new Map();
+  let refundsByReturn = new Map();
 
-  const placeholders = returns.map(() => "?").join(",");
+  if (returns.length) {
+    const ids = returns.map(item => item.id);
+    const placeholders = ids.map(() => "?").join(",");
 
-  const itemsResult = await env.DB.prepare(`
-    SELECT return_id, sale_item_id, name, qty, price, cost, restocked
-    FROM return_items
-    WHERE return_id IN (${placeholders})
-    ORDER BY id ASC
-  `).bind(...returns.map(item => item.id)).all();
+    const itemsResult = await env.DB.prepare(`
+      SELECT
+        ri.return_id, ri.sale_item_id, ri.product_id, ri.type,
+        ri.name, ri.qty, ri.price, ri.cost, ri.restocked,
+        ri.unit_kind, ri.factor, ri.base_qty
+      FROM return_items ri
+      WHERE ri.return_id IN (${placeholders})
+      ORDER BY ri.id ASC
+    `).bind(...ids).all();
 
-  const itemsByReturn = new Map();
+    for (const item of rows(itemsResult)) {
+      if (!itemsByReturn.has(item.return_id)) {
+        itemsByReturn.set(item.return_id, []);
+      }
 
-  for (const item of rows(itemsResult)) {
-    if (!itemsByReturn.has(item.return_id)) {
-      itemsByReturn.set(item.return_id, []);
+      itemsByReturn.get(item.return_id).push({
+        sale_item_id: item.sale_item_id,
+        product_id: item.product_id,
+        type: item.type,
+        name: item.name,
+        qty: n(item.qty),
+        price: n(item.price),
+        cost: n(item.cost),
+        restocked: n(item.restocked) ? 1 : 0,
+        unit_kind: item.unit_kind || "base",
+        factor: n(item.factor) || 1,
+        base_qty: n(item.base_qty)
+      });
     }
 
-    itemsByReturn.get(item.return_id).push({
-      sale_item_id: Number(item.sale_item_id),
-      name: item.name,
-      qty: n(item.qty),
-      price: n(item.price),
-      cost: n(item.cost),
-      restocked: Boolean(item.restocked)
-    });
+    const refundsResult = await env.DB.prepare(`
+      SELECT return_id, COALESCE(SUM(amount), 0) AS amount,
+             MAX(method) AS method
+      FROM refunds
+      WHERE return_id IN (${placeholders})
+      GROUP BY return_id
+    `).bind(...ids).all();
+
+    for (const row of rows(refundsResult)) {
+      refundsByReturn.set(row.return_id, {
+        amount: n(row.amount),
+        method: row.method || ""
+      });
+    }
   }
 
   return json({
-    returns: returns.map(item => ({
-      id: item.id,
-      sale_id: item.sale_id,
-      at: item.created_at,
-      total: n(item.total),
-      cost: n(item.cost),
-      reason: item.reason,
-      status: item.status,
-      items: itemsByReturn.get(item.id) || []
-    }))
+    returns: returns.map(item => {
+      const refund = refundsByReturn.get(item.id) || { amount: 0, method: "" };
+      return {
+        id: item.id,
+        sale_id: item.sale_id,
+        at: item.created_at,
+        total: n(item.total),
+        cost: n(item.cost),
+        reason: item.reason,
+        status: item.status,
+        refund: {
+          amount: n(refund.amount),
+          method: refund.method || ""
+        },
+        items: itemsByReturn.get(item.id) || []
+      };
+    })
   });
+}
+// صافي سطر البيع: net_line_total لو موجود، وإلا line_total − line_discount، وإلا line_total.
+function saleItemNet(item) {
+  if (item == null) return 0;
+  const net = item.net_line_total;
+  if (net != null && Number.isFinite(Number(net))) {
+    return money2(Number(net));
+  }
+  const total = n(item.line_total);
+  const discount = n(item.line_discount);
+  if (total > 0) {
+    return money2(Math.max(0, total - discount));
+  }
+  return money2(n(item.price) * n(item.qty));
 }
 
 async function createReturn(request, env, currentUser) {
@@ -4445,7 +4493,8 @@ async function createReturn(request, env, currentUser) {
   const saleId = body.sale_id.trim();
 
   const sale = await env.DB.prepare(`
-    SELECT id, created_at, total, paid, customer_id
+    SELECT id, created_at, total, subtotal, discount, line_discount_total,
+           paid, remaining, customer_id, payment_method
     FROM sales
     WHERE id = ?
     LIMIT 1
@@ -4455,18 +4504,23 @@ async function createReturn(request, env, currentUser) {
     return errorResponse("sale_not_found", 404);
   }
 
+  const saleTotal = money2(n(sale.total));
+  const salePaid = money2(n(sale.paid));
+  const saleDiscount = money2(Math.max(0, n(sale.discount)));
+  const paymentMethod = String(sale.payment_method || "cash");
+
   const returnedTotalRow = await env.DB.prepare(`
     SELECT COALESCE(SUM(total), 0) AS returned
     FROM returns
     WHERE sale_id = ? AND status = 'posted'
   `).bind(saleId).first();
 
-  const returnedBefore = n(returnedTotalRow?.returned);
+  const returnedBefore = money2(n(returnedTotalRow?.returned));
 
   const itemsResult = await env.DB.prepare(`
     SELECT
       id, sale_id, product_id, type, name, qty,
-      price, cost, line_total,
+      price, cost, line_total, line_discount, net_line_total,
       oils, bottle_id, bag_qty, bag_id,
       alcohol_g, alcohol_id,
       unit_kind, factor, base_qty
@@ -4477,6 +4531,11 @@ async function createReturn(request, env, currentUser) {
   const saleItems = new Map(
     rows(itemsResult).map(item => [Number(item.id), item])
   );
+
+  let netLinesTotalAll = 0;
+  for (const item of saleItems.values()) {
+    netLinesTotalAll = money2(netLinesTotalAll + saleItemNet(item));
+  }
 
   const returnedResult = await env.DB.prepare(`
     SELECT ri.sale_item_id, COALESCE(SUM(ri.qty), 0) AS returned
@@ -4491,7 +4550,7 @@ async function createReturn(request, env, currentUser) {
   );
 
   const lines = [];
-  let total = 0;
+  let grossTotal = 0;
   let totalCost = 0;
   const requestedBySaleItem = new Map();
 
@@ -4534,7 +4593,6 @@ async function createReturn(request, env, currentUser) {
       }, 409);
     }
 
-    // Reject duplicate sale_item_id entries instead of silently merging them.
     if (requestedBySaleItem.has(saleItemId)) {
       return errorResponse("invalid_item", 400);
     }
@@ -4544,8 +4602,12 @@ async function createReturn(request, env, currentUser) {
     const unitPrice = n(item.price);
     const factor = n(item.factor) || 1;
     const baseQty = money2(qty * factor);
-    // sale_items.cost مخزّن كتكلفة الوحدة الأساسية، فتكلفة البند المرتجع = تكلفة الوحدة × الكمية بالوحدة الأساسية
     const lineCost = money2(n(item.cost) * baseQty);
+
+    const netLine = saleItemNet(item);
+    const shareOfNetLine = sold > 0
+      ? money2(netLine * (qty / sold))
+      : 0;
 
     lines.push({
       item,
@@ -4554,17 +4616,44 @@ async function createReturn(request, env, currentUser) {
       factor,
       unit_kind: item.unit_kind || "base",
       price: unitPrice,
-      cost: lineCost
+      cost: lineCost,
+      shareOfNetLine
     });
 
-    total = money2(total + unitPrice * qty);
+    grossTotal = money2(grossTotal + shareOfNetLine);
     totalCost = money2(totalCost + lineCost);
   }
 
-  const net = money2(Math.max(0, n(sale.total) - returnedBefore - total));
-  const refundAmount = money2(Math.max(0, n(sale.paid) - net));
-  const remaining = money2(Math.max(0, net - n(sale.paid)));
-  const refundMethod = "cash";
+  let invoiceDiscountShare = 0;
+  if (saleDiscount > 0 && netLinesTotalAll > 0) {
+    invoiceDiscountShare = money2(saleDiscount * (grossTotal / netLinesTotalAll));
+  }
+  const total = money2(Math.max(0, grossTotal - invoiceDiscountShare));
+
+  const maxAllowedReturn = money2(Math.max(0, saleTotal - returnedBefore));
+  if (total > maxAllowedReturn + 1e-9) {
+    return json({
+      error: "invalid_return_total",
+      returned_before: returnedBefore,
+      requested: total,
+      max_allowed: maxAllowedReturn
+    }, 409);
+  }
+
+  const refundedSoFarRow = await env.DB.prepare(`
+    SELECT COALESCE(SUM(amount), 0) AS refunded
+    FROM refunds
+    WHERE sale_id = ?
+  `).bind(saleId).first();
+  const refundedSoFar = money2(n(refundedSoFarRow?.refunded));
+
+  const newSaleTotal = money2(Math.max(0, saleTotal - returnedBefore - total));
+  const netPaid = money2(salePaid - refundedSoFar);
+  const refundAmount = money2(Math.max(0, Math.min(netPaid, netPaid - newSaleTotal)));
+  const remaining = money2(Math.max(0, newSaleTotal - netPaid));
+
+  // refunds.method مقيدة بـ('cash','transfer') في الـschema: الكارت = غير نقدي.
+  const refundMethod = paymentMethod === "card" ? "transfer" : "cash";
 
   const returnId = randomHex(16);
   const now = new Date().toISOString();
@@ -4736,7 +4825,6 @@ async function createReturn(request, env, currentUser) {
     }
   });
 }
-
 
 function calculateLineDiscount(lineTotal, discount) {
   const mode = discount?.mode;

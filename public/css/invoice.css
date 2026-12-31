@@ -159,6 +159,8 @@ dialog.invoice-dialog::backdrop {
 }
 
 /* الطباعة: الفاتورة لوحدها على الورق */
+@page { size: A4; margin: 12mm; }
+
 @media print {
   html,
   body {

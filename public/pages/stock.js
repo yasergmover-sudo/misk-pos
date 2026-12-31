@@ -2023,6 +2023,7 @@ function attachEvents(container) {
         <meta charset="utf-8">
         <title>قائمة الأسعار</title>
         <style>
+          @page { size: A4; margin: 12mm; }
           body { font-family: Tahoma, Arial, sans-serif; padding: 24px; }
           h1 { font-size: 18px; margin: 0 0 16px; }
           table { width: 100%; border-collapse: collapse; font-size: 13px; }

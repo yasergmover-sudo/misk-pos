@@ -19,10 +19,10 @@ let quantities = new Map();
 let busy = false;
 
 const RETURN_REASONS = [
-  'تالف',
-  'غيره',
-  'عيب صناعة',
-  'مش عاجبه'
+  'عيب',
+  'العميل غيّر رأيه',
+  'صلاحية',
+  'غلط في التركيبة'
 ];
 
 function escapeHtml(value) {
@@ -386,6 +386,12 @@ function renderReturnItems() {
   `;
 }
 
+function refundMethodLabel(method) {
+  if (method === 'cash') return ' · كاش';
+  if (method === 'transfer') return ' · كارت / تحويل';
+  return '';
+}
+
 function renderReturnsList() {
   if (!returns.length) {
     return '<p class="ir-hint">مفيش مرتجعات مسجلة.</p>';
@@ -396,10 +402,10 @@ function renderReturnsList() {
       ${returns.map(item => `
         <article class="ir-recent-item">
           <div>
-            <strong>مرتجع #${escapeHtml(digits(item.return_id))}</strong>
+            <strong>مرتجع #${escapeHtml(digits(item.id ?? item.return_id))}</strong>
             <span>${escapeHtml(dateLabel(item.created_at))}</span>
           </div>
-          <strong>${moneyText(item.amount)} ${escapeHtml(currency)}</strong>
+          <strong>${moneyText(item.refund?.amount ?? item.amount)} ${escapeHtml(currency)}${refundMethodLabel(item.refund?.method)}</strong>
           <p>${escapeHtml(item.note || item.reason || '—')}</p>
         </article>
       `).join('')}
