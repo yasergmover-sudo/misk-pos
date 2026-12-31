@@ -6013,6 +6013,19 @@ async function getCurrentShift(request, env) {
     new Date().toISOString()
   ).first();
 
+  const transferCollections = await env.DB.prepare(`
+    SELECT COALESCE(SUM(cp.amount), 0) AS amount
+    FROM customer_payments cp
+    JOIN sales s ON s.id = cp.sale_id
+    WHERE cp.method = 'transfer'
+      AND cp.created_at >= ?
+      AND cp.created_at <= ?
+      AND s.invoice_type = 'sale'
+  `).bind(
+    shift.opened_at,
+    new Date().toISOString()
+  ).first();
+
   const cashRefunds = await env.DB.prepare(`
     SELECT COALESCE(SUM(amount), 0) AS amount
     FROM refunds
@@ -6030,6 +6043,7 @@ async function getCurrentShift(request, env) {
     Number(totals?.cash_out || 0) -
     Number(totals?.petty_expense || 0) +
     Number(cashSales?.amount || 0) -
+    Number(transferCollections?.amount || 0) -
     Number(cashRefunds?.amount || 0)
   );
 
@@ -6190,14 +6204,25 @@ async function buildShiftSummary(env, shift) {
 
   // «الصافي النقدي» = نفس مكوّنات النقدية المتوقعة بالحرف، من غير الفكة:
   // مبيعات كاش المدفوعة + داخل الدرج − خارج الدرج − النثري − مرتجعات كاش.
-  const cashPaid = money2(n(salesRow?.cash_paid));
+  const transferCollectionsRow = await env.DB.prepare(`
+    SELECT COALESCE(SUM(cp.amount), 0) AS amount
+    FROM customer_payments cp
+    JOIN sales s ON s.id = cp.sale_id
+    WHERE cp.method = 'transfer'
+      AND cp.created_at >= ?
+      AND cp.created_at <= ?
+      AND s.invoice_type = 'sale'
+  `).bind(from, until).first();
+
+  const cashPaidRaw = money2(n(salesRow?.cash_paid));
+  const transferCollections = money2(n(transferCollectionsRow?.amount));
+  const cashPaid = money2(cashPaidRaw - transferCollections);
   const cashIn = money2(n(drawerRow?.cash_in));
   const cashOut = money2(n(drawerRow?.cash_out));
   const petty = money2(n(drawerRow?.petty));
   const cashRefunds = money2(n(cashRefundsRow?.amount));
 
   const priorCollections = money2(n(priorCollectionsRow?.amount));
-  // «داخل الدرج» من غير التحصيلات القديمة — عشان السطور ما تتكررش
   const drawerInOther = money2(cashIn - priorCollections);
 
   const netCash = money2(cashPaid - cashRefunds + cashIn - cashOut - petty);
@@ -6227,7 +6252,7 @@ async function buildShiftSummary(env, shift) {
     // «الربح» = بعد تكلفة البضاعة المبيعة. مفيش «صافي» لوحده في أي مكان.
     net_cash: netCash,
     net_cash_components: {
-      cash_paid: cashPaid,
+      cash_paid: cashPaidRaw,
       prior_collections: priorCollections,
       cash_in: cashIn,
       cash_in_other: drawerInOther,
@@ -6237,7 +6262,7 @@ async function buildShiftSummary(env, shift) {
     },
     // تلات سطور بتجمع على إجمالي مبيعات الوردية بالظبط:
     //   مبيعات كاش (المدفوع فعلاً) + مبيعات آجل (المتبقي) + مبيعات غير كاش = الإجمالي
-    cash_sales: money2(n(salesRow?.cash_paid)),
+    cash_sales: cashPaidRaw,
     credit_sales: money2(n(salesRow?.credit_remaining)),
     non_cash_sales: money2(n(salesRow?.non_cash_total)),
     expected_cash_calc: expectedCash,
@@ -6310,6 +6335,15 @@ async function closeShift(request, env, currentUser, shiftId) {
             AND s.created_at <= ?
         ), 0)
       - COALESCE((
+          SELECT SUM(cp.amount)
+          FROM customer_payments cp
+          JOIN sales s2 ON s2.id = cp.sale_id
+          WHERE cp.method = 'transfer'
+            AND s2.invoice_type = 'sale'
+            AND cp.created_at >= shifts.opened_at
+            AND cp.created_at <= ?
+        ), 0)
+      - COALESCE((
           SELECT SUM(r.amount)
           FROM refunds r
           WHERE r.method = 'cash'
@@ -6351,12 +6385,15 @@ async function closeShift(request, env, currentUser, shiftId) {
     countedCash,
     now,
     now,
+    now,
     countedCash,
+    now,
     now,
     now,
     closeNote,
     id,
     countedCash,
+    now,
     now,
     now,
     closeNote

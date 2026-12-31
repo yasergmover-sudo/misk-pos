@@ -346,8 +346,9 @@ async function savePayment(container) {
         body?.error === 'forbidden' ? 'الدفع للمدير بس.'
           : body?.error === 'invalid_amount' ? 'المبلغ غير صالح.'
             : body?.error === 'invalid_method' ? 'طريقة الدفع غير صالحة.'
-              : body?.error === 'not_found' ? 'المورد مش موجود.'
-                : `حصل خطأ (${response.status})`
+              : body?.error === 'shift_required' ? 'افتح وردية الأول عشان تدفع كاش.'
+                : body?.error === 'not_found' ? 'المورد مش موجود.'
+                  : `حصل خطأ (${response.status})`
       );
     }
 
