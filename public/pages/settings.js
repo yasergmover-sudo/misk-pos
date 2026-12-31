@@ -10,11 +10,11 @@ import { digits } from '../js/money.js';
 const TAB_STORAGE_KEY = 'misk-settings-tab';
 
 const TABS = [
-  { id: 'store', label: 'بيانات المنشأة والفاتورة', desc: 'الهوية · الإيصال والطباعة', manager: true },
-  { id: 'look', label: 'المظهر وتجربة الكاشير', desc: 'الثيم · الإشعارات', manager: true },
-  { id: 'people', label: 'المستخدمون والصلاحيات', desc: 'الحسابات · الرتب والمنح', manager: true },
-  { id: 'audit', label: 'سجل المراجعة', desc: 'آخر العمليات', manager: true },
-  { id: 'safety', label: 'الأمان والنسخ', desc: 'كلمة المرور · نسخة احتياطية', manager: true }
+  { id: 'store', label: 'بيانات المنشأة والفاتورة', desc: 'الهوية · الإيصال والطباعة', icon: '🏢', manager: true },
+  { id: 'look', label: 'المظهر وتجربة الكاشير', desc: 'الثيم · الإشعارات', icon: '🎨', manager: true },
+  { id: 'people', label: 'المستخدمون والصلاحيات', desc: 'الحسابات · الرتب والمنح', icon: '👥', manager: true },
+  { id: 'audit', label: 'سجل المراجعة', desc: 'آخر العمليات', icon: '🕓', manager: true },
+  { id: 'safety', label: 'الأمان والنسخ', desc: 'كلمة المرور · نسخة احتياطية', icon: '🔒', manager: true }
 ];
 
 // الـids القديمة المحفوظة في localStorage بتتحول للجديد
@@ -1401,8 +1401,11 @@ function renderTabs() {
           aria-selected="${currentTab === tab.id ? 'true' : 'false'}"
           tabindex="${currentTab === tab.id ? '0' : '-1'}"
         >
-          <span class="settings-tab-label">${tab.label}</span>
-          ${tab.desc ? `<span class="settings-tab-desc">${tab.desc}</span>` : ''}
+          <span class="settings-tab-ico" aria-hidden="true">${tab.icon || ''}</span>
+          <span class="settings-tab-txt">
+            <span class="settings-tab-label">${tab.label}</span>
+            ${tab.desc ? `<span class="settings-tab-desc">${tab.desc}</span>` : ''}
+          </span>
         </button>
       `).join('')}
     </div>
