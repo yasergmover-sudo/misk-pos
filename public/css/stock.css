@@ -1353,3 +1353,81 @@
     padding-inline: 4px;
   }
 }
+
+/* ── الطاولة = الغلاف مهما كان المحتوى (table-layout: fixed + نسب) ── */
+.stock-table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 0;
+}
+
+.stock-table .col-name { width: 26%; }
+.stock-table .col-size { width: 8%; }
+.stock-table .col-cost { width: 11%; }
+.stock-table .col-price { width: 11%; }
+.stock-table .col-qty { width: 12%; }
+.stock-table .col-expiry { width: 10%; }
+.stock-table .col-status { width: 9%; }
+.stock-table .col-actions { width: 12%; }
+
+.stock-table .stock-product-cell {
+  max-width: none;
+}
+
+.stock-table .stock-product-cell .stock-product-name,
+.stock-table .stock-product-cell strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* رؤوس الأعمدة ممنوع عليها ellipsis — بتاخد سطرين بدل ما تتقص */
+.stock-table th {
+  white-space: normal;
+  line-height: 1.15;
+  overflow: visible;
+  text-overflow: clip;
+  vertical-align: bottom;
+}
+
+.stock-table td {
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.stock-table .stock-actions-cell {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* الاسم سطرين في مكانه بدل ما يوسّع الجدول، ورأس «الصلاحية» ما يتقصّش */
+.stock-table .stock-product-copy {
+  min-width: 0;
+  white-space: normal;
+}
+
+.stock-table .stock-product-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+.stock-table .stock-product-category {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stock-table .col-expiry { width: 11%; }
+.stock-table .col-name { width: 25%; }
+
+.stock-table .col-expiry { width: 12%; }
+.stock-table .col-name { width: 24%; }
+.stock-table th { white-space: nowrap; }

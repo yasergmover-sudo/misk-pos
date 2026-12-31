@@ -294,15 +294,15 @@ function renderBalance(products) {
         <table class="stock-table">
           <thead>
             <tr>
-              <th scope="col">الصنف</th>
+              <th scope="col" class="col-name">الصنف</th>
 
-              ${showSize ? '<th scope="col">الحجم (مل)</th>' : ''}
-              ${managerAccess ? '<th scope="col">التكلفة</th>' : ''}
-              <th scope="col">سعر البيع</th>
-              <th scope="col">الرصيد</th>
-              <th scope="col">الصلاحية</th>
-              <th scope="col">الحالة</th>
-              <th scope="col" class="stock-actions-cell">إجراءات</th>
+              ${showSize ? '<th scope="col" class="col-size">الحجم (مل)</th>' : ''}
+              ${managerAccess ? '<th scope="col" class="col-cost">التكلفة</th>' : ''}
+              <th scope="col" class="col-price">سعر البيع</th>
+              <th scope="col" class="col-qty">الرصيد</th>
+              <th scope="col" class="col-expiry">الصلاحية</th>
+              <th scope="col" class="col-status">الحالة</th>
+              <th scope="col" class="stock-actions-cell col-actions">إجراءات</th>
             </tr>
           </thead>
           <tbody>
@@ -1568,6 +1568,35 @@ function updateAdjustPreview() {
   box.innerHTML = `الحالي ${currentText} <span class="stock-adjust-arrow" aria-hidden="true">←</span> الجديد ${nextText} ${same}`;
 }
 
+
+function focusAdjustQty(attempt) {
+  const form = mountedContainer?.querySelector('[data-stock-adjust-form]');
+  const input = form?.querySelector('[data-field="new-qty"]');
+
+  // الدروّار بينادي drawer.focus() جوه requestAnimationFrame بعد الفتح،
+  // فلو ركّزنا على الخانة فورًا التركيز بيترجع للدروّار. بنستنى دورة إطار
+  // وبعدها بنركّز، وبنأكد تاني بعد شوية لو حاجة أخدت التركيز.
+  if (input) {
+    requestAnimationFrame(() => {
+      input.focus();
+      if (typeof input.select === 'function') input.select();
+      updateAdjustPreview();
+
+      setTimeout(() => {
+        if (document.activeElement !== input && input.isConnected) {
+          input.focus();
+          if (typeof input.select === 'function') input.select();
+        }
+      }, 180);
+    });
+    return;
+  }
+
+  if (attempt < 12) {
+    setTimeout(() => focusAdjustQty(attempt + 1), 50);
+  }
+}
+
 function flushScanBuffer() {
   const code = scanBuffer.trim();
   scanBuffer = '';
@@ -1592,15 +1621,7 @@ function flushScanBuffer() {
   selectStockRow(product.id);
 
   openProductDetails(product, 'adjust').then(() => {
-    const form = mountedContainer?.querySelector('[data-stock-adjust-form]');
-    const input = form?.querySelector('[data-field="new-qty"]');
-
-    if (input) {
-      input.focus();
-      if (typeof input.select === 'function') input.select();
-    }
-
-    updateAdjustPreview();
+    focusAdjustQty(0);
   });
 }
 
@@ -1705,10 +1726,16 @@ async function saveAdjustment(event, product, form) {
       search.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
-    window.scrollTo(0, keepPageY);
+    requestAnimationFrame(() => {
+      window.scrollTo(0, keepPageY);
 
-    const wrapAfter = mountedContainer?.querySelector('.stock-table-scroll');
-    if (wrapAfter) wrapAfter.scrollTop = keepTableY;
+      const wrapAfter = mountedContainer?.querySelector('.stock-table-scroll');
+      if (wrapAfter) wrapAfter.scrollTop = keepTableY;
+
+      requestAnimationFrame(() => {
+        window.scrollTo(0, keepPageY);
+      });
+    });
   } catch (error) {
     errorElement.textContent = error.message || 'تعذّر حفظ التعديل.';
   } finally {
