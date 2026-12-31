@@ -94,6 +94,26 @@ const roundMoney = value =>
 
 const money = value => `${fmt(value)} ${esc(currency())}`;
 
+function paintRemaining(total, paid) {
+  const host = root?.querySelector('.n-remaining');
+  const amount = root?.querySelector('[data-total="remaining"]');
+  if (!host || !amount) return;
+
+  const diff = roundMoney(paid - total);
+  const isShort = diff < -0.005;
+  const isOver = diff > 0.005;
+
+  amount.textContent = money(isOver ? Math.abs(diff) : Math.max(0, total - paid));
+
+  const word = host.querySelector('.n-remaining-word');
+  if (word) {
+    word.textContent = isShort ? 'ناقص' : isOver ? 'الباقي للعميل' : 'مظبوط';
+  }
+
+  host.classList.toggle('is-bad', isShort);
+  host.classList.toggle('is-ok', !isShort);
+}
+
 function paidValue(total) {
   const raw = String(paidNow ?? '').trim();
   if (!raw) return roundMoney(total);
@@ -798,12 +818,30 @@ function debtDeltaText(delta) {
 
 function renderDeferredPayment(t) {
   const paid = paidValue(t.total);
+  const diff = roundMoney(paid - t.total);
+  const isShort = diff < -0.005;
+  const isOver = diff > 0.005;
+
+  const remainingDisplay = isOver
+    ? Math.abs(diff)
+    : Math.max(0, t.total - paid);
+
+  const remainingWord = isShort
+    ? 'ناقص'
+    : isOver
+      ? 'الباقي للعميل'
+      : 'مظبوط';
+
+  const remainingTone = isShort ? 'is-bad' : 'is-ok';
+
   const remaining = roundMoney(Math.max(0, t.total - paid));
 
   const cid = String(customerId || '').trim();
   const customer = cid ? customers().find(c => String(c.id) === cid) : null;
   const customerBalance = customer ? Number(customer.balance || 0) : 0;
   const showDebt = customer && remaining > 0;
+
+  const prefilled = !String(paidNow ?? '').trim();
 
   return `
     <div class="n-deferred-payment">
@@ -822,8 +860,9 @@ function renderDeferredPayment(t) {
           placeholder="0">
 
         <button type="button"
-          class="n-exact-payment"
-          data-action="exact-payment">
+          class="n-exact-payment${prefilled ? ' is-prefilled' : ''}"
+          data-action="exact-payment"
+          aria-pressed="${prefilled ? 'true' : 'false'}">
           المبلغ بالضبط
         </button>
       </div>
@@ -838,9 +877,9 @@ function renderDeferredPayment(t) {
         `).join('')}
       </div>
 
-      <div class="n-sum-row">
-        <span>الباقي</span>
-        <strong data-total="remaining">${money(remaining)}</strong>
+      <div class="n-remaining ${remainingTone}">
+        <span class="n-remaining-word">${remainingWord}</span>
+        <strong data-total="remaining">${money(remainingDisplay)}</strong>
       </div>
 
       ${showDebt ? `
@@ -1785,6 +1824,12 @@ async function submitSale(override = false) {
     await reloadState();
     render();
 
+    const barcodeField = root?.querySelector('[data-field="barcode"]');
+
+    if (barcodeField && barcodeField.offsetParent !== null) {
+      barcodeField.focus();
+    }
+
   } catch (error) {
     busy = false;
     message = `تعذر حفظ الفاتورة: ${error.message}`;
@@ -2109,13 +2154,7 @@ function refreshLiveSummary() {
     }
   });
 
-  const remaining = root.querySelector('[data-total="remaining"]');
-
-  if (remaining) {
-    remaining.textContent = money(
-      Math.max(0, t.total - paidValue(t.total))
-    );
-  }
+  paintRemaining(t.total, paidValue(t.total));
 
   const switchTotal = root.querySelector('.n-switch-total');
 
@@ -2221,25 +2260,12 @@ function handleInput(event) {
     }
 
     const paidEl = root.querySelector('[data-total="paid"]');
-    const remainingEl = root.querySelector('[data-total="remaining"]');
 
     if (paidEl) {
       paidEl.textContent = money(paid);
     }
 
-    if (remainingEl) {
-      remainingEl.textContent = money(
-        Math.max(0, t.total - paid)
-      );
-    }
-
-    const remaining = root.querySelector('[data-total="remaining"]');
-
-    if (remaining) {
-      remaining.textContent = money(
-        Math.max(0, t.total - paid)
-      );
-    }
+    paintRemaining(t.total, paid);
 
     refreshCustomerDebtRow(t, paid);
     refreshStatusPill(t, paid);
