@@ -2,7 +2,7 @@
 
 'use strict';
 
-import { isManager } from '/js/role.js';
+import { isManager, hasPermission } from '/js/role.js';
 
 import { parseNum, toArabicDigits } from '/js/number-input.js';
 
@@ -32,6 +32,8 @@ let movementsLoading = false;
 let currentState = null;
 
 let managerAccess = false;
+
+let stockAccess = false;
 
 let activeDrawer = null;
 
@@ -876,9 +878,11 @@ function render(container) {
             </select>
           </label>
 
-          <button type="button" class="stock-add-button" data-stock-add>
-            إضافة صنف جديد
-          </button>
+          ${stockAccess ? `
+            <button type="button" class="stock-add-button" data-stock-add>
+              إضافة صنف جديد
+            </button>
+          ` : ''}
 
           ${managerAccess ? `
             <button
@@ -2245,6 +2249,7 @@ export async function mount(container, state) {
 
   try {
     managerAccess = Boolean(await Promise.resolve(isManager()));
+    stockAccess = Boolean(await Promise.resolve(hasPermission('stock')));
 
     let data = state;
 

@@ -1,8 +1,8 @@
-# سويت الاختبارات (٣٩ ملف) — إزاي تشتغل من الريبو
+# سويت الاختبارات (٤٢ ملف) — إزاي تشتغل من الريبو
 
 ## اللي لازم يكون موجود في الريبو
 ```
-tests/fixes/                 ← ٣٨ ملف مرقّم + h.mjs (المساعد)
+tests/fixes/                 ← ٤١ ملف مرقّم + h.mjs (المساعد)
 tests/lib.mjs                ← بيتستورد من كل الاختبارات
 tests/d1-shim.mjs            ← بيتستورد من lib.mjs
 tests/worker.js              ← سيملينك: ln -s ../server/worker.js tests/worker.js

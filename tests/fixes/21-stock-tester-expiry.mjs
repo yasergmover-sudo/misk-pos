@@ -12,7 +12,7 @@ for (const f of [
   '012-login-attempts.sql', '013-approvals.sql', '014-stock-indexes.sql',
   '015-must-change-password.sql', '016-shifts.sql', '017-sale-fields.sql',
   '018-invoice-no.sql', '019-stock-expiry-tester.sql', '020-stock-movement-user.sql',
-  '021-stock-categories.sql', '022-stock-operation-requests.sql', '023-product-identifiers.sql', '024-sale-line-discounts.sql', '025-saved-blends.sql', '026_payment_status.sql', '033_roles.sql', '034_supplier_payments.sql'
+  '021-stock-categories.sql', '022-stock-operation-requests.sql', '023-product-identifiers.sql', '024-sale-line-discounts.sql', '025-saved-blends.sql', '026_payment_status.sql', '033_roles.sql', '034_supplier_payments.sql', '035_expense_payment.sql', '036_notifications.sql', '037-wholesale-price.sql', '038-return-note.sql'
 ]) applySqlFile(db, f);
 
 const hash = hashPassword('admin');

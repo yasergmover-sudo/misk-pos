@@ -1397,6 +1397,24 @@ async function requireManager(request, env) {
   return user;
 }
 
+// فحص صلاحية واحدة لمستخدم من user_roles → role_grants. المدير عنده كل الصلاحيات.
+async function hasPermission(env, user, permission) {
+  if (!user) return false;
+  if (user.role === "manager") return true;
+
+  const row = await env.DB.prepare(`
+    SELECT 1 AS ok
+    FROM user_roles ur
+    JOIN role_grants g ON g.role_id = ur.role_id
+    WHERE ur.user_id = ?
+      AND g.permission = ?
+      AND g.allowed = 1
+    LIMIT 1
+  `).bind(user.id, permission).first();
+
+  return !!row;
+}
+
 /* ============================================================
    syncNotifications — توليد الإشعارات (INSERT OR IGNORE على dedupe_key)
    بتشتغل قبل قراءة الإشعارات. مفيش تعديل على الجداول الموجودة.
@@ -5359,6 +5377,34 @@ async function createSale(request, env, currentUser) {
       error: "insufficient_stock",
       problems
     }, 409);
+  }
+
+  // صلاحيات سعر السطر وخصمه — قبل أي كتابة في القاعدة
+  const canLinePrice = await hasPermission(env, currentUser, "line_price");
+  const canLineDiscount = await hasPermission(env, currentUser, "line_discount");
+
+  for (const item of normalizedItems) {
+    if (item.discount_value > 0 && !canLineDiscount) {
+      return errorResponse("forbidden_discount", 403);
+    }
+
+    // سطور التركيبة (bottle) معفية من فحص السعر — الكاشير بيحدد سعر التركيبة
+    if (item.type === "item" && !canLinePrice) {
+      const product = productMap.get(item.product_id);
+
+      if (!product) {
+        return errorResponse("invalid_product_component", 400);
+      }
+
+      const expected = item.unit_kind === "pack"
+        ? n(product.pack_price)
+        : n(product.sale_price);
+
+      // سعر مسجّل غير موجب (صفر أو null) → أي سعر يحتاج line_price
+      if (expected <= 0 || Math.abs(item.price - expected) > 0.005) {
+        return errorResponse("forbidden_price", 403);
+      }
+    }
   }
 
   let subtotal = 0;

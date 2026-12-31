@@ -509,6 +509,19 @@ function renderCartLine(line, index) {
   const discountValue = String(line.discount_value ?? 0);
   const discountMode = line.discount_mode === 'percent' ? 'percent' : 'amount';
 
+  const canLinePrice = hasPermission('line_price');
+  const canLineDiscount = hasPermission('line_discount');
+  // سطور التركيبة سعرها بيد الكاشير — معفية من فحص السعر زي السيرفر
+  const priceLocked = !isBottle && !canLinePrice;
+  const discountLocked = !canLineDiscount;
+  const lockHint = priceLocked && discountLocked
+    ? 'تغيير السعر والخصم متاح للمدير فقط'
+    : priceLocked
+      ? 'تغيير السعر متاح للمدير فقط'
+      : discountLocked
+        ? 'خصم الصنف متاح للمدير فقط'
+        : '';
+
   return `
     <div class="cl" data-index="${index}">
       <div class="cl-top">
@@ -538,20 +551,25 @@ function renderCartLine(line, index) {
           <span class="muted" style="font-size:12.5px">السعر</span>
           <input type="text" inputmode="decimal" dir="ltr"
             data-field="cart-price" data-index="${index}"
-            value="${esc(String(line.price))}" class="input" aria-label="السعر">
+            value="${esc(String(line.price))}" class="input" aria-label="السعر"
+            ${priceLocked ? 'disabled' : ''}>
         </span>
         <span class="cl-line row" style="gap:6px">
           <span class="muted" style="font-size:12.5px">خصم صنف</span>
           <input type="text" inputmode="decimal" dir="ltr"
             data-field="cart-discount-value" data-index="${index}"
-            value="${esc(discountValue)}" class="input" aria-label="خصم الصنف">
+            value="${esc(discountValue)}" class="input" aria-label="خصم الصنف"
+            ${discountLocked ? 'disabled' : ''}>
         </span>
         <select class="input cl-batch"
-          data-field="cart-discount-mode" data-index="${index}" aria-label="نوع الخصم">
+          data-field="cart-discount-mode" data-index="${index}" aria-label="نوع الخصم"
+          ${discountLocked ? 'disabled' : ''}>
           <option value="amount" ${discountMode === 'amount' ? 'selected' : ''}>مبلغ</option>
           <option value="percent" ${discountMode === 'percent' ? 'selected' : ''}>نسبة</option>
         </select>
       </div>
+
+      ${lockHint ? `<div class="muted" style="font-size:11.5px;margin-top:4px">${lockHint}</div>` : ''}
     </div>
   `;
 }
@@ -1723,6 +1741,19 @@ async function submitSale(override = false) {
     }
 
     if (!response.ok) {
+      if (
+        response.status === 403 &&
+        (result.error === 'forbidden_price' || result.error === 'forbidden_discount')
+      ) {
+        message = result.error === 'forbidden_price'
+          ? 'تغيير سعر الصنف متاح للمدير فقط'
+          : 'خصم الصنف متاح للمدير فقط';
+        messageType = 'error';
+        busy = false;
+        render();
+        return;
+      }
+
       throw new Error(
         result.message || result.error || `HTTP ${response.status}`
       );

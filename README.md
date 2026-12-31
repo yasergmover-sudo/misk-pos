@@ -14,7 +14,7 @@
 | السكيما الكاملة | `schema.sql` (في جذر الريبو) |
 | الترحيلات | `server/migrations/` — 34 ملف من `001-admin-user-e9e00b61.sql` لـ `038-return-note.sql` |
 | إعداد النشر | `wrangler.staging.toml` (نسخة الاختبار) و`wrangler.prod.toml` (الإنتاج) |
-| الاختبارات | `tests/fixes/` — 39 ملف (38 اختبار مرقّم + `h.mjs` المساعد) + `tests/*.test.mjs` |
+| الاختبارات | `tests/fixes/` — 42 ملف (41 اختبار مرقّم + `h.mjs` المساعد) + `tests/*.test.mjs` |
 
 ## المزايا
 
