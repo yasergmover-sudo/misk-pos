@@ -1,4 +1,4 @@
-import { plural } from '/js/plural.js';
+import { noun } from '/js/plural.js';
 
 
 'use strict';
@@ -363,6 +363,7 @@ function injectStyles() {
     .customers-table-wrap {
       width: 100%;
       overflow-x: auto;
+      overflow-y: hidden;
     }
 
     .customers-table {
@@ -752,7 +753,7 @@ function renderCustomerRow(customer) {
       <td>
         <strong class="customers-name">${escapeHtml(customer.name)}</strong>
         <span class="customers-muted">
-          ${digits(String(customer.sales_count || 0))} ${plural(customer.sales_count || 0, 'فاتورة', 'فاتورتان', 'فواتير', 'فاتورة')}
+          ${digits(String(customer.sales_count || 0))} ${noun(customer.sales_count || 0, 'invoice')}
         </span>
       </td>
       <td>
@@ -1235,11 +1236,11 @@ function render() {
 
   document.dispatchEvent(new CustomEvent('misk:pagesubtitle', {
     detail: {
-      text: `${digits(String(customers.length))} عميل · إجمالي الآجل ${moneyText(totalOutstanding)}`
+      text: `${digits(String(customers.length))} ${noun(customers.length, 'customer')} · إجمالي الآجل ${moneyText(totalOutstanding)}`
     }
   }));
 
-  const subtitleText = `${digits(String(customers.length))} عميل · إجمالي الآجل ${moneyText(totalOutstanding)}`;
+  const subtitleText = `${digits(String(customers.length))} ${noun(customers.length, 'customer')} · إجمالي الآجل ${moneyText(totalOutstanding)}`;
 
   mountedContainer.innerHTML = `
     <section class="customers-page" dir="rtl">

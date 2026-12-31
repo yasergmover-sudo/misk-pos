@@ -1,4 +1,4 @@
-import { plural } from '/js/plural.js';
+import { noun } from '/js/plural.js';
 
 // public/pages/sale.js
 
@@ -760,8 +760,8 @@ function cartCountText() {
     0
   );
 
-  const linesText = `${fmtQty(lines)} ${plural(lines, 'صنف', 'صنفين', 'أصناف', 'صنف')}`;
-  const piecesText = `${fmtQty(pieces)} ${plural(pieces, 'قطعة', 'قطعتين', 'قطع', 'قطعة')}`;
+  const linesText = `${fmtQty(lines)} ${noun(lines, 'item')}`;
+  const piecesText = `${fmtQty(pieces)} ${noun(pieces, 'piece')}`;
 
   return `${linesText} · ${piecesText}`;
 }

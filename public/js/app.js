@@ -157,6 +157,20 @@ function routeButton(route, active, mobile = false) {
   `;
 }
 
+const SHELL_MOBILE_MQ = '(max-width: 760px)';
+
+function isMobileShell() {
+  return window.matchMedia(SHELL_MOBILE_MQ).matches;
+}
+
+function bindRouteButtons(scope) {
+  scope.querySelectorAll('[data-route]').forEach(button => {
+    button.addEventListener('click', () => {
+      navigate(button.dataset.route);
+    });
+  });
+}
+
 function sidebarHtml(active) {
   return `
     <aside class="sidebar" aria-label="القائمة الرئيسية">
@@ -1358,13 +1372,53 @@ function bindMobileMoreMenu() {
   });
 }
 
+function syncShellNav() {
+  const shell = document.querySelector('.app-shell');
+  if (!shell) return;
+
+  if (accountMenuOpen) closeAccountMenu();
+  mobileMoreTrigger = null;
+
+  const active = getCurrentRoute();
+
+  if (isMobileShell()) {
+    const rail = document.querySelector('aside.sidebar');
+    if (rail) rail.remove();
+
+    if (!document.querySelector('nav.bottom-nav')) {
+      shell.insertAdjacentHTML(
+        'beforeend',
+        mobileNavHtml(active) + mobileMoreSheetHtml()
+      );
+      bindRouteButtons(shell);
+    }
+  } else {
+    document
+      .querySelectorAll('nav.bottom-nav, [data-more-backdrop]')
+      .forEach(node => node.remove());
+
+    if (!document.querySelector('aside.sidebar')) {
+      shell.insertAdjacentHTML('afterbegin', sidebarHtml(active));
+      bindRouteButtons(shell);
+    }
+  }
+}
+
+const shellMq = window.matchMedia(SHELL_MOBILE_MQ);
+
+if (shellMq.addEventListener) {
+  shellMq.addEventListener('change', syncShellNav);
+} else if (shellMq.addListener) {
+  shellMq.addListener(syncShellNav);
+}
+
 function renderShell() {
   const active = getCurrentRoute();
   const activeRoute = ROUTES.find(item => item.id === active) || ROUTES[0];
 
   root.innerHTML = `
     <div class="app-shell">
-      ${sidebarHtml(active)}
+      ${isMobileShell() ? '' : sidebarHtml(active)}
 
       <div class="main-area">
         ${topbarHtml(active)}
@@ -1380,17 +1434,12 @@ function renderShell() {
       </div>
     </div>
 
-    ${mobileNavHtml(active)}
-    ${mobileMoreSheetHtml()}
+    ${isMobileShell() ? mobileNavHtml(active) + mobileMoreSheetHtml() : ''}
 
     ${accountMenuHtml()}
   `;
 
-  root.querySelectorAll('[data-route]').forEach(button => {
-    button.addEventListener('click', () => {
-      navigate(button.dataset.route);
-    });
-  });
+  bindRouteButtons(root);
 
   bindMobileMoreMenu();
   bindAccountMenu();

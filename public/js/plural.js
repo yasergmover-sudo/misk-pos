@@ -9,3 +9,17 @@ export function plural(count, one, two, few, many) {
 
   return many;
 }
+
+const NOUNS = {
+  invoice:  ['فاتورة', 'فاتورتان', 'فواتير', 'فاتورة'],
+  return:   ['مرتجع', 'مرتجعان', 'مرتجعات', 'مرتجع'],
+  customer: ['عميل', 'عميلان', 'عملاء', 'عميل'],
+  item:     ['صنف', 'صنفين', 'أصناف', 'صنف'],
+  piece:    ['قطعة', 'قطعتين', 'قطع', 'قطعة']
+};
+
+export function noun(count, key) {
+  const forms = NOUNS[key];
+  if (!forms) return '';
+  return plural(count, forms[0], forms[1], forms[2], forms[3]);
+}
