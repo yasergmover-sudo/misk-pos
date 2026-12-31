@@ -3657,11 +3657,22 @@ async function paySale(request, env, id, currentUser) {
     return errorResponse("invalid_method", 400);
   }
 
+  // الوردية المفتوحة (لو فيه): التحصيل الكاش بيتسجّل في الدرج بس لو فيه وردية.
+  // من غير وردية مفتوحة التحصيل بيتسجل على الفاتورة زي الأول، ومفيش درج يتحاسب.
+  const openShift = await env.DB.prepare(`
+    SELECT id, opened_at
+    FROM shifts
+    WHERE status = 'open'
+    ORDER BY opened_at DESC
+    LIMIT 1
+  `).first();
+
+
   const note = String(body.note ?? "").trim().slice(0, 300);
   const now = new Date().toISOString();
 
   let sale = await env.DB.prepare(`
-    SELECT id, total, paid, remaining, customer_id
+    SELECT id, total, paid, remaining, customer_id, payment_method, created_at
     FROM sales
     WHERE id = ?
   `).bind(id).first();
@@ -3744,6 +3755,45 @@ async function paySale(request, env, id, currentUser) {
       note,
       now
     ).run();
+
+    // قاعدة الدرج (متسقة مع closeShift.expected_cash):
+    //   expected = فكة + حركات الدرج (cash_in − cash_out − petty)
+    //            + SUM(sales.paid) للفواتير الكاش − مرتجعات كاش.
+    //   يعني تحصيل كاش لفاتورة كاش بيظهر من sales.paid، وتحصيل كاش لفاتورة
+    //   كارت/تحويل بيظهر من حركة الدرج. مفيش تحصيل بيتحسب مرتين.
+    // تحصيل آجل كاش = فلوس دخلت الدرج فعلاً.
+    // لو الفاتورة نفسها كاش واتعملت في الوردية الحالية، التحصيل بيدخل في
+    // sales.paid واللي expected_cash بيجمعه أصلاً — فحركة درج هنا هتحسبه مرتين.
+    // بنسجّل cash_in في حالتين بس:
+    //   1) الفاتورة بغير كاش (كارت/تحويل) — sales.paid بتاعتها مش محسوب نقدي.
+    //   2) الفاتورة من وردية سابقة — sales.paid بتاعتها برّه نافذة الوردية دي.
+    const saleFromEarlierShift = !!(
+      openShift?.opened_at &&
+      sale.created_at &&
+      String(sale.created_at) < String(openShift.opened_at)
+    );
+
+    if (
+      method === "cash" &&
+      (String(sale.payment_method || "cash") !== "cash" || saleFromEarlierShift)
+    ) {
+      await env.DB.prepare(`
+        INSERT INTO drawer_movements (
+          shift_id, kind, amount, reason, reference, user_id, created_at
+        )
+        SELECT id, 'cash_in', ?, ?, ?, ?, ?
+        FROM shifts
+        WHERE status = 'open'
+        ORDER BY opened_at DESC
+        LIMIT 1
+      `).bind(
+        amount,
+        "تحصيل آجل",
+        sale.id,
+        currentUser?.id ?? null,
+        now
+      ).run();
+    }
 
     await recalcCustomerBalance(env, sale.customer_id);
 
@@ -5757,11 +5807,25 @@ async function buildShiftSummary(env, shift) {
       returns: { count: 0, total: 0, cost: 0 },
       expenses: { count: 0, total: 0 },
       net_cash: 0,
+      net_cash_components: {
+        cash_paid: 0,
+        prior_collections: 0,
+        cash_in: 0,
+        cash_in_other: 0,
+        cash_refunds: 0,
+        cash_out: 0,
+        petty: 0
+      },
+      cash_sales: 0,
+      credit_sales: 0,
+      non_cash_sales: 0,
+      expected_cash_calc: money2(n(shift.opening_float)),
       profit: 0,
       drawer: { cash_in: 0, cash_out: 0, petty: 0 },
       cash: {
         opening_float: money2(n(shift.opening_float)),
         expected: money2(n(shift.expected_cash)),
+        expected_recalc: money2(n(shift.opening_float)),
         counted: money2(n(shift.counted_cash)),
         difference: money2(n(shift.difference))
       },
@@ -5774,9 +5838,30 @@ async function buildShiftSummary(env, shift) {
       COUNT(*) AS count,
       COALESCE(SUM(total), 0) AS total,
       COALESCE(SUM(cost), 0) AS cost,
-      COALESCE(SUM(profit), 0) AS profit
+      COALESCE(SUM(profit), 0) AS profit,
+      COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN paid ELSE 0 END), 0) AS cash_paid,
+      COALESCE(SUM(remaining), 0) AS credit_remaining,
+      COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN 0 ELSE total END), 0) AS non_cash_total
     FROM sales
     WHERE invoice_type = 'sale'
+      AND created_at >= ?
+      AND created_at <= ?
+  `).bind(from, until).first();
+
+  const priorCollectionsRow = await env.DB.prepare(`
+    SELECT COALESCE(SUM(cp.amount), 0) AS amount
+    FROM customer_payments cp
+    JOIN sales s ON s.id = cp.sale_id
+    WHERE cp.method = 'cash'
+      AND cp.created_at >= ?
+      AND cp.created_at <= ?
+      AND s.created_at < ?
+  `).bind(from, until, from).first();
+
+  const cashRefundsRow = await env.DB.prepare(`
+    SELECT COALESCE(SUM(amount), 0) AS amount
+    FROM refunds
+    WHERE method = 'cash'
       AND created_at >= ?
       AND created_at <= ?
   `).bind(from, until).first();
@@ -5831,6 +5916,22 @@ async function buildShiftSummary(env, shift) {
   const returnsCost = money2(n(returnsRow?.cost));
   const expensesTotal = money2(n(expensesRow?.total));
 
+  // «الصافي النقدي» = نفس مكوّنات النقدية المتوقعة بالحرف، من غير الفكة:
+  // مبيعات كاش المدفوعة + داخل الدرج − خارج الدرج − النثري − مرتجعات كاش.
+  const cashPaid = money2(n(salesRow?.cash_paid));
+  const cashIn = money2(n(drawerRow?.cash_in));
+  const cashOut = money2(n(drawerRow?.cash_out));
+  const petty = money2(n(drawerRow?.petty));
+  const cashRefunds = money2(n(cashRefundsRow?.amount));
+
+  const priorCollections = money2(n(priorCollectionsRow?.amount));
+  // «داخل الدرج» من غير التحصيلات القديمة — عشان السطور ما تتكررش
+  const drawerInOther = money2(cashIn - priorCollections);
+
+  const netCash = money2(cashPaid - cashRefunds + cashIn - cashOut - petty);
+  const openingFloat = money2(n(shift.opening_float));
+  const expectedCash = money2(openingFloat + netCash);
+
   return {
     shift_id: shift.id,
     opened_at: from,
@@ -5850,9 +5951,24 @@ async function buildShiftSummary(env, shift) {
       count: n(expensesRow?.count),
       total: expensesTotal
     },
-    // «الصافي النقدي» = اللي الكاشير يقارنه بالنقدية المتوقعة.
+    // «الصافي النقدي» = اللي الكاشير يقارنه بالنقدية المتوقعة (كاش بس).
     // «الربح» = بعد تكلفة البضاعة المبيعة. مفيش «صافي» لوحده في أي مكان.
-    net_cash: money2(salesTotal - returnsTotal - expensesTotal),
+    net_cash: netCash,
+    net_cash_components: {
+      cash_paid: cashPaid,
+      prior_collections: priorCollections,
+      cash_in: cashIn,
+      cash_in_other: drawerInOther,
+      cash_refunds: cashRefunds,
+      cash_out: cashOut,
+      petty
+    },
+    // تلات سطور بتجمع على إجمالي مبيعات الوردية بالظبط:
+    //   مبيعات كاش (المدفوع فعلاً) + مبيعات آجل (المتبقي) + مبيعات غير كاش = الإجمالي
+    cash_sales: money2(n(salesRow?.cash_paid)),
+    credit_sales: money2(n(salesRow?.credit_remaining)),
+    non_cash_sales: money2(n(salesRow?.non_cash_total)),
+    expected_cash_calc: expectedCash,
     profit: money2(
       salesTotal - returnsTotal - salesCost + returnsCost - expensesTotal
     ),
@@ -5862,8 +5978,9 @@ async function buildShiftSummary(env, shift) {
       petty: money2(n(drawerRow?.petty))
     },
     cash: {
-      opening_float: money2(n(shift.opening_float)),
+      opening_float: openingFloat,
       expected: money2(n(shift.expected_cash)),
+      expected_recalc: expectedCash,
       counted: money2(n(shift.counted_cash)),
       difference: money2(n(shift.difference))
     },
@@ -8313,6 +8430,53 @@ async function buildReport(env, selectedMonth, rangeMode) {
     }
   }
 
+  // الشهر الحقيقي: أرقام مستقلة عن المدى المختار، عشان month_totals ما تتغيّرش مع الفلتر.
+  const monthAgg = await env.DB.prepare(`
+    SELECT
+      COALESCE(SUM(s.total), 0) AS s,
+      COALESCE(SUM(s.cost), 0) AS c
+    FROM sales s
+    WHERE s.invoice_type = 'sale'
+      AND s.created_at >= ?
+      AND s.created_at < ?
+  `).bind(monthRange.from, monthRange.until).first();
+
+  const monthUnitsAgg = await env.DB.prepare(`
+    SELECT
+      COALESCE(SUM(si.base_qty), 0) AS u
+    FROM sale_items si
+    JOIN sales s ON s.id = si.sale_id
+    WHERE s.invoice_type = 'sale'
+      AND s.created_at >= ?
+      AND s.created_at < ?
+  `).bind(monthRange.from, monthRange.until).first();
+
+  const monthReturnsAgg = await env.DB.prepare(`
+    SELECT
+      COALESCE(SUM(total), 0) AS total,
+      COALESCE(SUM(cost), 0) AS cost
+    FROM returns
+    WHERE status = 'posted'
+      AND created_at >= ?
+      AND created_at < ?
+  `).bind(monthRange.from, monthRange.until).first();
+
+  const monthReturnUnitsAgg = await env.DB.prepare(`
+    SELECT
+      COALESCE(SUM(ri.base_qty), 0) AS u
+    FROM return_items ri
+    JOIN returns r ON r.id = ri.return_id AND r.status = 'posted'
+    WHERE r.created_at >= ?
+      AND r.created_at < ?
+  `).bind(monthRange.from, monthRange.until).first();
+
+  const monthExpensesAgg = await env.DB.prepare(`
+    SELECT COALESCE(SUM(amount), 0) AS e
+    FROM expenses
+    WHERE created_at >= ?
+      AND created_at < ?
+  `).bind(monthRange.from, monthRange.until).first();
+
   const returnsById = new Map(returns.map(item => [item.id, item]));
 
   for (const item of returns) {
@@ -8545,11 +8709,16 @@ async function buildReport(env, selectedMonth, rangeMode) {
       net: todaySales - todayCost - todayExpenses
     },
     month_totals: {
-      s: monthSales.s,
-      u: monthUnits,
-      c: monthSales.c,
-      e: monthSales.e,
-      net: monthSales.s - monthSales.c - monthSales.e
+      // أرقام الشهر الحقيقي (بتوقيت القاهرة) — مش المدى المختار
+      s: money2(n(monthAgg?.s) - n(monthReturnsAgg?.total)),
+      u: Math.round((n(monthUnitsAgg?.u) - n(monthReturnUnitsAgg?.u)) * 1000) / 1000,
+      c: money2(n(monthAgg?.c) - n(monthReturnsAgg?.cost)),
+      e: money2(n(monthExpensesAgg?.e)),
+      net: money2(
+        (n(monthAgg?.s) - n(monthReturnsAgg?.total))
+        - (n(monthAgg?.c) - n(monthReturnsAgg?.cost))
+        - n(monthExpensesAgg?.e)
+      )
     },
     by_day: byDay,
     by_month: byMonth,

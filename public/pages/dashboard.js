@@ -697,6 +697,7 @@ function renderShiftSummary(dialog, summary) {
   const returns = summary.returns || {};
   const expenses = summary.expenses || {};
   const cash = summary.cash || {};
+  const components = summary.net_cash_components || {};
   const top = Array.isArray(summary.top_products) ? summary.top_products : [];
 
   const window = summary.opened_at && summary.closed_at
@@ -709,10 +710,16 @@ function renderShiftSummary(dialog, summary) {
       ${window ? `<p class="shift-summary-window">${window}</p>` : ''}
       <dl class="shift-summary-grid">
         <div><dt>النقدية الافتتاحية</dt><dd>${money(cash.opening_float)}</dd></div>
-        <div><dt>مبيعات الوردية</dt><dd>${money(sales.total)}</dd></div>
+        <div><dt>مبيعات كاش</dt><dd>${money(summary.cash_sales)}</dd></div>
+        <div><dt>مبيعات آجل</dt><dd>${money(summary.credit_sales)}</dd></div>
+        <div><dt>مبيعات غير كاش</dt><dd>${money(summary.non_cash_sales)}</dd></div>
+        <div><dt>إجمالي مبيعات الوردية</dt><dd>${money(sales.total)}</dd></div>
         <div><dt>عدد الفواتير</dt><dd>${formatNumber(sales.count)}</dd></div>
-        <div><dt>مرتجعات</dt><dd>${money(returns.total)}</dd></div>
-        <div><dt>مصروفات</dt><dd>${money(expenses.total)}</dd></div>
+        <div><dt>مرتجعات كاش</dt><dd>${money(components.cash_refunds ?? 0)}</dd></div>
+        <div><dt>تحصيلات من ورديات سابقة</dt><dd>${money(components.prior_collections ?? 0)}</dd></div>
+        <div><dt>داخل الدرج</dt><dd>${money(components.cash_in_other ?? 0)}</dd></div>
+        <div><dt>خارج الدرج</dt><dd>${money(components.cash_out ?? 0)}</dd></div>
+        <div><dt>مصروف نثري</dt><dd>${money(components.petty ?? 0)}</dd></div>
         <div><dt>الصافي النقدي</dt><dd>${money(summary.net_cash)}</dd></div>
         <div><dt>الربح</dt><dd>${money(summary.profit)}</dd></div>
         <div><dt>النقدية المتوقعة</dt><dd>${money(cash.expected)}</dd></div>
@@ -721,7 +728,7 @@ function renderShiftSummary(dialog, summary) {
       </dl>
       <p class="shift-summary-formula">
         الافتتاحية ${money(cash.opening_float)} + الصافي النقدي ${money(summary.net_cash)}
-        = المتوقع ${money(cash.expected)}
+        = المتوقع ${money(summary.expected_cash_calc ?? cash.expected)}
       </p>
       ${top.length ? `
         <ol class="shift-summary-top">

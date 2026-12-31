@@ -27,6 +27,16 @@ async function sell(lines) {
 const sale1 = await sell([{ id: A, price: 30, qty: 2 }, { id: B, price: 20, qty: 1 }]);
 await sell([{ id: B, price: 20, qty: 3 }]);
 
+// فاتورة كارت: لازم تزود المبيعات وما تلمسش الصافي النقدي
+const cardSale = await call('POST', '/api/sales', {
+  cookie,
+  body: {
+    payment_method: 'card',
+    items: [{ type: 'item', product_id: B, price: 20, qty: 1, unit: 'base' }]
+  }
+});
+check('card sale accepted', cardSale.status === 200, { status: cardSale.status, body: cardSale.json?.error });
+
 const expense = await call('POST', '/api/expenses', {
   cookie, body: { category: 'نقل', amount: 15, note: 'تاكسي', payment_method: 'cash' }
 });
@@ -80,12 +90,14 @@ check('expenses total matches SQL', r2(sum?.expenses?.total) === r2(sqlExpenses.
   { api: sum?.expenses?.total, sql: sqlExpenses.total });
 
 // 2×30 + 1×20 + 3×20 = 140 مبيعات، مرتجع 30، مصروف 15
-check('sales are 140', r2(sum?.sales?.total) === 140, sum?.sales?.total);
+check('sales are 160 (140 cash + 20 card)', r2(sum?.sales?.total) === 160, sum?.sales?.total);
 check('returns are 30', r2(sum?.returns?.total) === 30, sum?.returns?.total);
 check('expenses are 15', r2(sum?.expenses?.total) === 15, sum?.expenses?.total);
 
+const comp = sum?.net_cash_components || {};
 const expectedCashNet = r2(
-  Number(sum?.sales?.total) - Number(sum?.returns?.total) - Number(sum?.expenses?.total)
+  Number(comp.cash_paid) - Number(comp.cash_refunds) + Number(comp.cash_in)
+  - Number(comp.cash_out) - Number(comp.petty)
 );
 const expectedProfit = r2(
   Number(sum?.sales?.total) - Number(sum?.returns?.total) - Number(sum?.sales?.cost)
@@ -95,8 +107,18 @@ check('net_cash = sales − returns − expenses', r2(sum?.net_cash) === expecte
   { api: sum?.net_cash, recomputed: expectedCashNet });
 check('profit = net_cash − cost + returned cost', r2(sum?.profit) === expectedProfit,
   { api: sum?.profit, recomputed: expectedProfit });
-check('net_cash is 140 − 30 − 15 = 95', r2(sum?.net_cash) === 95, sum?.net_cash);
-check('profit is 95 − 36 + 10 = 69', r2(sum?.profit) === 69, sum?.profit);
+check('net_cash counts cash only: 140 cash − 30 refund − 15 petty = 95',
+  r2(sum?.net_cash) === 95, { net_cash: sum?.net_cash, components: comp });
+check('the card invoice stays out of net_cash but inside sales',
+  r2(sum?.non_cash_sales) === 20 && r2(sum?.cash_sales) === 140,
+  { cash: sum?.cash_sales, non_cash: sum?.non_cash_sales });
+check('opening + net_cash = expected cash', r2(sum?.expected_cash_calc) === r2(200 + 95),
+  { recalc: sum?.expected_cash_calc });
+check('profit stays sales − returns − cost + returned cost − expenses',
+  r2(sum?.profit) === r2(
+    Number(sum?.sales?.total) - Number(sum?.returns?.total)
+    - Number(sum?.sales?.cost) + Number(sum?.returns?.cost) - Number(sum?.expenses?.total)
+  ), sum?.profit);
 check('no bare «net» field is returned', sum && !('net' in sum), Object.keys(sum || {}));
 
 check('cash block echoes the close', r2(sum?.cash?.counted) === r2(expectedCash) &&
@@ -114,7 +136,8 @@ check('shift top products never more than 5', (sum?.top_products || []).length <
 
 // المحفظة: النقدية المتوقعة = فكة + مبيعات كاش − مرتجع كاش − مصروف
 const drawer = one(db, 'SELECT opening_float, counted_cash, expected_cash, difference FROM shifts WHERE id = ?', shiftId);
-check('expected cash = 200 + 140 − 30 − 15', r2(drawer.expected_cash) === 295, drawer);
+check('expected cash = 200 + 140 cash − 30 refund − 15 petty = 295 (the card sale is not in the drawer)',
+  r2(drawer.expected_cash) === 295, drawer);
 check('counted equals expected so the difference is zero', r2(drawer.difference) === 0, drawer);
 
 // ── آخر وردية: نفس الأرقام من غير ما الكاشير يكون فاتح الوردية ──────────

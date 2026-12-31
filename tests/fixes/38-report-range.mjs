@@ -156,6 +156,33 @@ check('عنبر: 1 قطعة = 25', c?.qty === 1 && c?.revenue === 25, c);
 check('top_products never lists more than 10', top.length <= 10, top.length);
 check('bottom_products never lists more than 10', bottom.length <= 10, bottom.length);
 
+// ── month_totals لازم تفضل على الشهر الحقيقي مهما كان المدى ──────────────
+const monthToday = (await call('GET', '/api/reports?range=today', { cookie })).json?.month_totals;
+const month7 = (await call('GET', '/api/reports?range=7', { cookie })).json?.month_totals;
+const month30 = (await call('GET', '/api/reports?range=30', { cookie })).json?.month_totals;
+const month90 = (await call('GET', '/api/reports?range=90', { cookie })).json?.month_totals;
+
+const sameMonth = [month7, month30, month90].every(row =>
+  JSON.stringify(row) === JSON.stringify(monthToday)
+);
+check('month_totals does not change with the range', sameMonth,
+  { today: monthToday, d7: month7, d30: month30, d90: month90 });
+
+const sqlMonth = one(db, `
+  SELECT COALESCE(SUM(total),0) AS s, COALESCE(SUM(cost),0) AS c
+  FROM sales WHERE invoice_type = 'sale'
+`);
+const sqlMonthReturns = one(db, `SELECT COALESCE(SUM(total),0) AS total FROM returns WHERE status='posted'`);
+const sqlMonthExpenses = one(db, `SELECT COALESCE(SUM(amount),0) AS e FROM expenses`);
+const r3 = v => Math.round(Number(v || 0) * 100) / 100;
+
+check('month_totals.s matches the SQL month total',
+  r3(monthToday?.s) === r3(Number(sqlMonth.s) - Number(sqlMonthReturns.total)),
+  { api: monthToday?.s, sql: r3(Number(sqlMonth.s) - Number(sqlMonthReturns.total)) });
+check('month_totals.e matches the SQL month expenses',
+  r3(monthToday?.e) === r3(sqlMonthExpenses.e),
+  { api: monthToday?.e, sql: sqlMonthExpenses.e });
+
 // ── items في /api/state ───────────────────────────────────────────────────
 const state = await call('GET', '/api/state', { cookie });
 const salesToday = state.json?.sales_today || [];
