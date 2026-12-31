@@ -2644,7 +2644,15 @@
 /* نافذة قصيرة: الرأس يتقلّص لسطر واحد */
 @media (max-height: 700px) and (min-width: 769px) {
   .n-cart-head {
-    padding: 8px 12px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+  }
+
+  .n-cart-heading {
+    margin: 0;
   }
 
   .n-cart-title {
@@ -2677,11 +2685,29 @@
     display: none;
   }
 
+  /* الأزرار في سطر واحد، وخصم الفاتورة يتقلّص، عشان مفيش حاجة تتقص */
   .n-cart-actions {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    background: var(--surface);
+    flex-direction: row;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .n-cart-actions > button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .sale-discount-block {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .sale-discount-heading {
+    display: none;
+  }
+
+  .n-cart-mid {
+    min-height: 72px;
   }
 }
 
