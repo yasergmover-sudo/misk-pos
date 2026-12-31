@@ -138,6 +138,8 @@ const r2 = v => Math.round(Number(v) * 100) / 100;
   const detail = await call('GET', `/api/sales/${sale.id}`, { cookie });
   check('٧ تفاصيل الفاتورة فيها طريقة الدفع', detail.json?.sale?.payment_method === 'card', { got: detail.json?.sale?.payment_method });
   check('٧ البند فيه net_line_total', detail.json?.items?.[0]?.net_line_total === 100, { got: detail.json?.items?.[0]?.net_line_total });
+  check('٧ تفاصيل الفاتورة فيها رقم الفاتورة المخزّن', typeof detail.json?.sale?.invoice_no === 'number', { got: detail.json?.sale?.invoice_no });
+  check('٧ تفاصيل الفاتورة فيها نوع الفاتورة', detail.json?.sale?.invoice_type === 'sale', { got: detail.json?.sale?.invoice_type });
 }
 
 summary('Fix 44 — return net refund');

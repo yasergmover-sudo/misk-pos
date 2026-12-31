@@ -2821,6 +2821,7 @@ async function getSale(request, env, id) {
       s.id, s.created_at, s.total, s.subtotal, s.cost, s.profit,
       s.discount, s.override, s.customer_id, s.paid, s.remaining,
       s.line_discount_total, s.payment_method,
+      s.invoice_no, s.invoice_type,
       c.name AS customer_name, c.phone AS customer_phone
     FROM sales s
     LEFT JOIN customers c ON c.id = s.customer_id
@@ -2857,7 +2858,9 @@ async function getSale(request, env, id) {
       customer_phone: sale.customer_phone || "",
       paid: n(sale.paid),
       remaining: n(sale.remaining),
-      payment_method: sale.payment_method || "cash"
+      payment_method: sale.payment_method || "cash",
+      invoice_no: sale.invoice_no == null ? null : Number(sale.invoice_no),
+      invoice_type: sale.invoice_type || "sale"
     },
     items: rows(itemsResult).map(item => ({
       id: item.id,
