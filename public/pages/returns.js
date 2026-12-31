@@ -8,6 +8,7 @@ import { openInvoice } from '../js/invoice.js';
 let mountedContainer = null;
 let requestController = null;
 let sales = [];
+let salesPageFull = false;
 let returns = [];
 let currency = '';
 let activeFilter = 'all';
@@ -292,6 +293,7 @@ function renderTable() {
   }
 
   return `
+    ${salesPageFull ? '<p class="ir-hint ir-more-hint">بتشوف آخر ٥٠ فاتورة. استخدم الفلتر أو البحث توصل للأقدم.</p>' : ''}
     <div class="ir-table-wrap">
       <table class="ir-table">
         <thead>
@@ -935,7 +937,7 @@ async function loadData(container, showLoading = true) {
   }
 
   const [salesResponse, returnsResponse, stateResponse] = await Promise.all([
-    fetch('/api/sales?limit=20', { signal }),
+    fetch('/api/sales?limit=50', { signal }),
     fetch('/api/returns?limit=20', { signal }),
     fetch('/api/state', { signal })
   ]);
@@ -950,6 +952,8 @@ async function loadData(container, showLoading = true) {
   ]);
 
   sales = Array.isArray(salesBody.sales) ? salesBody.sales : [];
+  /* [خارج الخطة] السيرفر بيقصّ limit على ٥٠. لو رجع ٥٠ بالظبط يبقى فيه فواتير أقدم مش محمّلة */
+  salesPageFull = sales.length >= 50;
   returns = Array.isArray(returnsBody.returns) ? returnsBody.returns : [];
 
   if (stateResponse.ok) {
