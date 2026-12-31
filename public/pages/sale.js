@@ -1405,8 +1405,11 @@ function buildPayload() {
     payment_method: paymentMode === 'card' ? 'card' : 'cash'
   };
 
+  if (customerId) {
+    payload.customer_id = Number(customerId);
+  }
+
   if (paymentMode === 'credit') {
-    payload.customer_id = customerId ? Number(customerId) : null;
     payload.paid = paidValue(t.total);
   }
 
