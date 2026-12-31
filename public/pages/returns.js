@@ -13,6 +13,7 @@ let sales = [];
 let salesPageFull = false;
 let returns = [];
 let currency = '';
+let shopSettings = {};
 let activeFilter = 'all';
 let searchQuery = '';
 let advancedDate = '';
@@ -450,7 +451,7 @@ function renderReturnsList() {
               <strong title="${escapeHtml(fullId)}">مرتجع #${escapeHtml(digits(shortId))}</strong>
               <span>${escapeHtml(dateLabel(item.created_at || item.at))}</span>
             </div>
-            <strong class="is-return">مرتجع <bdi class="num">${moneyText(refundAmount)}</bdi> ${escapeHtml(currency)}${refundMethodLabel(refundMethod)}</strong>
+            <strong class="is-return">مرتجع <bdi class="num" dir="ltr">${moneyText(refundAmount)}</bdi> ${escapeHtml(currency)}${refundMethodLabel(refundMethod)}</strong>
             <p>${escapeHtml(item.note || item.reason || '—')}</p>
           </article>
         `;
@@ -533,7 +534,7 @@ function render(container) {
 
         <div class="ir-return-footer">
           <p>إجمالي المرتجع:
-            <strong class="is-return" data-return-total>مرتجع <bdi class="num">${moneyText(returnTotal())}</bdi></strong>
+            <strong class="is-return" data-return-total>مرتجع <bdi class="num" dir="ltr">${moneyText(returnTotal())}</bdi></strong>
             ${escapeHtml(currency)}
           </p>
           <button type="button" data-submit-return>تنفيذ المرتجع</button>
@@ -986,6 +987,7 @@ async function loadData(container, showLoading = true) {
   if (stateResponse.ok) {
     const state = await stateResponse.json();
     currency = state?.settings?.currency || '';
+    shopSettings = state?.settings || {};
   }
 
   if (selectedSaleId && !sales.some(
@@ -1096,7 +1098,13 @@ async function loadData(container, showLoading = true) {
     if (printButton) {
       openInvoice(printButton.dataset.printInvoice, {
         invoiceNo: printButton.dataset.invoiceNumber,
-        currency
+        currency,
+        shopName: String(shopSettings.shop_name || ''),
+        shopPhone: String(shopSettings.shop_phone || ''),
+        shopAddress: String(shopSettings.shop_address || ''),
+        receiptTitle: String(shopSettings.receipt_title || ''),
+        receiptFooter: String(shopSettings.receipt_footer || ''),
+        paperSize: String(shopSettings.paper_size || '')
       });
       return;
     }

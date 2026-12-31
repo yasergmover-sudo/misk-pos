@@ -32,7 +32,16 @@ function timeText(iso) {
   return `${day} · ${time}`;
 }
 
-export async function openInvoice(saleId, { invoiceNo = '', currency = CURRENCY_FALLBACK, shopName = 'مسك' } = {}) {
+export async function openInvoice(saleId, {
+  invoiceNo = '',
+  currency = CURRENCY_FALLBACK,
+  shopName = '',
+  shopPhone = '',
+  shopAddress = '',
+  receiptTitle = '',
+  receiptFooter = '',
+  paperSize = ''
+} = {}) {
   let data;
 
   try {
@@ -73,7 +82,10 @@ export async function openInvoice(saleId, { invoiceNo = '', currency = CURRENCY_
     <div class="invoice-sheet">
       <header class="invoice-head">
         <div>
-          <h3>${escapeHtml(shopName)}</h3>
+          ${receiptTitle.trim() ? `<p class="invoice-title">${escapeHtml(receiptTitle.trim())}</p>` : ''}
+          ${shopName.trim() ? `<h3>${escapeHtml(shopName.trim())}</h3>` : ''}
+          ${shopPhone.trim() ? `<p class="invoice-shop-line"><bdi dir="ltr">${escapeHtml(shopPhone.trim())}</bdi></p>` : ''}
+          ${shopAddress.trim() ? `<p class="invoice-shop-line">${escapeHtml(shopAddress.trim())}</p>` : ''}
           <p>فاتورة #${escapeHtml(invoiceNo ? digits(invoiceNo) : '—')}</p>
         </div>
         <div class="invoice-meta">
@@ -139,6 +151,8 @@ export async function openInvoice(saleId, { invoiceNo = '', currency = CURRENCY_
         <div class="invoice-total-row"><span>الإجمالي</span><strong>${money(sale.total, currency)}</strong></div>
       </footer>
 
+      ${receiptFooter.trim() ? `<p class="invoice-footer">${escapeHtml(receiptFooter.trim())}</p>` : ''}
+
       <div class="invoice-actions">
         <button type="button" class="invoice-print">طباعة</button>
         <button type="button" class="invoice-close">إغلاق</button>
@@ -147,7 +161,19 @@ export async function openInvoice(saleId, { invoiceNo = '', currency = CURRENCY_
   `;
 
   document.body.append(dialog);
-  dialog.addEventListener('close', () => dialog.remove());
+
+  /* مقاس الورق: A4 افتراضيًا زي invoice.css، و80mm لو الإعداد كده */
+  const pageStyle = document.createElement('style');
+  pageStyle.id = 'invoice-page-size';
+  pageStyle.textContent = paperSize === '80mm'
+    ? '@media print { @page { size: 80mm auto; margin: 4mm; } }'
+    : '@media print { @page { size: A4; margin: 12mm; } }';
+  document.head.append(pageStyle);
+
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    pageStyle.remove();
+  });
 
   dialog.querySelector('.invoice-print').addEventListener('click', () => window.print());
   dialog.querySelector('.invoice-close').addEventListener('click', () => dialog.close());

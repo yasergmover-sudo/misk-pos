@@ -237,6 +237,19 @@ function renderSales(sales, currency) {
 }
 
 let currentCurrency = '';
+let currentSettings = {};
+
+/* بيانات المحل والإيصال من الإعدادات — بتروح لصفحة الطباعة */
+function currentShopSettings() {
+  return {
+    shopName: String(currentSettings.shop_name || ''),
+    shopPhone: String(currentSettings.shop_phone || ''),
+    shopAddress: String(currentSettings.shop_address || ''),
+    receiptTitle: String(currentSettings.receipt_title || ''),
+    receiptFooter: String(currentSettings.receipt_footer || ''),
+    paperSize: String(currentSettings.paper_size || '')
+  };
+}
 
 /* شريط المدى الزمني — بيقرأ /api/reports?range= ويرجع لليوم لو الـAPI لسه مش فيه */
 let activeRange = 'today';
@@ -367,6 +380,7 @@ function renderDashboard(container, state) {
   const settings = state.settings || {};
   const currency = settings.currency || '';
   currentCurrency = currency;
+  currentSettings = settings;
   const products = Array.isArray(state.products) ? state.products : [];
   const sales = Array.isArray(state.sales_today) ? state.sales_today : [];
   const days = Array.isArray(state.days) ? state.days : [];
@@ -966,7 +980,8 @@ export async function mount(container, state) {
     container.dataset.invoiceBound = 'true';
     const openRow = (row) => openInvoice(row.dataset.sale, {
       invoiceNo: row.dataset.invoice,
-      currency: currentCurrency
+      currency: currentCurrency,
+      ...currentShopSettings()
     });
     container.addEventListener('click', (event) => {
       const row = event.target.closest('[data-sale]');

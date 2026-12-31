@@ -209,3 +209,36 @@ dialog.invoice-dialog::backdrop {
   font-weight: 600;
   color: #666;
 }
+
+/* ===== [بند الإعدادات] بيانات المحل وعنوان الإيصال والتذييل ===== */
+.invoice-title {
+  margin: 0 0 2px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.invoice-shop-line {
+  margin: 2px 0 0;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.invoice-footer {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media print {
+  .invoice-title,
+  .invoice-shop-line,
+  .invoice-footer {
+    color: #000;
+  }
+}

@@ -184,13 +184,25 @@ function bindRouteButtons(scope) {
   });
 }
 
+let shellSettings = {};
+
+function shopLabel() {
+  const name = String(shellSettings.shop_name || '').trim();
+  return name || 'إدارة المحل والمبيعات';
+}
+
+function applyShopIdentity() {
+  const name = String(shellSettings.shop_name || '').trim();
+  document.title = name ? `${name} | إدارة المحل` : 'مسك | إدارة المحل';
+}
+
 function sidebarHtml(active) {
   return `
     <aside class="sidebar" aria-label="القائمة الرئيسية">
       <div class="brand">
         <img class="brand-logo" src="/brand/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
         <div class="brand-copy">
-          <span>إدارة المحل والمبيعات</span>
+          <span>${escapeHtml(shopLabel())}</span>
         </div>
       </div>
 
@@ -1487,6 +1499,23 @@ function handleRouteChange() {
   renderShell();
 }
 
+/* اسم المحل في الشل بييجي من الإعدادات — طلب واحد عند البدء */
+async function loadShellSettings() {
+  try {
+    const response = await fetch('/api/state', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+
+    if (!response.ok) return;
+
+    const state = await response.json();
+    shellSettings = state?.settings || {};
+  } catch (error) {
+    console.error('Misk: failed to load shell settings.', error);
+  }
+}
+
 async function start() {
   await loadRole();
 
@@ -1534,12 +1563,14 @@ async function start() {
     return;
   }
 
+  await loadShellSettings();
   await refreshTopbarState();
   initTheme();
   initRouter();
   loadPageStyles(getCurrentRoute());
 
   renderShell();
+  applyShopIdentity();
   document.documentElement.classList.remove('role-pending');
   bindAccountMenu();
   applyNumberFix();
