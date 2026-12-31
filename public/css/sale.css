@@ -3568,3 +3568,55 @@ body:has(.sale-page) .topbar .icon-btn {
   min-width: 44px;
   min-height: 44px;
 }
+
+/* ===== [البند ٦] مفيش نص أصغر من 12px + خط أكبر في شاشة البيع =====
+   القياس لقى نصين 11.5px («كاش» و«بطاقة»). والخطوط الأساسية في البيع اتكبرت درجة:
+   اسم الصنف في السلة 14→15، المبلغ 15→16، خانة الكمية 14→15، اسم كارت الصنف 14→15،
+   واسم الصنف في الكارت على 1024 كان 13px→14. */
+.sale-page .n-payment-switch button,
+.sale-page .pay-mode {
+  font-size: 12.5px;
+}
+
+.sale-page .cl-name {
+  font-size: 15px;
+}
+
+.sale-page .cl-amt {
+  font-size: 16px;
+}
+
+.sale-page .qty-ctl input {
+  font-size: 15px;
+}
+
+.sale-page .n-pcard-name {
+  font-size: 15px;
+}
+
+.sale-page .n-pcard-meta {
+  font-size: 12px;
+}
+
+.sale-page .n-chip {
+  font-size: 12px;
+}
+
+.sale-page .n-cart-title {
+  font-size: 17px;
+}
+
+/* تعويض عرض عمود الاسم بعد تكبير الخط: الـstepper يقرب من المبلغ
+   (خانة الكمية 48→44 والمسافات 8→6) عشان اسم الصنف ما ينزلش تحت 80px على 1024 */
+.sale-page .cl-row {
+  gap: 6px;
+}
+
+.sale-page .qty-ctl {
+  gap: 4px;
+}
+
+.sale-page .qty-ctl input {
+  width: 44px;
+  min-width: 44px;
+}
