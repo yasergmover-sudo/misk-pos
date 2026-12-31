@@ -3247,7 +3247,7 @@ async function createReturn(request, env, currentUser) {
   const productIds = [...requiredByProduct.keys()];
   const productsResult = productIds.length
     ? await env.DB.prepare(`
-        SELECT id, name, cost_per_unit
+        SELECT id, name, cost_per_unit, avg_cost, size_ml
         FROM products
         WHERE id IN (${productIds.map(() => "?").join(",")})
       `).bind(...productIds).all()
@@ -3357,6 +3357,33 @@ async function createReturn(request, env, currentUser) {
 }
 
 
+function calculateLineDiscount(lineTotal, discount) {
+  const mode = discount?.mode;
+  const value = Number(discount?.value);
+
+  if (
+    !Number.isFinite(value) ||
+    value < 0 ||
+    !["amount", "percent"].includes(mode)
+  ) {
+    return null;
+  }
+
+  if (mode === "percent" && value > 100) {
+    return null;
+  }
+
+  const amount = mode === "percent"
+    ? lineTotal * value / 100
+    : value;
+
+  if (amount > lineTotal) {
+    return null;
+  }
+
+  return money2(amount);
+}
+
 async function createSale(request, env, currentUser) {
   const body = await readJson(request);
 
@@ -3431,6 +3458,7 @@ async function createSale(request, env, currentUser) {
       const qty = positive(raw.qty);
       const price = n(raw.price, NaN);
       const isPackItem = type === "item" && raw.unit === "pack";
+      const lineDiscount = raw.discount;
 
       if (
         !qty ||
@@ -3439,6 +3467,23 @@ async function createSale(request, env, currentUser) {
         (type !== "item" && type !== "bottle")
       ) {
         return errorResponse("invalid_item", 400);
+      }
+
+      // سطر من غير خصم = خصم صفر، مش خطأ (توافق مع أي عميل قديم)
+      const lineDiscountInput = lineDiscount == null
+        ? { mode: "amount", value: 0 }
+        : lineDiscount;
+
+      if (
+        typeof lineDiscountInput !== "object" ||
+        Array.isArray(lineDiscountInput) ||
+        !["amount", "percent"].includes(lineDiscountInput.mode) ||
+        !Number.isFinite(Number(lineDiscountInput.value)) ||
+        Number(lineDiscountInput.value) < 0 ||
+        (lineDiscountInput.mode === "percent" &&
+          Number(lineDiscountInput.value) > 100)
+      ) {
+        return errorResponse("invalid_line_discount", 400);
       }
 
       if (type === "item") {
@@ -3461,6 +3506,8 @@ async function createSale(request, env, currentUser) {
           unit_kind: unitKind,
           factor: 1,
           base_qty: 0,
+          discount_mode: lineDiscountInput.mode,
+          discount_value: Number(lineDiscountInput.value),
           oils: [],
           bottle_id: null,
           bag_qty: 0,
@@ -3559,6 +3606,8 @@ async function createSale(request, env, currentUser) {
         unit_kind: "base",
         factor: 1,
         base_qty: qty,
+        discount_mode: lineDiscountInput.mode,
+        discount_value: Number(lineDiscountInput.value),
         oils: normalizedOils,
         bottle_id: bottleId,
         bag_qty: bagQty,
@@ -3671,22 +3720,30 @@ async function createSale(request, env, currentUser) {
 
   let subtotal = 0;
   let totalCost = 0;
+  let lineDiscountTotal = 0;
 
   const saleLines = [];
 
   for (const item of normalizedItems) {
     let lineCost = 0;
     let lineName = "";
+    let sizeMl = null;
 
     if (item.type === "item") {
       const product = productMap.get(item.product_id);
 
       lineCost = n(product.avg_cost) || n(product.cost_per_unit);
       lineName = product.name;
+      sizeMl = product.size_ml == null
+        ? null
+        : n(product.size_ml);
     } else {
       const bottle = productMap.get(item.bottle_id);
 
       lineCost += n(bottle.avg_cost) || n(bottle.cost_per_unit);
+      sizeMl = bottle.size_ml == null
+        ? null
+        : n(bottle.size_ml);
 
       for (const oil of item.oils) {
         const product = productMap.get(oil.product_id);
@@ -3706,26 +3763,48 @@ async function createSale(request, env, currentUser) {
       lineName = "تركيبة";
     }
 
-    const lineTotal = item.qty * item.price;
+    const lineTotal = money2(item.qty * item.price);
+
+    const lineDiscount = calculateLineDiscount(
+      lineTotal,
+      {
+        mode: item.discount_mode,
+        value: item.discount_value
+      }
+    );
+
+    if (lineDiscount === null) {
+      return errorResponse("invalid_line_discount", 400);
+    }
+
+    const netLineTotal = money2(lineTotal - lineDiscount);
     const extendedCost = item.base_qty * lineCost;
 
     subtotal += lineTotal;
+    lineDiscountTotal += lineDiscount;
     totalCost += extendedCost;
 
     saleLines.push({
       ...item,
       name: lineName,
       cost: lineCost,
-      line_total: lineTotal
+      line_total: lineTotal,
+      line_discount: lineDiscount,
+      net_line_total: netLineTotal,
+      size_ml: sizeMl
     });
   }
 
-  if (discount > subtotal) {
+  subtotal = money2(subtotal);
+  lineDiscountTotal = money2(lineDiscountTotal);
+  totalCost = money2(totalCost);
+
+  if (discount > money2(subtotal - lineDiscountTotal)) {
     return errorResponse("invalid_discount", 400);
   }
 
-  const total = subtotal - discount;
-  const profit = total - totalCost;
+  const total = money2(subtotal - lineDiscountTotal - discount);
+  const profit = money2(total - totalCost);
 
   const customerId = body.customer_id === undefined ||
     body.customer_id === null ||
@@ -3791,17 +3870,19 @@ async function createSale(request, env, currentUser) {
     env.DB.prepare(`
       INSERT INTO sales (
         id, created_at, total, subtotal,
+        line_discount_total,
         cost, profit, discount, override,
         customer_id, paid, remaining,
         payment_method, invoice_type, invoice_no
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
         (SELECT COALESCE(MAX(invoice_no), 0) + 1 FROM sales))
     `).bind(
       saleId,
       now,
       total,
       subtotal,
+      lineDiscountTotal,
       totalCost,
       profit,
       discount,
@@ -3820,11 +3901,17 @@ async function createSale(request, env, currentUser) {
         INSERT INTO sale_items (
           sale_id, product_id, type, name,
           qty, price, cost, line_total,
+          discount_mode, discount_value,
+          line_discount, net_line_total, size_ml,
           oils, bottle_id, bag_qty, bag_id,
           alcohol_g, alcohol_id,
           unit_kind, factor, base_qty
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (
+          ?, ?, ?, ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?, ?, ?, ?
+        )
       `).bind(
         saleId,
         item.product_id,
@@ -3834,6 +3921,11 @@ async function createSale(request, env, currentUser) {
         item.price,
         item.cost,
         item.line_total,
+        item.discount_mode,
+        item.discount_value,
+        item.line_discount,
+        item.net_line_total,
+        item.size_ml,
         JSON.stringify(item.oils),
         item.bottle_id,
         item.bag_qty,

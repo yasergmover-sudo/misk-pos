@@ -105,7 +105,18 @@ function paidValue(total) {
 /* حساب إجماليات الفاتورة */
 
 function totals() {
-  const before = cart.reduce((sum, line) => sum + line.price * line.qty, 0);
+  const before = roundMoney(cart.reduce((sum, line) => {
+    const gross = roundMoney(line.price * line.qty);
+
+    const lineDiscount = roundMoney(Math.min(
+      gross,
+      line.discount_mode === 'percent'
+        ? gross * Math.min(100, Math.max(0, Number(line.discount_value) || 0)) / 100
+        : Math.max(0, Number(line.discount_value) || 0)
+    ));
+
+    return sum + Math.max(0, gross - lineDiscount);
+  }, 0));
 
   let discount = discountMode === 'percent'
     ? before * Math.min(100, Math.max(0, discountValue)) / 100
@@ -121,7 +132,7 @@ function totals() {
   );
 
   return {
-    before: roundMoney(before),
+    before,
     discount,
     total,
     cost: roundMoney(cost),
@@ -416,7 +427,18 @@ function renderBottleBuilder() {
 /* سطر صنف داخل الفاتورة */
 
 function renderCartLine(line, index) {
-  const lineTotal = roundMoney(line.price * line.qty);
+  const gross = roundMoney(line.price * line.qty);
+  const lineDiscount = roundMoney(Math.min(
+    gross,
+    line.discount_mode === 'percent'
+      ? gross * Math.min(100, Math.max(0, Number(line.discount_value) || 0)) / 100
+      : Math.max(0, Number(line.discount_value) || 0)
+  ));
+  const lineTotal = roundMoney(Math.max(0, gross - lineDiscount));
+
+  const size = line.type === 'bottle'
+    ? line.bottle_size_ml
+    : line.size_ml;
 
   return `
     <article class="n-cart-line">
@@ -435,6 +457,13 @@ function renderCartLine(line, index) {
           aria-label="حذف ${esc(line.name)}">
           ×
         </button>
+      </div>
+
+      <div class="n-cart-line-meta">
+        ${size != null && Number(size) > 0
+          ? `<span>الحجم: ${fmtQty(size)} مل</span>`
+          : ''}
+        ${line.unit_label ? `<span>${esc(line.unit_label)}</span>` : ''}
       </div>
 
       <div class="n-cart-line-bottom">
@@ -464,9 +493,48 @@ function renderCartLine(line, index) {
       </div>
 
       <div class="n-cart-line-meta">
-        <span>${money(line.price)} × ${fmtQty(line.qty)}</span>
-        ${line.unit_label ? `<span>${esc(line.unit_label)}</span>` : ''}
+        <label>
+          السعر
+          <input type="text"
+            inputmode="decimal"
+            dir="ltr"
+            data-field="cart-price"
+            data-index="${index}"
+            value="${esc(String(line.price))}"
+            aria-label="سعر ${esc(line.name)}">
+        </label>
       </div>
+
+      <section class="sale-discount-block">
+        <div class="sale-discount-heading">
+          <strong>خصم الصنف</strong>
+        </div>
+
+        <div class="sale-discount-controls">
+          <select data-field="cart-discount-mode"
+            data-index="${index}"
+            class="sale-select"
+            aria-label="نوع خصم ${esc(line.name)}">
+            <option value="amount"
+              ${(line.discount_mode || 'amount') === 'amount' ? 'selected' : ''}>
+              مبلغ
+            </option>
+            <option value="percent"
+              ${line.discount_mode === 'percent' ? 'selected' : ''}>
+              نسبة مئوية
+            </option>
+          </select>
+
+          <input type="text"
+            data-field="cart-discount-value"
+            data-index="${index}"
+            inputmode="decimal"
+            dir="ltr"
+            class="sale-input"
+            value="${esc(toArabicDigits(String(line.discount_value || 0)))}"
+            aria-label="قيمة خصم ${esc(line.name)}">
+        </div>
+      </section>
     </article>
   `;
 }
@@ -1104,7 +1172,10 @@ function makeLine(product, unitKind, qty) {
     factor,
     unit_label: unitKind === 'pack'
       ? (String(product.pack_unit || '').trim() || 'علبة')
-      : (String(product.unit || '').trim() || 'قطعة')
+      : (String(product.unit || '').trim() || 'قطعة'),
+    size_ml: product.size_ml == null ? null : Number(product.size_ml),
+    discount_mode: 'amount',
+    discount_value: 0
   };
 }
 
@@ -1229,7 +1300,12 @@ function addBottle() {
     bag_id: config.bag.id,
     price: config.price,
     cost: config.cost,
-    qty: 1
+    qty: 1,
+    bottle_size_ml: config.bottle.size_ml == null
+      ? null
+      : Number(config.bottle.size_ml),
+    discount_mode: 'amount',
+    discount_value: 0
   });
 
   message = '';
@@ -1243,13 +1319,19 @@ function buildPayload() {
   const t = totals();
 
   const items = cart.map(line => {
+    const discount = {
+      mode: line.discount_mode === 'percent' ? 'percent' : 'amount',
+      value: Number(line.discount_value) || 0
+    };
+
     if (line.type === 'item') {
       return {
         type: 'item',
         product_id: line.product_id,
         price: line.price,
         qty: line.qty,
-        unit: line.unit_kind || 'base'
+        unit: line.unit_kind || 'base',
+        discount
       };
     }
 
@@ -1265,7 +1347,8 @@ function buildPayload() {
       bag_qty: line.bag_qty,
       bag_id: line.bag_id,
       price: line.price,
-      qty: line.qty
+      qty: line.qty,
+      discount
     };
   });
 
@@ -1689,6 +1772,28 @@ function refreshLiveSummary() {
     line.textContent = money(t.total);
   }
 
+  // إجمالي كل سطر بيتحدّث مع تعديل السعر أو خصم السطر، من غير ما نعيد رسم السطور (عشان الفوكس مايضيعش)
+  root.querySelectorAll('.n-cart-line').forEach((element, index) => {
+    const line = cart[index];
+
+    if (!line) return;
+
+    const gross = roundMoney(line.price * line.qty);
+
+    const lineDiscount = roundMoney(Math.min(
+      gross,
+      line.discount_mode === 'percent'
+        ? gross * Math.min(100, Math.max(0, Number(line.discount_value) || 0)) / 100
+        : Math.max(0, Number(line.discount_value) || 0)
+    ));
+
+    const target = element.querySelector('.n-cart-line-total');
+
+    if (target) {
+      target.textContent = money(roundMoney(Math.max(0, gross - lineDiscount)));
+    }
+  });
+
   const saveButton = root.querySelector('[data-action="save"]');
 
   if (saveButton) {
@@ -1714,18 +1819,25 @@ function handleInput(event) {
     return;
   }
 
-  if (field === 'cart-qty') {
+  if (['cart-qty', 'cart-price', 'cart-discount-value'].includes(field)) {
     const index = Number(event.target.dataset.index);
+    const line = cart[index];
 
-    if (cart[index]) {
-      cart[index].qty = Math.max(
-        1,
-        Math.floor(numInput(event.target.value, 1))
-      );
+    if (!line) return;
 
-      refreshLiveSummary();
+    if (field === 'cart-qty') {
+      line.qty = Math.max(1, Math.floor(numInput(event.target.value, 1)));
     }
 
+    if (field === 'cart-price') {
+      line.price = Math.max(0, numInput(event.target.value));
+    }
+
+    if (field === 'cart-discount-value') {
+      line.discount_value = Math.max(0, numInput(event.target.value));
+    }
+
+    refreshLiveSummary();
     return;
   }
 
@@ -1780,6 +1892,21 @@ function handleChange(event) {
 
   if (field === 'customer') {
     customerId = event.target.value;
+    return;
+  }
+
+  if (field === 'cart-discount-mode') {
+    const index = Number(event.target.dataset.index);
+    const line = cart[index];
+
+    if (line) {
+      line.discount_mode = event.target.value === 'percent'
+        ? 'percent'
+        : 'amount';
+
+      refreshLiveSummary();
+    }
+
     return;
   }
 

@@ -2055,3 +2055,27 @@
     flex: 0 0 auto;
   }
 }
+
+
+/* سطر الفاتورة: البانل يطول مع محتواه بدل ما يقص السطور */
+.n-cart-panel {
+  max-height: none;
+}
+
+.n-cart-list {
+  min-height: 0;
+  overflow: visible;
+}
+
+.n-cart-line {
+  flex: 0 0 auto;
+}
+
+.n-cart-line-meta {
+  flex-wrap: wrap;
+}
+
+.n-cart-line-meta input {
+  max-width: 100%;
+  box-sizing: border-box;
+}
