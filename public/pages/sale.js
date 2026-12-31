@@ -607,19 +607,96 @@ function renderDiscount() {
           </option>
         </select>
 
-        <input type="text"
-          data-field="discount-value"
-          inputmode="decimal"
-          dir="ltr"
-          class="sale-input"
-          value="${esc(toLatinDigits(String(discountValue)))}"
-          aria-label="قيمة الخصم">
+        <span class="sale-discount-value">
+          <input type="text"
+            data-field="discount-value"
+            inputmode="decimal"
+            dir="ltr"
+            class="sale-input"
+            value="${esc(toLatinDigits(String(discountValue)))}"
+            aria-label="قيمة الخصم">
+          <span class="sale-discount-unit" data-unit="amount" aria-hidden="true">ج.م</span>
+          <span class="sale-discount-unit" data-unit="percent" aria-hidden="true">%</span>
+        </span>
       </div>
     </section>
   `;
 }
 
 /* المجاميع */
+
+/* حالة الفاتورة — نفس ترتيب أولويات صف «الحالة» في السيراميك (view-pos.js) */
+function paymentStatus(t, paidOverride) {
+  const net = roundMoney(Number(t.total) || 0);
+  const paid = paidOverride === undefined
+    ? paidValue(net)
+    : roundMoney(Math.max(0, Number(paidOverride) || 0));
+  const diff = roundMoney(paid - net);
+  const hasCust = !!String(customerId || '').trim();
+  const card = paymentMode === 'card';
+  const empty = !(Array.isArray(cart) && cart.length);
+
+  /* (١) فاتورة فاضية */
+  if (empty) {
+    return { text: 'الفاتورة فارغة — أضف صنفًا للبدء', tone: 'mute' };
+  }
+
+  /* (٢) خصم كامل ⇒ الصافي صفر */
+  if (net <= 0.005) {
+    return { text: 'خصم كامل (100%) — الصافي صفر', tone: 'warn' };
+  }
+
+  /* (٣) المدفوع أكبر من الصافي */
+  if (diff > 0.005) {
+    return card
+      ? { text: `زيادة غير مسموحة بالبطاقة (الزيادة: ${money(diff)})`, tone: 'bad' }
+      : { text: `مدفوعة — الباقي للعميل: ${money(diff)}`, tone: 'ok' };
+  }
+
+  /* (٤) مدفوعة بالكامل */
+  if (Math.abs(diff) <= 0.005) {
+    return { text: 'مدفوعة بالكامل (خالص)', tone: 'ok' };
+  }
+
+  /* (٥)(٦) المدفوع صفر */
+  if (paid <= 0.005) {
+    return hasCust
+      ? { text: `آجل بالكامل على العميل: ${money(net)}`, tone: 'warn' }
+      : { text: `المطلوب دفعه: ${money(net)} — أو اختر عميلًا للآجل`, tone: 'bad' };
+  }
+
+  /* (٧)(٨) مدفوع جزئي */
+  const lack = money(-diff);
+
+  return hasCust
+    ? { text: `سداد جزئي — الناقص (متبقي آجل): ${lack}`, tone: 'warn' }
+    : { text: `ناقص من المبلغ: ${lack} — العميل النقدي لا يقبل الآجل`, tone: 'bad' };
+}
+
+function renderStatusRow(t) {
+  if (!(Array.isArray(cart) && cart.length)) return '';
+
+  const status = paymentStatus(t);
+
+  return `
+    <div class="t-row n-status-row">
+      <span>الحالة</span>
+      <span class="n-status-pill is-${status.tone}" data-status="pill">${esc(status.text)}</span>
+    </div>
+  `;
+}
+
+/* البيل بيتحدّث لايف مع خانة المدفوع من غير إعادة رسم */
+function refreshStatusPill(t, paid) {
+  if (!root) return;
+
+  const pill = root.querySelector('[data-status="pill"]');
+  if (!pill) return;
+
+  const status = paymentStatus(t, paid);
+  pill.textContent = status.text;
+  pill.className = `n-status-pill is-${status.tone}`;
+}
 
 function renderTotals() {
   const t = totals();
@@ -671,6 +748,7 @@ function renderTotals() {
           <span>الصافي</span>
           <span class="v" data-total="total">${money(t.total)}</span>
         </div>
+        ${renderStatusRow(t)}
     </section>
   `;
 }
@@ -724,13 +802,13 @@ function renderDeferredPayment(t) {
           data-field="paid-now"
           value="${esc(toLatinDigits(String(paidNow || paid)))}"
           placeholder="0">
-      </div>
 
-      <button type="button"
-        class="n-exact-payment"
-        data-action="exact-payment">
-        المبلغ بالضبط
-      </button>
+        <button type="button"
+          class="n-exact-payment"
+          data-action="exact-payment">
+          المبلغ بالضبط
+        </button>
+      </div>
 
       <div class="n-quick-payments" aria-label="مبالغ دفع سريعة">
         ${quickPaymentValues(t.total).map(value => `
@@ -2020,6 +2098,10 @@ function refreshLiveSummary() {
     line.textContent = money(t.total);
   }
 
+  /* صف «الحالة» بيتحدّث مع أي تغيير في الخصم أو الأصناف */
+  refreshStatusPill(t);
+  refreshCustomerDebtRow(t, paidValue(t.total));
+
   // إجمالي كل سطر بيتحدّث مع تعديل السعر أو خصم السطر، من غير ما نعيد رسم السطور (عشان الفوكس مايضيعش)
   root.querySelectorAll('.n-cart-line').forEach((element, index) => {
     const line = cart[index];
@@ -2100,6 +2182,13 @@ function handleInput(event) {
     const t = totals();
     const paid = paidValue(t.total);
 
+    /* الرقم الظاهر = الرقم المحسوب: السيرفر بيرفض paid > total
+       (invalid_paid في createSale)، فالخانة بتقف عند إجمالي الفاتورة. */
+    if (numInput(paidNow) > t.total) {
+      paidNow = String(paid);
+      event.target.value = toLatinDigits(String(paid));
+    }
+
     const paidEl = root.querySelector('[data-total="paid"]');
     const remainingEl = root.querySelector('[data-total="remaining"]');
 
@@ -2122,6 +2211,7 @@ function handleInput(event) {
     }
 
     refreshCustomerDebtRow(t, paid);
+    refreshStatusPill(t, paid);
 
     return;
   }

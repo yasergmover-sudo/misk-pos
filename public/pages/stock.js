@@ -841,6 +841,14 @@ function render(container) {
   const products = getVisibleProducts();
   const categories = renderCategoryOptions();
 
+  const statusCounts = getStatusCounts();
+  const shortCount = (statusCounts.out || 0) + (statusCounts.low || 0);
+  document.dispatchEvent(new CustomEvent('misk:pagesubtitle', {
+    detail: {
+      text: `${formatNumber(statusCounts.all || 0)} صنف · ${formatNumber(shortCount)} ناقص`
+    }
+  }));
+
   container.innerHTML = `
     <section class="stock-page" aria-label="المخزون">
 
@@ -1339,7 +1347,7 @@ function drawerMarkup(product, initialTab) {
                 type="text"
                 data-field="reason"
                 maxlength="120"
-                placeholder="مثال: جرد أسبوعي - فرق ٢ قطعة"
+                placeholder="مثال: جرد أسبوعي - فرق 2 قطعة"
                 autocomplete="off"
                 required
               >
@@ -1454,7 +1462,7 @@ async function openProductDetails(product, initialTab = 'details') {
 
 function adjustmentErrorMessage(code, status) {
   const messages = {
-    reason_required: 'السبب مطلوب (٣ أحرف على الأقل).',
+    reason_required: 'السبب مطلوب (3 أحرف على الأقل).',
     no_change: 'الرصيد زي ما هو — مفيش تغيير يتسجل.',
     invalid_adjust: 'قيمة الرصيد غير صحيحة.',
     not_found: 'الصنف مش موجود.'
@@ -1485,7 +1493,7 @@ async function saveAdjustment(event, product, form) {
   }
 
   if (reason.length < 3) {
-    errorElement.textContent = 'السبب مطلوب (٣ أحرف على الأقل).';
+    errorElement.textContent = 'السبب مطلوب (3 أحرف على الأقل).';
     reasonInput.focus();
     return;
   }
@@ -1876,7 +1884,7 @@ async function saveTester(event) {
     qty < 1 ||
     qty > available
   ) {
-    errorBox.textContent = `الكمية لازم تكون رقم صحيح من ١ إلى ${formatNumber(available)}.`;
+    errorBox.textContent = `الكمية لازم تكون رقم صحيح من 1 إلى ${formatNumber(available)}.`;
     input.focus();
     return;
   }

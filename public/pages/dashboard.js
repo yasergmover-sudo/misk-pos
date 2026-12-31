@@ -226,6 +226,9 @@ function renderDashboard(container, state) {
   const products = Array.isArray(state.products) ? state.products : [];
   const sales = Array.isArray(state.sales_today) ? state.sales_today : [];
   const days = Array.isArray(state.days) ? state.days : [];
+  const chartDays = Array.isArray(reportSeries) && reportSeries.length
+    ? reportSeries.map(row => row.day)
+    : days;
 
   const todayNet = numeric(state.totals?.today?.net);
   const monthNet = numeric(state.totals?.month?.net);
@@ -253,7 +256,8 @@ function renderDashboard(container, state) {
           label: 'صافي النهارده',
           value: formatHeadline(todayNet, currency),
           note: 'حسب إجمالي اليوم في الحالة',
-          icon: 'money'
+          icon: 'money',
+          modifier: 'is-primary'
         }) : ''}
         ${renderKpi({
           label: 'مبيعات الشهر',
@@ -279,13 +283,13 @@ function renderDashboard(container, state) {
         <div class="dash-panel-heading">
           <div>
             <h2>حركة المبيعات</h2>
-            <p>آخر ${formatNumber(days.length)} يومًا</p>
+            <p>آخر ${formatNumber(chartDays.length)} يومًا</p>
           </div>
           <span class="dash-panel-value">
             إجمالي مبيعات اليوم: ${formatMoney(todayGross, currency)}
           </span>
         </div>
-        ${renderChart(days, reportSeries, todayGross, currency)}
+        ${renderChart(chartDays, reportSeries, todayGross, currency)}
       </section>
 
       <div data-shift-card-host>

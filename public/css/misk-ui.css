@@ -657,3 +657,801 @@ dialog .ico-tile .nav-icon {
 .bottom-nav .ico-tile .nav-icon {
   color: #8A6A2F !important;
 }
+
+/* ============================================================
+   [31] DESIGN TOKENS v1 — نظام تصميم موحّد لكل الشاشات
+   مصدر الأرقام: BRIEF-13 (تشخيص + tokens من مستشار التصميم)
+   الملف ده بيتحمّل آخر حاجة (loadPageStyles بيعيد إلحاقه)،
+   فقواعده بتغلب CSS الشاشات عند نفس الـspecificity.
+   صفر تغيير في الوظائف: أحجام ومسافات وخطوط بس.
+   ============================================================ */
+
+:root {
+  /* مسافات — شبكة 4px */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+
+  /* خطوط — 5 أحجام + استثناءات */
+  --fs-xs: 12px;
+  --fs-base: 14px;
+  --fs-h2: 17px;
+  --fs-h1: 24px;
+  --fs-stat: 28px;
+  --lh-tight: 1.3;
+  --lh-base: 1.5;
+
+  /* radii — 5 قيم */
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+
+  /* ارتفاعات المكوّنات */
+  --h-btn: 40px;
+  --h-btn-sm: 32px;
+  --h-input: 44px;
+  --h-row: 48px;
+  --h-th: 44px;
+}
+
+/* ── العناوين ── */
+.settings-page h1,
+.page h1,
+.page-heading h1,
+.reports-heading h1,
+h1.page-title {
+  font-size: var(--fs-h1);
+  font-weight: 800;
+  line-height: var(--lh-tight);
+}
+
+.settings-card-heading h2,
+.card-title h3,
+.settings-card h2,
+.page h2 {
+  font-size: var(--fs-h2);
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+/* ── الكروت ── */
+.settings-card,
+.expenses-card,
+.stock-table-panel,
+.purchases-card,
+.customers-card,
+.reports-stock-card {
+  border-radius: var(--r-lg);
+  padding: var(--sp-5);
+}
+
+.settings-grid,
+.stock-kpis {
+  gap: var(--sp-4);
+}
+
+/* ── الأزرار ── */
+.btn,
+.settings-primary-button,
+.settings-secondary-button,
+.stock-add-button,
+.customers-btn,
+.n-exact-payment {
+  min-height: var(--h-btn);
+  height: var(--h-btn);
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-md);
+  font-size: var(--fs-base);
+  font-weight: 700;
+}
+
+.btn-sm,
+.customers-btn-sm,
+.settings-card-actions .btn-sm {
+  min-height: var(--h-btn-sm);
+  height: var(--h-btn-sm);
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+/* ── الحقول ── */
+.settings-field input,
+.settings-field select,
+.settings-field textarea,
+.page input[type="text"],
+.page input[type="search"],
+.page input[type="number"],
+.page input[type="tel"],
+.page select {
+  min-height: var(--h-input);
+  border-radius: var(--r-md);
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-base);
+}
+
+.settings-field textarea,
+.page textarea {
+  min-height: 88px;
+  padding: var(--sp-3) var(--sp-3);
+  line-height: var(--lh-base);
+}
+
+/* ── الجداول ── */
+.page table th {
+  height: var(--h-th);
+  padding: 10px var(--sp-3);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.page table td {
+  padding: 10px var(--sp-3);
+  font-size: var(--fs-base);
+  line-height: 1.45;
+}
+
+.page table tbody tr {
+  height: var(--h-row);
+}
+
+/* ── الشيب والشارات ── */
+.chip,
+.n-chip,
+.stock-status,
+.customers-chip {
+  border-radius: var(--r-pill);
+  padding: 4px 10px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+/* ── مسافة الصفحة ── */
+.settings-page,
+.page {
+  padding-bottom: var(--sp-10);
+}
+
+/* ============================================================
+   [32] DESIGN TOKENS v1 — التطبيق على العناصر الحقيقية
+   (المقطع [31] كان بيفترض كلاسات مش موجودة زي .page، فمكانش بيلمس حاجة)
+   الكلاسات هنا متأخدة من الـDOM الفعلي لكل شاشة.
+   ============================================================ */
+
+/* ── توحيد النصوص الصغيرة: 5 مقاسات (10 · 10.5 · 11 · 11.5 · 12.5) → 12 ── */
+.sales-chart-label,
+.sales-chart-legend,
+.acc-role,
+.acc-menu-label,
+.acc-menu-user-info,
+.account-chevron,
+.customers-muted,
+.expenses-count,
+.settings-card-note,
+.stock-product-category,
+.topbar-shift,
+.topbar-user,
+.topbar-user-role {
+  font-size: 12px !important;
+}
+
+/* ── الأرقام داخل الجداول: 10px → 13px ── */
+table bdi.num,
+table .num {
+  font-size: 13px !important;
+}
+
+/* ── الكروت: نصف قطر 14 ومسافة داخلية 20 لكل الشاشات ── */
+section.stock-table-panel,
+section.ir-panel,
+section.customers-panel,
+section.purchases-panel,
+section.expenses-card,
+section.settings-card,
+section.dash-panel {
+  padding: 20px !important;
+  border-radius: 14px !important;
+}
+
+div.expenses-total-card {
+  padding: 16px !important;
+  border-radius: 14px !important;
+}
+
+div.expenses-empty,
+div.pos-empty,
+div.n-deferred-payment {
+  border-radius: 14px !important;
+}
+
+/* ── الجداول: رأس 44، حشو 10/12 ── */
+table th {
+  height: 44px !important;
+  padding: 10px 12px !important;
+  font-size: 12px !important;
+}
+
+table td {
+  padding: 0 12px !important;
+}
+
+section.stock-table-panel bdi,
+section.stock-table-panel .num {
+  font-size: 13px !important;
+}
+
+section.stock-table-panel td span {
+  font-size: 12px !important;
+  line-height: 1.2 !important;
+}
+
+section.stock-table-panel td bdi {
+  font-size: 13px !important;
+}
+
+table tbody tr {
+  height: 48px !important;
+}
+
+/* ============================================================
+   [33] LAYOUT v2 — تخطيط حقيقي: الشارت · الإعدادات · الجداول
+   ============================================================ */
+
+/* ── (١) شارت اللوحة: الأعمدة الفاضية كانت ١٥٠px مستطيل رمادي ── */
+.sales-chart-bars {
+  min-height: 130px;
+  gap: 8px;
+  padding: 4px 4px 8px;
+}
+
+.sales-chart-track {
+  height: 92px;
+  background: transparent;
+  border-radius: 8px 8px 3px 3px;
+  box-shadow: inset 0 -2px 0 var(--surface-2);
+}
+
+.sales-chart-column.is-unknown .sales-chart-track {
+  box-shadow: inset 0 -2px 0 var(--surface-2);
+}
+
+.sales-chart-column.is-today .sales-chart-track {
+  background: color-mix(in srgb, var(--c1) 10%, transparent);
+  box-shadow: none;
+}
+
+.sales-chart-column.is-today .sales-chart-bar {
+  border-radius: 8px 8px 3px 3px;
+}
+
+.sales-chart-unknown {
+  height: 2px;
+  background: var(--border);
+}
+
+/* ── (٢) الإعدادات: حقول في شبكة عمودين مش عمود واحد عريض ── */
+.settings-panel .settings-fields {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  align-items: start;
+}
+
+.settings-panel .settings-field-full,
+.settings-panel .settings-fields > .settings-card-actions {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 860px) {
+  .settings-panel .settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── (٣) جدول العملاء: ياخد ارتفاع الصفحة برأس ثابت ── */
+.customers-panel {
+  min-height: calc(100vh - 240px);
+  max-height: calc(100vh - 210px);
+  overflow-y: auto;
+}
+
+.customers-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-2);
+}
+
+.customers-table tbody:empty::after {
+  content: "مفيش نتايج";
+  display: block;
+  padding: 32px 0;
+  text-align: center;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+/* ── (٤) جدول الفواتير: نفس المعالجة ── */
+.ir-panel:has(table) {
+  min-height: calc(100vh - 240px);
+  max-height: calc(100vh - 210px);
+  overflow-y: auto;
+}
+
+.ir-panel:has(table) thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-2);
+}
+
+/* ── (٥) شبكة البيع: عمودين على ١٠٢٤ (الـ215px لوحدها مش بتسمح) ── */
+@media (max-width: 1100px) and (min-width: 621px) {
+  .sale-page .n-pgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* ── (٦) اسم الصنف: كان بيلف «مل» لوحدها بسبب overflow-wrap:anywhere ── */
+.n-pcard-name {
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* ============================================================
+   [34] بلوك الدفع — ترتيب السيراميك (خانة المدفوع + «المبلغ بالضبط» + الفئات
+   في كتلة واحدة على نفس المحور، وتحتها «الباقي» و«عليه» بنفس المحاذاة)
+   ============================================================ */
+
+.n-deferred-payment {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px 12px;
+  padding: 16px;
+  border-radius: 14px;
+  margin-top: 12px;
+}
+
+.n-paid-now-head {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto 132px auto;
+  align-items: center;
+  justify-content: start;
+  gap: 10px;
+}
+
+.n-paid-now-label {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.n-paid-now-input {
+  width: 132px;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 18px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.n-exact-payment {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.n-quick-payments {
+  grid-column: 1 / -1;
+  padding: 0;
+  gap: 6px;
+}
+
+.n-quick-payments button {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.n-sum-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.sale-page .n-customer-debt {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding-top: 10px;
+  margin-top: 0;
+}
+
+.sale-page .n-customer-debt .n-debt-label {
+  grid-column: 1;
+  font-size: 14px;
+}
+
+.sale-page .n-customer-debt .n-debt-value {
+  grid-column: 2;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.sale-page .n-customer-debt .n-debt-delta {
+  grid-column: 1 / -1;
+  text-align: left;
+  font-size: 12px;
+}
+
+/* ── (٧) خصم الفاتورة: النوع والرقم على سطر واحد، والوحدة جوه الخانة ── */
+.sale-discount-controls {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.sale-discount-value {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.sale-discount-value .sale-input {
+  width: 100%;
+  padding-left: 38px;
+  padding-right: 10px;
+}
+
+.sale-discount-unit {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+/* الوحدة بتتبدّل مع نوع الخصم من غير إعادة رسم */
+.sale-discount-unit[data-unit="percent"] { display: none; }
+.sale-discount-block:has(option[value="percent"]:checked) .sale-discount-unit[data-unit="percent"] { display: block; }
+.sale-discount-block:has(option[value="percent"]:checked) .sale-discount-unit[data-unit="amount"] { display: none; }
+
+/* ── (٨) صف «الحالة» — بيل صغير تحت «الصافي» ── */
+.n-status-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.n-status-row > span:first-child {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.n-status-pill {
+  justify-self: start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: normal;
+}
+
+.n-status-pill.is-ok {
+  color: var(--tone-ok-ink, #1c7c54);
+  background: color-mix(in srgb, var(--tone-ok-ink, #1c7c54) 12%, transparent);
+}
+
+.n-status-pill.is-warn {
+  color: var(--tone-warn-ink, #8a6b2e);
+  background: color-mix(in srgb, var(--tone-warn-ink, #8a6b2e) 12%, transparent);
+}
+
+.n-status-pill.is-bad {
+  color: var(--tone-bad-ink, #b42318);
+  background: color-mix(in srgb, var(--tone-bad-ink, #b42318) 12%, transparent);
+}
+
+.n-status-pill.is-mute {
+  color: var(--text-muted);
+  background: var(--surface-2);
+}
+
+/* ── (٩) عنوان الصفحة + سطر الوصف (هوك واحد في الشل) ── */
+.page-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 14px;
+}
+
+.page-head .page-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.page-head .page-subtitle {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.page-head .page-subtitle[hidden] {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .page-head .page-title { font-size: 20px; }
+}
+
+/* ── (١٠) الهيدر من غير عنوان: الجرس والشارات بس، وعنوان الصفحة هو الوحيد ── */
+.topbar {
+  justify-content: flex-end;
+}
+
+.topbar .topbar-actions {
+  margin-inline-start: auto;
+}
+
+/* ── (١١) الإعدادات: هوية المحل + معاينة الإيصال جنبها (صفر بلانك) ── */
+.settings-identity-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  align-items: stretch;
+  gap: 16px;
+}
+
+.settings-identity-grid > .settings-card {
+  height: 100%;
+}
+
+.settings-preview-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-preview-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 16px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  text-align: center;
+}
+
+.settings-preview-name {
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.settings-preview-line {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.settings-preview-rule {
+  display: block;
+  height: 1px;
+  margin: 6px 0;
+  background: repeating-linear-gradient(90deg, var(--border) 0 6px, transparent 6px 12px);
+}
+
+@media (max-width: 1024px) {
+  .settings-identity-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── (١٢) معاينة الإيصال: تاخد ارتفاع الفورم كامل ── */
+.settings-preview-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.settings-preview-receipt {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 18px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  text-align: center;
+  min-height: 0;
+}
+
+.settings-preview-meta {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.settings-preview-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.settings-preview-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.settings-preview-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-preview-item-qty {
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.settings-preview-item-amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-preview-totals {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.settings-preview-totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.settings-preview-totals > div > bdi {
+  color: var(--text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-preview-totals .settings-preview-tax {
+  color: var(--text-soft);
+}
+
+.settings-preview-footer {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ── (١٣) سجل المراجعة ── */
+.settings-audit-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.settings-audit-table-el {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.settings-audit-table-el th {
+  text-align: right;
+  padding: 8px 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-audit-table-el td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+
+.settings-audit-table-el tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* ── (١٤) استرجاع من ملف ── */
+.settings-restore {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.settings-restore-title {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.settings-restore-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.settings-restore-row input[type="file"] {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.settings-restore-row input[type="text"] {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 900px) {
+  .settings-restore-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

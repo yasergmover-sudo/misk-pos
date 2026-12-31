@@ -119,7 +119,7 @@ function render() {
               inputmode="decimal"
               dir="ltr"
               name="amount"
-              placeholder="٠"
+              placeholder="0"
               value="${escapeHTML(amount)}"
               required
               ${busy ? 'disabled' : ''}

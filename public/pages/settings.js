@@ -13,6 +13,8 @@ const TABS = [
   { id: 'identity', label: 'هوية المحل', manager: true },
   { id: 'receipt', label: 'الطباعة والإيصال', manager: true },
   { id: 'appearance', label: 'المظهر', manager: true },
+  { id: 'roles', label: 'الرتب والصلاحيات', manager: true },
+  { id: 'notifications', label: 'الإشعارات', manager: true },
   { id: 'security', label: 'الأمان والنسخ', manager: true }
 ];
 
@@ -234,8 +236,76 @@ function renderThemes() {
   `).join('');
 }
 
+function identityPreviewValue(key, fallback) {
+  const value = String(getFieldValue(key) || '').trim();
+  return escapeHtml(value || fallback);
+}
+
+/* معاينة إيصال حقيقية — هيدر المحل + سطر صنف + المجاميع + الفوتر */
+function renderIdentityPreview() {
+  const shopName = identityPreviewValue('shop_name', 'اسم المحل');
+  const shopPhone = identityPreviewValue('shop_phone', 'رقم الهاتف');
+  const shopAddress = identityPreviewValue('shop_address', 'العنوان');
+  const currency = identityPreviewValue('currency', 'ج.م');
+  const tax = String(getFieldValue('tax_rate') || '').trim();
+
+  return `
+    <section class="settings-card settings-preview-card" aria-labelledby="settings-preview-title">
+      <div class="settings-card-heading">
+        <span class="ico-tile">
+          <img src="/icons/ledger.webp" alt="" width="26" height="26">
+        </span>
+        <div>
+          <h2 id="settings-preview-title">معاينة الإيصال</h2>
+          <p>شكل الإيصال بأرقام تجريبية</p>
+        </div>
+      </div>
+
+      <div class="settings-preview-receipt" data-identity-preview>
+        <strong class="settings-preview-name" data-preview="shop_name">${shopName}</strong>
+        <span class="settings-preview-line" data-preview="shop_phone">${shopPhone}</span>
+        <span class="settings-preview-line" data-preview="shop_address">${shopAddress}</span>
+
+        <span class="settings-preview-rule" aria-hidden="true"></span>
+
+        <span class="settings-preview-meta">
+          <span>إيصال رقم <bdi dir="ltr">0001</bdi></span>
+          <span>معاينة</span>
+        </span>
+
+        <div class="settings-preview-items">
+          <div class="settings-preview-item">
+            <span class="settings-preview-item-name">عطر عود ملكي 100 مل</span>
+            <span class="settings-preview-item-qty">× <bdi dir="ltr">1</bdi></span>
+            <bdi dir="ltr" class="settings-preview-item-amount">750</bdi>
+          </div>
+          <div class="settings-preview-item">
+            <span class="settings-preview-item-name">دهن عود مركز 12 مل</span>
+            <span class="settings-preview-item-qty">× <bdi dir="ltr">2</bdi></span>
+            <bdi dir="ltr" class="settings-preview-item-amount">300</bdi>
+          </div>
+        </div>
+
+        <span class="settings-preview-rule" aria-hidden="true"></span>
+
+        <div class="settings-preview-totals">
+          <div><span>الإجمالي</span><bdi dir="ltr">1,050 ${currency}</bdi></div>
+          <div><span>الخصم</span><bdi dir="ltr">50 ${currency}</bdi></div>
+          <div><span>الصافي</span><bdi dir="ltr">1,000 ${currency}</bdi></div>
+          <div><span>المدفوع</span><bdi dir="ltr">1,000 ${currency}</bdi></div>
+          <div class="settings-preview-tax"><span>الضريبة</span><bdi dir="ltr" data-preview="tax_rate">${tax ? escapeHtml(tax) : '0'}%</bdi></div>
+        </div>
+
+        <span class="settings-preview-rule" aria-hidden="true"></span>
+        <span class="settings-preview-footer">شكرًا لزيارتكم</span>
+      </div>
+    </section>
+  `;
+}
+
 function renderIdentity() {
   return `
+    <div class="settings-grid settings-identity-grid">
     <section class="settings-card" aria-labelledby="settings-identity-title">
       <div class="settings-card-heading">
         <span class="ico-tile">
@@ -277,12 +347,15 @@ function renderIdentity() {
         ${renderField({
           key: 'tax_rate',
           label: 'نسبة الضريبة (%)',
-          placeholder: '٠',
+          placeholder: '0',
           inputmode: 'decimal',
           hint: 'أدخل النسبة المئوية دون علامة %.'
         })}
       </div>
     </section>
+
+    ${renderIdentityPreview()}
+    </div>
   `;
 }
 
@@ -392,7 +465,7 @@ function getUserErrorMessage(code, status) {
   const messages = {
     username_taken: 'اسم المستخدم ده مستخدم بالفعل. اختار اسم تاني.',
     invalid_username: 'اسم المستخدم غير صالح. راجع الاسم وحاول تاني.',
-    invalid_password: 'كلمة السر لازم تكون ٨ أحرف على الأقل.',
+    invalid_password: 'كلمة السر لازم تكون 8 أحرف على الأقل.',
     invalid_role: 'نوع المستخدم غير صالح.',
     invalid_credentials: 'كلمة السر الحالية غير صحيحة.',
     last_manager: 'مينفعش تعطيل آخر مدير في المحل.',
@@ -434,7 +507,7 @@ function renderUserPasswordForm(user) {
           type="password"
           minlength="8"
           autocomplete="new-password"
-          placeholder="٨ أحرف على الأقل"
+          placeholder="8 أحرف على الأقل"
           required
           ${usersBusy ? 'disabled' : ''}
         >
@@ -582,7 +655,7 @@ function renderUsersCard() {
               name="password"
               type="password"
               autocomplete="new-password"
-              placeholder="٨ أحرف على الأقل"
+              placeholder="8 أحرف على الأقل"
               required
               minlength="8"
               ${usersBusy ? 'disabled' : ''}
@@ -613,6 +686,569 @@ function renderUsersCard() {
     </section>
   `;
 }
+
+function renderRoles() {
+  if (rolesLoading && !rolesLoaded) {
+    return `
+      
+        <div class="settings-card">
+          <p class="muted">جاري تحميل الرتب...</p>
+        </div>
+      
+    `;
+  }
+
+  if (rolesError) {
+    return `
+      
+        <div class="settings-card">
+          <p class="settings-error" role="alert">${escapeHtml(rolesError)}</p>
+          <button type="button" class="btn btn-secondary" data-action="roles-reload">إعادة المحاولة</button>
+        </div>
+      
+    `;
+  }
+
+  const roleList = Array.isArray(roles) ? roles : [];
+  const userList = Array.isArray(users) ? users : [];
+  const permissionKeys = PERMISSION_KEYS;
+
+  const roleRows = roleList.length
+    ? roleList.map(role => {
+        const perms = Array.isArray(role.permissions) ? role.permissions : [];
+        const allowedSet = new Set(
+          perms.filter(p => p && p.allowed).map(p => p.permission)
+        );
+
+        const permSwitches = permissionKeys.map(key => {
+          const allowed = allowedSet.has(key);
+          const label = escapeHtml(PERMISSION_LABELS[key] || key);
+          return `
+            <button type="button"
+              class="chip ${allowed ? 'chip-ok' : 'chip-bad'}"
+              data-action="role-perm-toggle"
+              data-role-id="${escapeHtml(role.id)}"
+              data-permission="${escapeHtml(key)}"
+              aria-pressed="${allowed ? 'true' : 'false'}"
+              title="${label}">
+              ${allowed ? '✓ ' : ''}${label}
+            </button>
+          `;
+        }).join('');
+
+        return `
+          <tr data-role-row="${escapeHtml(role.id)}">
+            <td>
+              <strong>${escapeHtml(role.name)}</strong>
+              ${Number(role.is_system) ? '<span class="chip chip-ok">رتبة أساسية</span>' : ''}
+            </td>
+            <td><bdi dir="ltr">${digits(String(role.users_count || 0))}</bdi></td>
+            <td>
+              <div class="settings-role-perms">${permSwitches}</div>
+            </td>
+            <td>
+              <div class="row">
+                <button type="button" class="btn btn-secondary btn-sm"
+                  data-action="role-edit"
+                  data-role-id="${escapeHtml(role.id)}">تعديل</button>
+                <button type="button" class="btn btn-danger btn-sm"
+                  data-action="role-delete"
+                  data-role-id="${escapeHtml(role.id)}">حذف</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('')
+    : `<tr><td colspan="4" class="muted">مفيش رتب مسجلة.</td></tr>`;
+
+  const userRows = userList.length
+    ? userList.map(user => {
+        const options = roleList.map(role => `
+          <option value="${escapeHtml(role.id)}"
+            ${Number(user.role_id) === Number(role.id) ? 'selected' : ''}>
+            ${escapeHtml(role.name)}
+          </option>
+        `).join('');
+
+        return `
+          <tr>
+            <td>${escapeHtml(user.username || user.name || '')}</td>
+            <td>
+              <select class="input"
+                data-action="user-role-change"
+                data-user-id="${escapeHtml(user.id)}"
+                aria-label="رتبة ${escapeHtml(user.username || user.name || '')}">
+                ${options}
+              </select>
+            </td>
+          </tr>
+        `;
+      }).join('')
+    : `<tr><td colspan="2" class="muted">مفيش مستخدمين.</td></tr>`;
+
+  const editingRole = rolesEditing && rolesEditing.id
+    ? roleList.find(r => Number(r.id) === Number(rolesEditing.id))
+    : null;
+
+  const draftPerms = rolesDraftPerms || {};
+  const formTitle = editingRole ? `تعديل رتبة: ${escapeHtml(editingRole.name)}` : 'رتبة جديدة';
+  const formName = rolesDraftName || '';
+
+  return `
+    
+      <div class="settings-card">
+        <div class="settings-card-heading">
+          <h3>الرتب والصلاحيات</h3>
+          <button type="button" class="btn btn-primary"
+            data-action="role-new">+ رتبة جديدة</button>
+        </div>
+
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>الرتبة</th>
+                <th>المستخدمين</th>
+                <th>الصلاحيات</th>
+                <th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody>${roleRows}</tbody>
+          </table>
+        </div>
+
+        <p class="settings-feedback" data-roles-feedback role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-card-heading">
+          <h3>${formTitle}</h3>
+          ${editingRole ? '<button type="button" class="btn btn-secondary btn-sm" data-action="role-cancel-edit">إلغاء</button>' : ''}
+        </div>
+
+        <form class="settings-fields" data-role-form>
+          <label class="settings-field">
+            <span>اسم الرتبة</span>
+            <input type="text" class="input" name="role_name"
+              value="${escapeHtml(formName)}" maxlength="80" required>
+          </label>
+
+          <div class="settings-role-perms">
+            ${PERMISSION_KEYS.map(key => {
+              const checked = draftPerms[key] === true;
+              return `
+                <label class="settings-perm-toggle">
+                  <input type="checkbox"
+                    name="permission"
+                    value="${escapeHtml(key)}"
+                    ${checked ? 'checked' : ''}>
+                  <span>${escapeHtml(PERMISSION_LABELS[key] || key)}</span>
+                </label>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="row">
+            <button type="submit" class="btn btn-primary">
+              ${editingRole ? 'حفظ التعديل' : 'حفظ الرتبة'}
+            </button>
+          </div>
+        </form>
+
+        <p class="settings-feedback" data-roles-form-feedback role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-card-heading">
+          <h3>مين في الرتبة</h3>
+        </div>
+
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>المستخدم</th>
+                <th>الرتبة</th>
+              </tr>
+            </thead>
+            <tbody>${userRows}</tbody>
+          </table>
+        </div>
+      </div>
+    
+  `;
+}
+
+const PERMISSION_KEYS = [
+  'sales', 'returns', 'line_price', 'line_discount',
+  'blends.manage', 'stock', 'stock_cost', 'suppliers',
+  'customers', 'expenses', 'reports', 'users', 'settings'
+];
+
+const PERMISSION_LABELS = {
+  'sales': 'البيع',
+  'returns': 'المرتجعات',
+  'line_price': 'تعديل سعر السطر',
+  'line_discount': 'خصم السطر',
+  'blends.manage': 'إدارة التركيبات',
+  'stock': 'المخزون',
+  'stock_cost': 'تكلفة المخزون',
+  'suppliers': 'الموردون',
+  'customers': 'العملاء',
+  'expenses': 'المصروفات',
+  'reports': 'التقارير',
+  'users': 'المستخدمون',
+  'settings': 'الإعدادات'
+};
+
+let roles = [];
+let rolesLoaded = false;
+let rolesLoading = false;
+let rolesError = '';
+let rolesBusy = false;
+let rolesEditing = null;
+let rolesDraftName = '';
+let rolesDraftPerms = {};
+
+async function loadRoles() {
+  if (rolesLoading || rolesBusy) return;
+
+  rolesLoading = true;
+  rolesError = '';
+  render();
+
+  try {
+    const response = await fetch('/api/roles', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+
+    const body = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw new Error(
+        body?.error === 'forbidden' ? 'الرتب للمدير بس.'
+          : `حصل خطأ (${response.status})`
+      );
+    }
+
+    roles = Array.isArray(body?.roles) ? body.roles : [];
+    rolesLoaded = true;
+  } catch (error) {
+    rolesError = error.message || 'تعذر تحميل الرتب.';
+  } finally {
+    rolesLoading = false;
+    render();
+  }
+}
+
+function buildPermissionsPayload() {
+  const payload = {};
+  for (const key of PERMISSION_KEYS) {
+    payload[key] = rolesDraftPerms[key] === true;
+  }
+  return payload;
+}
+
+function setRolesFeedback(selector, text, kind) {
+  if (!activeContainer) return;
+  const box = activeContainer.querySelector(selector);
+  if (!box) return;
+  box.textContent = text || '';
+  box.dataset.kind = kind || '';
+}
+
+async function saveRole() {
+  if (rolesBusy) return;
+
+  const name = String(rolesDraftName || '').trim();
+  if (!name) {
+    setRolesFeedback('[data-roles-form-feedback]', 'اكتب اسم الرتبة.', 'error');
+    return;
+  }
+
+  rolesBusy = true;
+  setRolesFeedback('[data-roles-form-feedback]', '');
+
+  try {
+    const editingId = rolesEditing && rolesEditing.id ? Number(rolesEditing.id) : null;
+    const url = editingId ? `/api/roles/${editingId}` : '/api/roles';
+    const method = editingId ? 'PUT' : 'POST';
+
+    const response = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        name,
+        permissions: buildPermissionsPayload()
+      })
+    });
+
+    const body = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw new Error(
+        body?.error === 'forbidden' ? 'التعديل للمدير بس.'
+          : body?.error === 'invalid_name' ? 'اسم الرتبة غير صالح.'
+            : body?.error === 'system_role' ? 'مش ممكن تعديل رتبة أساسية.'
+              : body?.error === 'last_manager' ? 'لازم يفضل مدير واحد على الأقل.'
+                : body?.error === 'not_found' ? 'الرتبة مش موجودة.'
+                  : `حصل خطأ (${response.status})`
+      );
+    }
+
+    rolesEditing = null;
+    rolesDraftName = '';
+    rolesDraftPerms = {};
+    await loadRoles();
+    setRolesFeedback('[data-roles-feedback]', 'تم حفظ الرتبة.', 'success');
+  } catch (error) {
+    setRolesFeedback('[data-roles-form-feedback]', error.message, 'error');
+  } finally {
+    rolesBusy = false;
+  }
+}
+
+async function deleteRole(roleId) {
+  if (rolesBusy) return;
+
+  const id = Number(roleId);
+  if (!Number.isInteger(id) || id <= 0) return;
+
+  if (!window.confirm('تحذف الرتبة دي؟')) return;
+
+  rolesBusy = true;
+  setRolesFeedback('[data-roles-feedback]', '');
+
+  try {
+    const response = await fetch(`/api/roles/${id}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+
+    const body = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw new Error(
+        body?.error === 'forbidden' ? 'الحذف للمدير بس.'
+          : body?.error === 'last_manager' ? 'مش ممكن حذف آخر مدير.'
+            : body?.error === 'system_role' ? 'مش ممكن حذف رتبة أساسية.'
+              : body?.error === 'role_in_use' ? 'فيه مستخدمين على الرتبة دي.'
+                : body?.error === 'not_found' ? 'الرتبة مش موجودة.'
+                  : `حصل خطأ (${response.status})`
+      );
+    }
+
+    await loadRoles();
+    setRolesFeedback('[data-roles-feedback]', 'تم حذف الرتبة.', 'success');
+  } catch (error) {
+    setRolesFeedback('[data-roles-feedback]', error.message, 'error');
+  } finally {
+    rolesBusy = false;
+  }
+}
+
+async function changeUserRole(userId, roleId) {
+  if (rolesBusy) return;
+
+  const uid = Number(userId);
+  const rid = Number(roleId);
+  if (!Number.isInteger(uid) || uid <= 0 || !Number.isInteger(rid) || rid <= 0) return;
+
+  rolesBusy = true;
+  setRolesFeedback('[data-roles-feedback]', '');
+
+  try {
+    const response = await fetch(`/api/users/${uid}/role`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ role_id: rid })
+    });
+
+    const body = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw new Error(
+        body?.error === 'forbidden' ? 'تغيير الرتبة للمدير بس.'
+          : body?.error === 'last_manager' ? 'لازم يفضل مدير واحد على الأقل.'
+            : body?.error === 'not_found' ? 'المستخدم أو الرتبة مش موجودين.'
+              : `حصل خطأ (${response.status})`
+      );
+    }
+
+    await loadRoles();
+    if (typeof loadUsers === 'function') await loadUsers();
+    setRolesFeedback('[data-roles-feedback]', 'تم تغيير الرتبة.', 'success');
+  } catch (error) {
+    setRolesFeedback('[data-roles-feedback]', error.message, 'error');
+  } finally {
+    rolesBusy = false;
+  }
+}
+
+function startEditRole(roleId) {
+  const role = (roles || []).find(r => Number(r.id) === Number(roleId));
+  if (!role) return;
+
+  rolesEditing = role;
+  rolesDraftName = role.name || '';
+  rolesDraftPerms = {};
+  for (const p of (role.permissions || [])) {
+    if (p && p.allowed) rolesDraftPerms[p.permission] = true;
+  }
+  render();
+}
+
+function startNewRole() {
+  rolesEditing = null;
+  rolesDraftName = '';
+  rolesDraftPerms = {};
+  render();
+}
+
+function cancelEditRole() {
+  rolesEditing = null;
+  rolesDraftName = '';
+  rolesDraftPerms = {};
+  render();
+}
+TABS
+
+
+let notifSettings = [];
+let notifSettingsLoaded = false;
+let notifSettingsLoading = false;
+let notifSettingsBusy = false;
+
+async function loadNotificationSettings() {
+  if (notifSettingsLoading || notifSettingsBusy) return;
+  notifSettingsLoading = true;
+  render();
+
+  try {
+    const response = await fetch('/api/settings/notifications', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(`حصل خطأ (${response.status})`);
+    notifSettings = Array.isArray(body?.types) ? body.types : [];
+    notifSettingsLoaded = true;
+  } catch (error) {
+    notifSettings = [];
+  } finally {
+    notifSettingsLoading = false;
+    render();
+  }
+}
+
+async function toggleNotificationSetting(type, enabled) {
+  if (notifSettingsBusy) return;
+  notifSettingsBusy = true;
+
+  try {
+    const response = await fetch('/api/settings/notifications', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ type, enabled })
+    });
+
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(body?.error === 'forbidden' ? 'التعديل للمدير بس.'
+        : body?.error === 'invalid_type' ? 'نوع الإشعار غير معروف.'
+          : `حصل خطأ (${response.status})`);
+    }
+
+    notifSettings = notifSettings.map(item =>
+      item.type === type ? { ...item, enabled } : item
+    );
+    render();
+  } catch (error) {
+    // صامت — التبديل هيرجع لحالته لو فشل
+  } finally {
+    notifSettingsBusy = false;
+  }
+}
+
+function renderNotificationsSettings() {
+  if (notifSettingsLoading && !notifSettingsLoaded) {
+    return `
+      <div class="settings-card">
+        <p class="muted">جاري تحميل إعدادات الإشعارات...</p>
+      </div>
+    `;
+  }
+
+  const live = notifSettings.filter(item => item.live);
+  const closed = notifSettings.filter(item => !item.live);
+
+  const renderRow = item => `
+    <tr>
+      <td>${escapeHtml(item.label)}</td>
+      <td class="muted">${escapeHtml(item.when || '')}</td>
+      <td>
+        <label class="settings-perm-toggle">
+          <input type="checkbox"
+            data-action="notif-setting-toggle"
+            data-type="${escapeHtml(item.type)}"
+            ${item.enabled ? 'checked' : ''}>
+          <span>${item.enabled ? 'مفتوح' : 'مقفول'}</span>
+        </label>
+      </td>
+    </tr>
+  `;
+
+  return `
+    <div class="settings-card">
+      <div class="settings-card-heading">
+        <h3>الإشعارات</h3>
+      </div>
+
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>الإشعار</th>
+              <th>بيظهر امتى</th>
+              <th>مفتوح/مقفول</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${live.map(renderRow).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      ${closed.length ? `
+        <div class="settings-section-sep">متاح لو حبيت</div>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>الإشعار</th>
+                <th>بيظهر امتى</th>
+                <th>مفتوح/مقفول</th>
+              </tr>
+            </thead>
+            <tbody>${closed.map(renderRow).join('')}</tbody>
+          </table>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+
+/* ============================================================
+   منطقة الخطر (مسح البيانات) — متعطّلة بقرار صاحب المحل (٣١ ديسمبر).
+   مش هتنزل على مسك 2 ولا الإنتاج. مفيش endpoint ليها في السيرفر.
+   لو اتحتاجت بعدين: مدير بس + كتابة كلمة التأكيد + نسخة احتياطية تلقائية قبلها.
+   ============================================================ */
 
 function renderBackup() {
   return `
@@ -647,6 +1283,44 @@ function renderBackup() {
 
         <p class="settings-card-note">لا يتم رفع الملف إلى أي خادم.</p>
         <p class="settings-feedback" data-role="backup-feedback" aria-live="polite"></p>
+
+        <div class="settings-restore">
+          <strong class="settings-restore-title">استرجاع من ملف</strong>
+          <p class="settings-card-note">اكتب كلمة <b>استرجاع</b> واختار الملف. البرنامج بياخد نسخة من الوضع الحالي قبل أي كتابة.</p>
+
+          <div class="settings-restore-row">
+            <input type="file" accept="application/json,.json" data-role="restore-file" aria-label="ملف النسخة">
+            <input type="text" data-role="restore-confirm" placeholder="استرجاع" aria-label="كلمة التأكيد" autocomplete="off">
+            <button class="settings-secondary-button" type="button" data-action="restore" disabled>
+              استرجاع
+            </button>
+          </div>
+
+          <p class="settings-feedback" data-role="restore-feedback" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section class="settings-card settings-audit-card" aria-labelledby="settings-audit-title">
+        <div class="settings-card-heading">
+          <span class="ico-tile">
+            <img src="/icons/hour.webp" alt="" width="26" height="26">
+          </span>
+          <div>
+            <h2 id="settings-audit-title">سجل المراجعة</h2>
+            <p>آخر ٢٠ حركة على البرنامج</p>
+          </div>
+        </div>
+
+        <div class="settings-audit-actions">
+          <button class="settings-secondary-button" type="button" data-action="audit-refresh">
+            تحديث
+          </button>
+          <span class="settings-feedback" data-role="audit-feedback" aria-live="polite"></span>
+        </div>
+
+        <div class="settings-audit-table" data-audit-body>
+          <p class="settings-card-note">لسه ما اتحمّلش.</p>
+        </div>
       </section>
 
       <section class="settings-card" aria-labelledby="settings-about-title">
@@ -726,6 +1400,8 @@ function renderPanels() {
     if (tab.id === 'identity') content = renderIdentity();
     if (tab.id === 'receipt') content = renderReceipt();
     if (tab.id === 'appearance') content = renderAppearance();
+    if (tab.id === 'roles') content = renderRoles();
+    if (tab.id === 'notifications') content = renderNotificationsSettings();
     if (tab.id === 'security') content = renderBackup();
 
     return `
@@ -770,6 +1446,24 @@ function renderSaveBar() {
       </div>
     </div>
   `;
+}
+
+/* معاينة الهوية بتتحدّث مع الكتابة */
+function syncIdentityPreview(key, value) {
+  const preview = activeContainer?.querySelector('[data-identity-preview]');
+  if (!preview) return;
+
+  const target = preview.querySelector(`[data-preview="${key}"]`);
+  if (!target) return;
+
+  const text = String(value || '').trim();
+
+  if (key === 'tax_rate') {
+    target.textContent = `${text || '0'}%`;
+    return;
+  }
+
+  target.textContent = text || target.textContent;
 }
 
 function render() {
@@ -835,11 +1529,156 @@ function switchTab(tabId, focus = false) {
   if (nextTab === 'security' && managerMode && !usersLoaded && !usersLoading && !usersBusy) {
     loadUsers();
   }
+
+  if (nextTab === 'roles' && managerMode) {
+    if (!rolesLoaded && !rolesLoading && !rolesBusy) {
+      loadRoles();
+    }
+    if (!usersLoaded && !usersLoading && !usersBusy) {
+      loadUsers();
+    }
+  }
+
+  if (nextTab === 'notifications' && managerMode) {
+    if (!notifSettingsLoaded && !notifSettingsLoading && !notifSettingsBusy) {
+      loadNotificationSettings();
+    }
+  }
 }
 
 function refreshReceiptPreview() {
   const preview = activeContainer?.querySelector('[data-role="receipt-preview"]');
   if (preview) preview.innerHTML = renderReceiptPaper();
+}
+
+/* سجل المراجعة */
+const AUDIT_LABELS = {
+  'sale.create': 'فاتورة جديدة',
+  'return.create': 'مرتجع',
+  'customer.payment': 'دفعة عميل',
+  'settings.update': 'تعديل إعدادات',
+  'user.create': 'مستخدم جديد',
+  'user.update': 'تعديل مستخدم',
+  'user.password': 'كلمة مرور',
+  'backup.restore': 'استرجاع نسخة'
+};
+
+function auditTimeLabel(value) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return '';
+
+  const pad = n => String(n).padStart(2, '0');
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+async function loadAuditLog() {
+  const body = activeContainer?.querySelector('[data-audit-body]');
+  const feedback = activeContainer?.querySelector('[data-role="audit-feedback"]');
+
+  if (!body) return;
+
+  if (feedback) feedback.textContent = 'جارٍ التحميل...';
+
+  try {
+    const response = await fetch('/api/audit?limit=20', { credentials: 'same-origin' });
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      body.innerHTML = `<p class="settings-card-note">${response.status === 403 ? 'السجل للمدير بس.' : 'تعذر تحميل السجل.'}</p>`;
+      if (feedback) feedback.textContent = '';
+      return;
+    }
+
+    const items = Array.isArray(data.items) ? data.items : [];
+
+    if (!items.length) {
+      body.innerHTML = '<p class="settings-card-note">مفيش حركات مسجّلة بعد.</p>';
+      if (feedback) feedback.textContent = '';
+      return;
+    }
+
+    body.innerHTML = `
+      <table class="settings-audit-table-el">
+        <thead>
+          <tr><th>الوقت</th><th>المستخدم</th><th>الحركة</th></tr>
+        </thead>
+        <tbody>
+          ${items.map(item => `
+            <tr>
+              <td><bdi dir="ltr">${escapeHtml(auditTimeLabel(item.at))}</bdi></td>
+              <td>${escapeHtml(item.user_name || '—')}</td>
+              <td>${escapeHtml(AUDIT_LABELS[item.action] || item.action)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+
+    if (feedback) feedback.textContent = '';
+  } catch (error) {
+    body.innerHTML = '<p class="settings-card-note">تعذر تحميل السجل.</p>';
+    if (feedback) feedback.textContent = '';
+  }
+}
+
+/* استرجاع من ملف — مدير · كلمة تأكيد · نسخة قبل الاسترجاع */
+async function restoreFromFile() {
+  const fileInput = activeContainer?.querySelector('[data-role="restore-file"]');
+  const confirmInput = activeContainer?.querySelector('[data-role="restore-confirm"]');
+  const feedback = activeContainer?.querySelector('[data-role="restore-feedback"]');
+  const file = fileInput?.files?.[0];
+
+  if (feedback) feedback.textContent = '';
+
+  if (!file) {
+    if (feedback) feedback.textContent = 'اختار ملف النسخة الأول.';
+    return;
+  }
+
+  if (String(confirmInput?.value || '').trim() !== 'استرجاع') {
+    if (feedback) feedback.textContent = 'اكتب كلمة استرجاع بالظبط.';
+    return;
+  }
+
+  let parsed = null;
+
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch (error) {
+    if (feedback) feedback.textContent = 'الملف مش JSON صالح.';
+    return;
+  }
+
+  if (feedback) feedback.textContent = 'جارٍ الاسترجاع...';
+
+  try {
+    const response = await fetch('/api/backup/restore', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: 'استرجاع', data: parsed })
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      const messages = {
+        confirm_required: 'كلمة التأكيد مش مطابقة.',
+        invalid_backup: 'الملف مش نسخة متوافقة.',
+        forbidden: 'الاسترجاع للمدير بس.'
+      };
+
+      if (feedback) feedback.textContent = messages[data.error] || 'تعذر الاسترجاع.';
+      return;
+    }
+
+    if (feedback) feedback.textContent = `تم الاسترجاع — ${data.products || 0} صنف. جارٍ إعادة التحميل...`;
+    window.setTimeout(() => window.location.reload(), 900);
+  } catch (error) {
+    if (feedback) feedback.textContent = 'تعذر الاسترجاع.';
+  }
 }
 
 function downloadBackup() {
@@ -1051,7 +1890,7 @@ function updateUsersFeedback(message, isError = false) {
 
 async function loadUsers() {
   if (!activeContainer || !managerMode || usersLoading || usersBusy) return;
-  if (currentTab !== 'security') return;
+  if (currentTab !== 'security' && currentTab !== 'roles') return;
 
   const requestId = ++usersRequestId;
 
@@ -1161,7 +2000,7 @@ async function addUser(form) {
   }
 
   if (password.length < 8) {
-    updateUsersFeedback('كلمة السر لازم تكون ٨ أحرف على الأقل.', true);
+    updateUsersFeedback('كلمة السر لازم تكون 8 أحرف على الأقل.', true);
     passwordInput?.focus();
     return;
   }
@@ -1236,7 +2075,7 @@ async function changeUserPassword(form) {
   const newPassword = passwordInput?.value || '';
 
   if (newPassword.length < 8) {
-    updateUsersFeedback('كلمة السر لازم تكون ٨ أحرف على الأقل.', true);
+    updateUsersFeedback('كلمة السر لازم تكون 8 أحرف على الأقل.', true);
     passwordInput?.focus();
     return;
   }
@@ -1382,6 +2221,28 @@ export function mount(container, initialState) {
 
     const action = button.dataset.action;
 
+    if (action === 'roles-reload') { loadRoles(); return; }
+    if (action === 'role-new') { startNewRole(); return; }
+    if (action === 'role-cancel-edit') { cancelEditRole(); return; }
+    if (action === 'role-edit') { startEditRole(button.dataset.roleId); return; }
+    if (action === 'role-delete') { deleteRole(button.dataset.roleId); return; }
+    if (action === 'role-perm-toggle') {
+      const rid = button.dataset.roleId;
+      const perm = button.dataset.permission;
+      const role = (roles || []).find(r => Number(r.id) === Number(rid));
+      if (!role) return;
+      const allowed = role.permissions?.find(p => p.permission === perm)?.allowed === true;
+      rolesEditing = role;
+      rolesDraftName = role.name || '';
+      rolesDraftPerms = {};
+      for (const p of (role.permissions || [])) {
+        if (p && p.allowed) rolesDraftPerms[p.permission] = true;
+      }
+      rolesDraftPerms[perm] = !allowed;
+      render();
+      return;
+    }
+
     if (action === 'theme') {
       const selected = applyTheme(button.dataset.theme);
 
@@ -1397,6 +2258,16 @@ export function mount(container, initialState) {
 
     if (action === 'backup') {
       downloadBackup();
+      return;
+    }
+
+    if (action === 'audit-refresh') {
+      loadAuditLog();
+      return;
+    }
+
+    if (action === 'restore') {
+      restoreFromFile();
       return;
     }
 
@@ -1438,14 +2309,42 @@ export function mount(container, initialState) {
   inputHandler = event => {
     const target = event.target;
 
+    if (target.dataset.action === 'notif-setting-toggle') {
+      toggleNotificationSetting(target.dataset.type, target.checked === true);
+      return;
+    }
+
+    if (target.name === 'role_name') {
+      rolesDraftName = target.value;
+      return;
+    }
+
+    if (target.type === 'checkbox' && target.name === 'permission') {
+      const key = target.value;
+      rolesDraftPerms = { ...rolesDraftPerms, [key]: target.checked };
+      return;
+    }
+
+    if (target.dataset.action === 'user-role-change') {
+      changeUserRole(target.dataset.userId, target.value);
+      return;
+    }
+
     if (!target.matches('[data-setting]')) return;
     updateDraftField(target);
+    syncIdentityPreview(target.dataset.setting, target.value);
   };
 
   submitHandler = event => {
     const form = event.target;
 
     if (!activeContainer?.contains(form)) return;
+
+    if (form.matches('[data-role-form]')) {
+      event.preventDefault();
+      saveRole();
+      return;
+    }
 
     if (form.id === 'settings-add-user-form') {
       event.preventDefault();

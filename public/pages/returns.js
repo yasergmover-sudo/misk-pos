@@ -373,7 +373,7 @@ function renderReturnItems() {
                   <input type="text" inputmode="decimal"
                     data-return-qty="${escapeHtml(item.id)}"
                     value="${value > 0 ? escapeHtml(quantityText(value)) : ''}"
-                    placeholder="٠"
+                    placeholder="0"
                     aria-label="الكمية المرتجعة من ${escapeHtml(item.name)}"
                     ${available <= 0 ? 'disabled' : ''}>
                 </td>
@@ -408,13 +408,17 @@ function renderReturnsList() {
 }
 
 function render(container) {
+  const rows = filteredRows();
+  const rowsTotal = rows.reduce((sum, row) => sum + (Number(row.total) || 0), 0);
+
+  document.dispatchEvent(new CustomEvent('misk:pagesubtitle', {
+    detail: {
+      text: `${digits(String(rows.length))} فاتورة · إجمالي ${moneyText(rowsTotal)} ${escapeHtml(currency)}`
+    }
+  }));
+
   container.innerHTML = `
-    <section class="ir-page" dir="rtl" aria-labelledby="ir-title">
-      <header class="ir-heading">
-        <div>
-          <h1 id="ir-title">الفواتير والمرتجعات</h1>
-        </div>
-      </header>
+    <section class="ir-page" dir="rtl">
 
       ${renderFilters()}
 

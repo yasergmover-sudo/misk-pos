@@ -194,11 +194,11 @@ function render(container) {
           </label>
           <label class="purchases-field purchases-field-small">
             <span>الكمية</span>
-            <input type="text" inputmode="decimal" data-line-qty placeholder="٠">
+            <input type="text" inputmode="decimal" data-line-qty placeholder="0">
           </label>
           <label class="purchases-field purchases-field-small">
             <span>تكلفة الوحدة</span>
-            <input type="text" inputmode="decimal" data-line-cost placeholder="٠">
+            <input type="text" inputmode="decimal" data-line-cost placeholder="0">
           </label>
           <button type="button" class="purchases-action" data-add-line>إضافة بند</button>
         </div>
@@ -208,7 +208,7 @@ function render(container) {
         <div class="purchases-row">
           <label class="purchases-field purchases-field-small">
             <span>خصم</span>
-            <input type="text" inputmode="decimal" data-purchase-discount placeholder="٠">
+            <input type="text" inputmode="decimal" data-purchase-discount placeholder="0">
           </label>
           <label class="purchases-field purchases-field-small">
             <span>المدفوع</span>

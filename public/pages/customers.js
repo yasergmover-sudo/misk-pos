@@ -1091,16 +1091,16 @@ function render() {
 
   const list = filtered();
 
+  document.dispatchEvent(new CustomEvent('misk:pagesubtitle', {
+    detail: {
+      text: `${digits(String(customers.length))} عميل · إجمالي الآجل ${moneyText(totalOutstanding)}`
+    }
+  }));
+
   mountedContainer.innerHTML = `
     <section class="customers-page" dir="rtl">
 
       <header class="customers-header">
-        <div>
-          <h1>قائمة العملاء (${digits(String(customers.length))})</h1>
-          <p>
-            إجمالي الآجل ${moneyText(totalOutstanding)}
-          </p>
-        </div>
 
         <button type="button"
           class="customers-btn customers-btn-primary"

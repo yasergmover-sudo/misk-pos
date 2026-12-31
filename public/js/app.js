@@ -51,7 +51,7 @@ const PAGES = {
   stock: () => import('/pages/stock.js'),
   invoices: () => import('/pages/returns.js'),
   customers: () => import('/pages/customers.js'),
-  suppliers: () => import('/pages/purchases.js'),
+  suppliers: () => import('/pages/suppliers.js'),
   expenses: () => import('/pages/expenses.js'),
   settings: () => import('/pages/settings.js'),
 
@@ -185,12 +185,323 @@ function sidebarHtml(active) {
   `;
 }
 
+/* ============================================================
+   حالة الشريط العلوي — المستخدم + الوردية
+   ============================================================ */
+let currentUser = null;
+let currentShift = null;
+
+function formatShiftTime(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  }).format(date);
+}
+
+async function loadMe() {
+  try {
+    const response = await fetch('/api/me', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+    if (!response.ok) return null;
+    const body = await response.json().catch(() => null);
+    currentUser = body?.user || body || null;
+    return currentUser;
+  } catch {
+    return null;
+  }
+}
+
+async function loadCurrentShift() {
+  try {
+    const response = await fetch('/api/shifts/current', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+    if (!response.ok) return null;
+    const body = await response.json().catch(() => null);
+    currentShift = body?.shift || body || null;
+    return currentShift;
+  } catch {
+    return null;
+  }
+}
+
+async function refreshTopbarState() {
+  await Promise.all([loadMe(), loadCurrentShift()]);
+  await loadNotifications();
+  startNotificationsPolling();
+  if (typeof renderShell === 'function') {
+    renderShell();
+  }
+}
+
+/* ============================================================
+   الإشعارات
+   ============================================================ */
+let notifications = { items: [], unread: 0 };
+let notificationsTimer = null;
+let notifPanelOpen = false;
+
+async function loadNotifications() {
+  try {
+    const response = await fetch('/api/notifications?limit=20', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+    if (!response.ok) return;
+    const body = await response.json().catch(() => null);
+    if (!body) return;
+    notifications = {
+      items: Array.isArray(body.items) ? body.items : [],
+      unread: Number(body.unread_count || 0)
+    };
+    if (typeof renderShell === 'function') renderShell();
+  } catch {
+    // صامت
+  }
+}
+
+function startNotificationsPolling() {
+  if (notificationsTimer) clearInterval(notificationsTimer);
+  notificationsTimer = setInterval(() => { loadNotifications(); }, 60000);
+}
+
+function stopNotificationsPolling() {
+  if (notificationsTimer) {
+    clearInterval(notificationsTimer);
+    notificationsTimer = null;
+  }
+}
+
+function notifSeverityIcon(severity) {
+  if (severity === 'danger') {
+    return `<svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="10"/>
+      <path d="M12 8v5"/>
+      <path d="M12 16.5v.01"/>
+    </svg>`;
+  }
+  if (severity === 'warn') {
+    return `<svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
+      <path d="M12 9v4"/>
+      <path d="M12 17h.01"/>
+    </svg>`;
+  }
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="10"/>
+    <path d="M12 16v-4"/>
+    <path d="M12 8h.01"/>
+  </svg>`;
+}
+
+function notifTime(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+    hour: '2-digit', minute: '2-digit', hour12: true
+  }).format(d);
+}
+
+function notifDateKey(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(d);
+}
+
+function notifEntityHash(kind) {
+  if (kind === 'product') return '#inventory';
+  if (kind === 'customer') return '#customers';
+  if (kind === 'shift') return '#sale';
+  if (kind === 'supplier') return '#suppliers';
+  if (kind === 'expense') return '#expenses';
+  if (kind === 'return') return '#returns';
+  return '#';
+}
+
+function renderNotificationRow(item) {
+  const severity = item.severity || 'info';
+  return `
+    <button type="button"
+      class="notif-row notif-row--${escapeHtml(severity)} ${item.read_at ? 'is-read' : ''}"
+      data-action="notif-open"
+      data-notif-id="${escapeHtml(item.id)}"
+      data-notif-hash="${escapeHtml(notifEntityHash(item.entity_kind))}">
+      <span class="notif-row-icon" aria-hidden="true">${notifSeverityIcon(severity)}</span>
+      <span class="notif-row-main">
+        <strong class="notif-row-title">${escapeHtml(item.title)}</strong>
+        <span class="notif-row-body">${escapeHtml(item.body || '')}</span>
+        <span class="notif-row-time"><bdi dir="ltr">${escapeHtml(notifTime(item.created_at))}</bdi></span>
+      </span>
+      <span class="notif-row-open">فتح</span>
+    </button>
+  `;
+}
+
+function renderNotificationsPanel() {
+  if (!notifPanelOpen) return '';
+
+  const items = Array.isArray(notifications.items) ? notifications.items : [];
+  const todayKey = notifDateKey(new Date().toISOString());
+
+  const today = [];
+  const older = [];
+  for (const item of items) {
+    if (notifDateKey(item.created_at) === todayKey) today.push(item);
+    else older.push(item);
+  }
+
+  return `
+    <div class="notif-panel" role="dialog" aria-label="الإشعارات" data-notif-panel>
+      <div class="notif-panel-head">
+        <strong>الإشعارات</strong>
+        <button type="button" class="notif-mark-all"
+          data-action="notif-mark-all">تعليم الكل كمقروء</button>
+      </div>
+
+      ${items.length === 0
+        ? `<div class="notif-empty">مفيش إشعارات جديدة</div>`
+        : `
+          ${today.length ? `
+            <div class="notif-group-title">النهاردة</div>
+            <div class="notif-group">${today.map(renderNotificationRow).join('')}</div>
+          ` : ''}
+          ${older.length ? `
+            <div class="notif-group-title">أقدم</div>
+            <div class="notif-group">${older.map(renderNotificationRow).join('')}</div>
+          ` : ''}
+        `}
+    </div>
+  `;
+}
+
+async function markNotificationsRead(ids) {
+  try {
+    const response = await fetch('/api/notifications/read', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(Array.isArray(ids) ? { ids } : { all: true })
+    });
+    if (!response.ok) return;
+    await loadNotifications();
+  } catch {
+    // صامت
+  }
+}
+
+function toggleNotifPanel() {
+  notifPanelOpen = !notifPanelOpen;
+  if (typeof renderShell === 'function') renderShell();
+}
+
+function closeNotifPanel() {
+  if (!notifPanelOpen) return;
+  notifPanelOpen = false;
+  if (typeof renderShell === 'function') renderShell();
+}
+
+/* مستمعات لوحة الإشعارات — تُسجّل مرة واحدة */
+document.addEventListener('click', event => {
+  const toggle = event.target.closest('[data-action="toggle-notifications"]');
+  if (toggle) {
+    toggleNotifPanel();
+    return;
+  }
+
+  const markAll = event.target.closest('[data-action="notif-mark-all"]');
+  if (markAll) {
+    markNotificationsRead(null);
+    return;
+  }
+
+  const openRow = event.target.closest('[data-action="notif-open"]');
+  if (openRow) {
+    const id = Number(openRow.dataset.notifId);
+    if (Number.isInteger(id) && id > 0) markNotificationsRead([id]);
+    const hash = openRow.dataset.notifHash || '';
+    if (hash && hash !== '#') {
+      closeNotifPanel();
+      window.location.hash = hash;
+    }
+    return;
+  }
+
+  if (!notifPanelOpen) return;
+  if (event.target.closest('[data-notif-panel]')) return;
+  closeNotifPanel();
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && notifPanelOpen) closeNotifPanel();
+});
+
+/* سطر وصف الصفحة: الشاشات بتبعت نصها هنا بعد الرسم */
+document.addEventListener('misk:pagesubtitle', event => {
+  const element = document.querySelector('[data-page-subtitle]');
+  if (!element) return;
+
+  const text = String(event.detail?.text || '').trim();
+  element.textContent = text;
+  element.hidden = !text;
+});
+
+
 function topbarHtml(active) {
-  const route = ROUTES.find(item => item.id === active) || ROUTES[0];
+  const userName = currentUser?.username || currentUser?.name || '';
+  const userRole = currentUser?.role === 'manager' ? 'مدير' : 'كاشير';
+
+  const shiftOpen = currentShift?.status === 'open';
+  const shiftLabel = shiftOpen
+    ? `وردية مفتوحة من ${escapeHtml(formatShiftTime(currentShift.opened_at))}`
+    : 'مفيش وردية مفتوحة';
 
   return `
     <header class="topbar">
-      <h1 class="topbar-title">${escapeHtml(route.label)}</h1>
+      <div class="topbar-actions">
+        <span class="topbar-shift chip ${shiftOpen ? 'chip-ok' : 'chip-bad'}"
+          data-topbar-shift>
+          ${shiftLabel}
+        </span>
+
+        <span class="topbar-user chip"
+          data-topbar-user>
+          ${escapeHtml(userName)}
+          <span class="topbar-user-role">${escapeHtml(userRole)}</span>
+        </span>
+
+        <button type="button" class="topbar-bell"
+          data-topbar-bell
+          data-action="toggle-notifications"
+          aria-label="الإشعارات"
+          aria-haspopup="dialog"
+          aria-expanded="${notifPanelOpen ? 'true' : 'false'}">
+          <span class="topbar-bell-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none"
+              stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+          </span>
+          ${Number(notifications.unread) > 0
+            ? `<span class="topbar-bell-count"><bdi dir="ltr">${escapeHtml(String(notifications.unread))}</bdi></span>`
+            : ''}
+        </button>
+
+        ${renderNotificationsPanel()}
+      </div>
+
       <button type="button" class="topbar-account" id="accountSwitchMobile"
         data-menu-placement="below"
         aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu"
@@ -997,6 +1308,7 @@ function bindMobileMoreMenu() {
 
 function renderShell() {
   const active = getCurrentRoute();
+  const activeRoute = ROUTES.find(item => item.id === active) || ROUTES[0];
 
   root.innerHTML = `
     <div class="app-shell">
@@ -1006,6 +1318,11 @@ function renderShell() {
         ${topbarHtml(active)}
 
         <main class="page-container">
+          <div class="page-head">
+            <h1 class="page-title">${escapeHtml(activeRoute.label)}</h1>
+            <p class="page-subtitle" data-page-subtitle hidden></p>
+          </div>
+
           <div class="screen-container" id="screen" aria-live="polite"></div>
         </main>
       </div>
@@ -1093,6 +1410,7 @@ async function start() {
     return;
   }
 
+  await refreshTopbarState();
   initTheme();
   initRouter();
   loadPageStyles(getCurrentRoute());
