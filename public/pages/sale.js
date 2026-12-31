@@ -35,6 +35,10 @@ let scanStartTime = 0;
 /* [البند ٣] صوت الإضافة/الفشل — WebAudio، مفيش ملفات صوت، وبيتبني أول مرة بس */
 let audioCtx = null;
 let lastSoundAt = 0;
+
+/* [البند ٤] تراجع بدل تأكيد — حذف سطر أو تفريغ الفاتورة يرجعوا بشريط «تراجع» ٧ ثواني */
+let undoAction = null;
+let undoTimer = null;
 let mountedContainer = null;
 
 const moneyNumber = value => {
@@ -1054,6 +1058,75 @@ function renderSavedResult() {
   `;
 }
 
+/* [البند ٤] التراجع */
+
+function clearUndo() {
+  if (undoTimer) {
+    clearTimeout(undoTimer);
+    undoTimer = null;
+  }
+
+  undoAction = null;
+}
+
+function showUndo(action) {
+  clearUndo();
+
+  undoAction = action;
+
+  undoTimer = setTimeout(() => {
+    undoAction = null;
+    undoTimer = null;
+    render();
+  }, 7000);
+}
+
+function renderUndoBar() {
+  if (!undoAction) return '';
+
+  const label = undoAction.kind === 'line'
+    ? `اتحذف سطر: ${esc(undoAction.line?.name || '')}`
+    : 'اتفّرت الفاتورة';
+
+  return `
+    <div class="sale-undo" role="status" aria-live="polite">
+      <span class="sale-undo-text">${label}</span>
+      <button type="button"
+        class="sale-undo-btn"
+        data-action="undo"
+        aria-label="تراجع">
+        تراجع
+      </button>
+    </div>
+  `;
+}
+
+function undoLast() {
+  if (!undoAction) return;
+
+  const action = undoAction;
+
+  clearUndo();
+
+  if (action.kind === 'line') {
+    const index = Math.min(action.index, cart.length);
+
+    cart.splice(index, 0, action.line);
+  } else if (action.kind === 'clear') {
+    cart = action.cart;
+    discountMode = action.discountMode;
+    discountValue = action.discountValue;
+    paidNow = action.paidNow;
+  }
+
+  stockProblems = [];
+  message = '';
+  messageType = 'error';
+
+  render();
+  focusSearch();
+}
+
 /* رسالة عامة */
 
 function renderMessage() {
@@ -1157,6 +1230,8 @@ function renderCartPanel() {
           ${busy ? 'جارٍ الحفظ...' : 'حفظ الفاتورة'}
         </button>
       </footer>
+
+      ${renderUndoBar()}
     </aside>
   `;
 }
@@ -1899,6 +1974,7 @@ function clearSale() {
   message = '';
   messageType = 'error';
 
+  clearUndo();
   render();
 }
 
@@ -2060,6 +2136,7 @@ async function submitSale(override = false) {
     mobileMode = 'cart';
 
     await reloadState();
+    clearUndo();
     render();
 
     const barcodeField = root?.querySelector('[data-field="barcode"]');
@@ -2314,8 +2391,12 @@ async function handleClick(event) {
   }
 
   if (action === 'remove' && cart[index]) {
+    const removed = cart[index];
+
     stockProblems = [];
     cart.splice(index, 1);
+
+    showUndo({ kind: 'line', line: { ...removed }, index });
     render();
     return;
   }
@@ -2342,7 +2423,35 @@ async function handleClick(event) {
   }
 
   if (action === 'clear') {
-    clearSale();
+    if (busy) return;
+
+    if (cart.length > 0) {
+      showUndo({
+        kind: 'clear',
+        cart: cart.map(line => ({ ...line })),
+        discountMode,
+        discountValue,
+        paidNow
+      });
+    }
+
+    cart = [];
+    discountMode = 'amount';
+    discountValue = 0;
+    paidNow = '';
+    pendingPayload = null;
+    adminPassword = '';
+    stockProblems = [];
+    lastResult = null;
+    message = '';
+    messageType = 'error';
+
+    render();
+    return;
+  }
+
+  if (action === 'undo') {
+    undoLast();
     return;
   }
 
@@ -2670,6 +2779,7 @@ function handleKeydown(event) {
 
   if (event.key === 'F3') {
     event.preventDefault();
+    clearUndo();
     clearSale();
     return;
   }
@@ -2818,6 +2928,7 @@ export function unmount() {
 
   document.removeEventListener('keydown', handleScanKeydown, true);
   resetScanBuffer();
+  clearUndo();
 
   root = null;
   mountedContainer = null;

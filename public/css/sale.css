@@ -3435,3 +3435,56 @@ div.n-deferred-payment > .n-paid-now-head {
     border-inline-start-color: color-mix(in srgb, var(--c1) 45%, transparent);
   }
 }
+
+
+/* ===== [البند ٤] شريط «تراجع» جوه بانل الفاتورة ===== */
+.sale-undo {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+  color: var(--text);
+}
+
+.sale-undo-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.sale-undo-btn {
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--c1) 35%, var(--border));
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--c1);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sale-undo-btn:hover {
+  background: var(--surface-2);
+  border-color: var(--c1);
+}
+
+.sale-undo-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
