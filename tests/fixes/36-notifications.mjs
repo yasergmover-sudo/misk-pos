@@ -7,6 +7,7 @@
 */
 
 import assert from 'node:assert/strict';
+import { seedFixtures, fixturesDbPath } from '../fixtures/seed.mjs';
 
 const BASE = process.env.MISK_BASE || 'http://127.0.0.1:8787';
 
@@ -43,6 +44,8 @@ function test(name, fn) {
 }
 
 async function run() {
+  // فيكستشر: التست بيدخل بكاشير — القاعدة الطازة مفيهاش غير admin.
+  seedFixtures(fixturesDbPath());
   const managerCookie = await login(MANAGER.username, MANAGER.password);
   const cashierCookie = await login(CASHIER.username, CASHIER.password);
 

@@ -1,17 +1,21 @@
 // 30 — سعر معدّل وخصم سطر: السيرفر بيحسب صافي السطر والإجماليات بنفسه ويحفظها.
 //   node tests/pending/30-sale-line-pricing.mjs [port] [dbPath]
 import { DatabaseSync } from 'node:sqlite';
+import { seedFixtures } from '../fixtures/seed.mjs';
 const PORT = Number(process.argv[2] || 8795);
 const DB = process.argv[3] || process.env.MISK_DB || '/tmp/misk-repro2.sqlite';
 const base = `http://localhost:${PORT}`;
 const out = [];
 const check = (n, ok, d) => { out.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${d !== undefined ? '  ' + JSON.stringify(d).slice(0, 220) : ''}`); };
 
+// فيكستشر: التست محتاج صنف برصيد ≥ 2 — القاعدة الطازة من دامب الإنتاج مفيهاش أصناف.
+seedFixtures(DB);
 const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'admin' }) });
 const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
 const state = await (await fetch(`${base}/api/state`, { headers: { cookie } })).json();
 const product = (state.products || []).find(p => p.kind === 'resale' && p.stock_qty >= 2) || (state.products || []).find(p => p.stock_qty >= 2);
 check('فيه صنف متاح للبيع', !!product, product && { id: product.id, stock: product.stock_qty, price: product.sale_price });
+if (!product) { console.log('RESULT: FAIL — مفيش صنف برصيد كفاية بعد الفيكستشر'); process.exit(1); }
 
 const editedPrice = 100;
 const qty = 2;
