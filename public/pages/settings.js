@@ -10,13 +10,22 @@ import { digits } from '../js/money.js';
 const TAB_STORAGE_KEY = 'misk-settings-tab';
 
 const TABS = [
-  { id: 'identity', label: 'هوية المحل', manager: true },
-  { id: 'receipt', label: 'الطباعة والإيصال', manager: true },
-  { id: 'appearance', label: 'المظهر', manager: true },
-  { id: 'roles', label: 'الرتب والصلاحيات', manager: true },
-  { id: 'notifications', label: 'الإشعارات', manager: true },
-  { id: 'security', label: 'الأمان والنسخ', manager: true }
+  { id: 'store', label: 'بيانات المنشأة والفاتورة', desc: 'الهوية · الإيصال والطباعة', manager: true },
+  { id: 'look', label: 'المظهر وتجربة الكاشير', desc: 'الثيم · الإشعارات', manager: true },
+  { id: 'people', label: 'المستخدمون والصلاحيات', desc: 'الحسابات · الرتب والمنح', manager: true },
+  { id: 'audit', label: 'سجل المراجعة', desc: 'آخر العمليات', manager: true },
+  { id: 'safety', label: 'الأمان والنسخ', desc: 'كلمة المرور · نسخة احتياطية', manager: true }
 ];
+
+// الـids القديمة المحفوظة في localStorage بتتحول للجديد
+const LEGACY_TAB_MAP = {
+  identity: 'store',
+  receipt: 'store',
+  appearance: 'look',
+  notifications: 'look',
+  roles: 'people',
+  security: 'safety'
+};
 
 let activeContainer = null;
 let currentState = null;
@@ -32,7 +41,7 @@ let themeChangeHandler = null;
 let loading = false;
 let loadError = '';
 let dirty = false;
-let currentTab = 'identity';
+let currentTab = 'store';
 let managerMode = false;
 
 let users = [];
@@ -80,8 +89,10 @@ function getManagerTabs() {
 function normalizeTab(tabId) {
   const availableTabs = getManagerTabs();
 
-  if (availableTabs.some(tab => tab.id === tabId)) {
-    return tabId;
+  const mapped = LEGACY_TAB_MAP[tabId] || tabId;
+
+  if (availableTabs.some(tab => tab.id === mapped)) {
+    return mapped;
   }
 
   return availableTabs[0]?.id ?? null;
@@ -104,9 +115,10 @@ function renderManagerOnlyNotice() {
 
 function readSavedTab() {
   try {
-    return localStorage.getItem(TAB_STORAGE_KEY) || 'identity';
+    const saved = localStorage.getItem(TAB_STORAGE_KEY) || 'store';
+    return LEGACY_TAB_MAP[saved] || saved;
   } catch {
-    return 'identity';
+    return 'store';
   }
 }
 
@@ -1250,10 +1262,35 @@ function renderNotificationsSettings() {
    لو اتحتاجت بعدين: مدير بس + كتابة كلمة التأكيد + نسخة احتياطية تلقائية قبلها.
    ============================================================ */
 
+function renderAuditLog() {
+  return `
+    <section class="settings-card settings-audit-card" aria-labelledby="settings-audit-title">
+      <div class="settings-card-heading">
+        <span class="ico-tile">
+          <img src="/icons/hour.webp" alt="" width="26" height="26">
+        </span>
+        <div>
+          <h2 id="settings-audit-title">سجل المراجعة</h2>
+          <p>آخر ٢٠ حركة على البرنامج</p>
+        </div>
+      </div>
+
+      <div class="settings-audit-actions">
+        <button class="settings-secondary-button" type="button" data-action="audit-refresh">
+          تحديث
+        </button>
+        <span class="settings-feedback" data-role="audit-feedback" aria-live="polite"></span>
+      </div>
+
+      <div class="settings-audit-table" data-audit-body>
+        <p class="settings-card-note">لسه ما اتحمّلش.</p>
+      </div>
+    </section>
+  `;
+}
+
 function renderBackup() {
   return `
-    ${renderUsersCard()}
-
     <div class="settings-grid">
       <section class="settings-card" aria-labelledby="settings-backup-title">
         <div class="settings-card-heading">
@@ -1297,29 +1334,6 @@ function renderBackup() {
           </div>
 
           <p class="settings-feedback" data-role="restore-feedback" aria-live="polite"></p>
-        </div>
-      </section>
-
-      <section class="settings-card settings-audit-card" aria-labelledby="settings-audit-title">
-        <div class="settings-card-heading">
-          <span class="ico-tile">
-            <img src="/icons/hour.webp" alt="" width="26" height="26">
-          </span>
-          <div>
-            <h2 id="settings-audit-title">سجل المراجعة</h2>
-            <p>آخر ٢٠ حركة على البرنامج</p>
-          </div>
-        </div>
-
-        <div class="settings-audit-actions">
-          <button class="settings-secondary-button" type="button" data-action="audit-refresh">
-            تحديث
-          </button>
-          <span class="settings-feedback" data-role="audit-feedback" aria-live="polite"></span>
-        </div>
-
-        <div class="settings-audit-table" data-audit-body>
-          <p class="settings-card-note">لسه ما اتحمّلش.</p>
         </div>
       </section>
 
@@ -1385,26 +1399,28 @@ function renderTabs() {
           aria-controls="settings-panel-${tab.id}"
           aria-selected="${currentTab === tab.id ? 'true' : 'false'}"
           tabindex="${currentTab === tab.id ? '0' : '-1'}"
-        >${tab.label}</button>
+        >
+          <span class="settings-tab-label">${tab.label}</span>
+          ${tab.desc ? `<span class="settings-tab-desc">${tab.desc}</span>` : ''}
+        </button>
       `).join('')}
     </div>
   `;
 }
 
+function renderPanelContent(tabId) {
+  if (tabId === 'store') return `${renderIdentity()}${renderReceipt()}`;
+  if (tabId === 'look') return `${renderAppearance()}${renderNotificationsSettings()}`;
+  if (tabId === 'people') return `${renderUsersCard()}${renderRoles()}`;
+  if (tabId === 'audit') return renderAuditLog();
+  if (tabId === 'safety') return renderBackup();
+  return '';
+}
+
 function renderPanels() {
   const tabs = getManagerTabs();
 
-  return tabs.map(tab => {
-    let content = '';
-
-    if (tab.id === 'identity') content = renderIdentity();
-    if (tab.id === 'receipt') content = renderReceipt();
-    if (tab.id === 'appearance') content = renderAppearance();
-    if (tab.id === 'roles') content = renderRoles();
-    if (tab.id === 'notifications') content = renderNotificationsSettings();
-    if (tab.id === 'security') content = renderBackup();
-
-    return `
+  return tabs.map(tab => `
       <section
         class="settings-panel${currentTab === tab.id ? ' is-active' : ''}"
         id="settings-panel-${tab.id}"
@@ -1413,10 +1429,9 @@ function renderPanels() {
         data-panel="${tab.id}"
         ${currentTab === tab.id ? '' : 'hidden'}
       >
-        ${content}
+        ${renderPanelContent(tab.id)}
       </section>
-    `;
-  }).join('');
+    `).join('');
 }
 
 function renderSaveBar() {
@@ -1478,7 +1493,7 @@ function render() {
     return;
   }
 
-  currentTab = normalizeTab(currentTab) || 'identity';
+  currentTab = normalizeTab(currentTab) || 'store';
 
   activeContainer.innerHTML = `
     <section class="settings-page" dir="rtl" aria-label="الإعدادات">
@@ -1526,26 +1541,27 @@ function switchTab(tabId, focus = false) {
 
   refreshReceiptPreview();
 
-  if (nextTab === 'security' && managerMode && !usersLoaded && !usersLoading && !usersBusy) {
-    loadUsers();
-  }
-
-  /* سجل المراجعة وحالة الوردية بيتحملوا لوحدهم أول ما التاب يفتح */
-  if (nextTab === 'security' && managerMode) {
-    loadSettingsShift();
+  /* سجل المراجعة */
+  if (nextTab === 'audit' && managerMode) {
     loadAuditLog();
   }
 
-  if (nextTab === 'roles' && managerMode) {
-    if (!rolesLoaded && !rolesLoading && !rolesBusy) {
-      loadRoles();
-    }
+  /* حالة الوردية في تبويب الأمان */
+  if (nextTab === 'safety' && managerMode) {
+    loadSettingsShift();
+  }
+
+  /* المستخدمون + الرتب */
+  if (nextTab === 'people' && managerMode) {
     if (!usersLoaded && !usersLoading && !usersBusy) {
       loadUsers();
     }
+    if (!rolesLoaded && !rolesLoading && !rolesBusy) {
+      loadRoles();
+    }
   }
 
-  if (nextTab === 'notifications' && managerMode) {
+  if (nextTab === 'look' && managerMode) {
     if (!notifSettingsLoaded && !notifSettingsLoading && !notifSettingsBusy) {
       loadNotificationSettings();
     }
@@ -1927,7 +1943,7 @@ function updateUsersFeedback(message, isError = false) {
 
 async function loadUsers() {
   if (!activeContainer || !managerMode || usersLoading || usersBusy) return;
-  if (currentTab !== 'security' && currentTab !== 'roles') return;
+  if (currentTab !== 'people') return;
 
   const requestId = ++usersRequestId;
 
@@ -2014,7 +2030,7 @@ async function finishUserAction(message, isError = false) {
 
   usersLoaded = false;
 
-  if (activeContainer && currentTab === 'security') {
+  if (activeContainer && currentTab === 'people') {
     await loadUsers();
   }
 }
@@ -2213,7 +2229,7 @@ async function loadState() {
     loading = false;
     render();
 
-    if (currentTab === 'security' && managerMode && !usersLoaded) {
+    if (currentTab === 'people' && managerMode && !usersLoaded) {
       loadUsers();
     }
   }
@@ -2422,7 +2438,7 @@ export function mount(container, initialState) {
 
   if (!hasState(currentState)) {
     loadState();
-  } else if (currentTab === 'security' && managerMode) {
+  } else if (currentTab === 'people' && managerMode) {
     loadUsers();
   }
 }
@@ -2469,7 +2485,7 @@ export function unmount() {
   loading = false;
   loadError = '';
   dirty = false;
-  currentTab = 'identity';
+  currentTab = 'store';
   managerMode = false;
 
   users = [];

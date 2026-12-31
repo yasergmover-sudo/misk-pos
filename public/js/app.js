@@ -883,6 +883,15 @@ function closeAccountModal() {
   accountModalPreviousFocus = null;
 }
 
+function openAddUserFromAccountModal() {
+  try {
+    localStorage.setItem('misk-settings-tab', 'people');
+  } catch {}
+
+  closeAccountModal();
+  location.hash = '#/settings';
+}
+
 function selectAccountForSwitch(username) {
   const user = accountUsers.find(item => item.username === username);
 
@@ -918,6 +927,8 @@ function selectAccountForSwitch(username) {
 }
 
 function accountSwitchModalHtml() {
+  const isManagerUser = currentAccount?.role === 'manager';
+
   return `
     <div class="acc-overlay" id="accountSwitchModal">
       <section
@@ -955,7 +966,7 @@ function accountSwitchModalHtml() {
                 ${
                   isCurrent
                     ? '<span class="acc-current-badge">نشط الآن</span>'
-                    : ''
+                    : '<span class="acc-check" aria-hidden="true">✓</span>'
                 }
               </button>
             `;
@@ -994,6 +1005,12 @@ function accountSwitchModalHtml() {
           <a href="/login.html" class="acc-logout">
             تسجيل الخروج
           </a>
+
+          ${isManagerUser ? `
+            <button type="button" class="acc-add-user" data-acc-add-user>
+              + إضافة مستخدم جديد
+            </button>
+          ` : ''}
         </footer>
       </section>
     </div>
@@ -1027,6 +1044,11 @@ function openAccountSwitchModal(username) {
 
     if (event.target.closest('[data-modal-cancel]')) {
       closeAccountModal();
+      return;
+    }
+
+    if (event.target.closest('[data-acc-add-user]')) {
+      openAddUserFromAccountModal();
     }
   });
 

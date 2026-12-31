@@ -90,6 +90,33 @@
   font-weight: 800;
 }
 
+/* تبويب بعنوان + سطر وصف صغير — نفس شكل مسك، مفيش كلاسات من برّا */
+.settings-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: start;
+  min-height: 58px;
+}
+
+.settings-tab-label {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.settings-tab[aria-selected="true"] .settings-tab-label {
+  font-weight: 800;
+}
+
+.settings-tab-desc {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
 .settings-tab:hover {
   color: var(--c1);
 }
