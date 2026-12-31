@@ -459,11 +459,27 @@ function renderReturnsList() {
 
 function render(container) {
   const rows = filteredRows();
-  const rowsTotal = rows.reduce((sum, row) => sum + (Number(row.total) || 0), 0);
+
+  /* [إصلاح حسابي] الرأس بيتحسب من قايمتين منفصلتين، مش من القايمة المخلوطة:
+     صف المرتجع بيحمل قيمته موجبة، فجمعه مع المبيعات كان بيزوّد الإيراد بدل ما ينقصه.
+     العرض بس — مفيش أي تغيير في الصفوف نفسها ولا في `filteredRows()`. */
+  const saleRows = rows.filter(row => row.row_type !== 'return');
+  const returnRows = rows.filter(row => row.row_type === 'return');
+
+  const salesTotal = saleRows.reduce((sum, row) => sum + (Number(row.total) || 0), 0);
+  const returnsTotal = returnRows.reduce((sum, row) => sum + (Number(row.total) || 0), 0);
+  const netTotal = salesTotal - returnsTotal;
+
+  const headerParts = [
+    `${digits(String(saleRows.length))} فاتورة`,
+    `${digits(String(returnRows.length))} مرتجعات`,
+    `إجمالي ${moneyText(salesTotal)}`,
+    `صافي ${moneyText(netTotal)} ${escapeHtml(currency)}`
+  ];
 
   document.dispatchEvent(new CustomEvent('misk:pagesubtitle', {
     detail: {
-      text: `${digits(String(rows.length))} فاتورة · إجمالي ${moneyText(rowsTotal)} ${escapeHtml(currency)}`
+      text: headerParts.join(' · ')
     }
   }));
 
