@@ -4,6 +4,11 @@ import { freshDb, addProduct, check, summary, q, one } from './h.mjs';
 
 const { db, call, cookie } = await freshDb('44');
 
+// قرار المنتج (2026-12-31): المرتجع الكاش بيطلب وردية مفتوحة زي المصروف الكاش.
+// وردية واحدة بـ200 بتغطي كل البلوكات، والبلوك ٣ بيتأكد إن الدرج ما اتأثرش بالكارت.
+const shiftOpen = await call('POST', '/api/shifts/open', { cookie, body: { opening_float: 200 } });
+check('الوردية اتفتحت للاختبار', shiftOpen.status === 200, { status: shiftOpen.status });
+
 function items(saleId) {
   return q(db, 'SELECT id, name, price, qty, line_discount, net_line_total FROM sale_items WHERE sale_id = ? ORDER BY id', saleId);
 }
@@ -49,8 +54,8 @@ const r2 = v => Math.round(Number(v) * 100) / 100;
 
 // ── ٣) فاتورة كارت: المرتجع كارت (غير نقدي) — صفر حركة كاش في الدرج
 {
-  const open = await call('POST', '/api/shifts/open', { cookie, body: { opening_float: 200 } });
-  check('٣ الوردية اتفتحت', open.status === 200, { status: open.status });
+  const beforeCash = (await call('GET', '/api/shifts/current', { cookie })).json;
+  const expectedBefore = beforeCash.expected_cash;
   const A = addProduct(db, { name: 'عود٣', stock_qty: 50, cost_per_unit: 40, sale_price: 100 });
   const sale = (await call('POST', '/api/sales', { cookie, body: {
     items: [{ type: 'item', product_id: A, price: 100, qty: 1, unit: 'base' }],
@@ -63,7 +68,7 @@ const r2 = v => Math.round(Number(v) * 100) / 100;
   check('٣ الـrefund غير نقدي (transfer)', r.refund.method === 'transfer', r.refund);
   check('٣ الـrefund = ١٠٠', r2(r.refund.amount) === 100, r.refund);
   const cur = (await call('GET', '/api/shifts/current', { cookie })).json;
-  check('٣ الدرج ما اتأثرش بالكارت: متوقع ٢٠٠', r2(cur.expected_cash) === 200, { expected_cash: cur.expected_cash });
+  check('٣ الدرج ما اتأثرش بالكارت', r2(cur.expected_cash) === r2(expectedBefore), { before: expectedBefore, after: cur.expected_cash });
   check('٣ cash_refunds = ٠', r2(cur.cash_refunds ?? 0) === 0, { cash_refunds: cur.cash_refunds });
   await call('POST', `/api/shifts/${cur.shift.id}/close`, { cookie, body: { counted_cash: 200 } });
 }

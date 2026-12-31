@@ -484,3 +484,73 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ============================================================
+   طريقة دفع المصروف (كاش / تحويل) — بنفس روح شرائح النوع
+   ============================================================ */
+
+.expenses-payment {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.expenses-payment-option {
+  min-height: 37px;
+  padding: 7px 15px;
+  border: 1px solid var(--border, #e5e0eb);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  color: var(--muted, #777181);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: none;
+}
+
+.expenses-payment-option:hover:not(:disabled) {
+  border-color: var(--c1, #7962c8);
+  color: var(--text, #25212d);
+}
+
+.expenses-payment-option.is-active,
+.expenses-payment-option[aria-pressed="true"] {
+  border-color: transparent;
+  background: linear-gradient(
+    110deg,
+    var(--c1, #7962c8),
+    var(--c3, #d26ca8)
+  );
+  color: #fff;
+}
+
+.expenses-payment-option:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+/* ============================================================
+   وسم طريقة الدفع جنب المبلغ في صف المصروف
+   ============================================================ */
+
+.expenses-method {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #e5e0eb);
+  background: var(--surface-2, #f5f2fb);
+  color: var(--muted, #777181);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.expenses-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}

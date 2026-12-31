@@ -718,7 +718,7 @@ async function showInvoice(saleId, container) {
     if (!sale) throw new Error('بيانات الفاتورة غير متاحة.');
 
     const numbers = invoiceNumberMap();
-    const invoiceNo = numbers.get(String(sale.id)) || String(sale.id);
+    const invoiceNo = invoiceNumber(sale, numbers);
 
     modalHost.innerHTML = `
       <div class="ir-modal-backdrop" data-modal-backdrop>
@@ -863,6 +863,7 @@ async function submitReturn(container) {
       throw new Error(
         code === 'invalid_reason' ? 'سبب المرتجع غير صالح.' :
         code === 'sale_not_found' ? 'الفاتورة مش موجودة.' :
+        code === 'no_open_shift' ? 'مفيش وردية مفتوحة — افتح وردية الأول عشان تقدر ترد كاش.' :
         `حصل خطأ (${response.status})`
       );
     }

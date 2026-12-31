@@ -3,6 +3,9 @@ import { freshDb, addProduct, check, summary, q } from './h.mjs';
 
 const { db, call, cookie } = await freshDb('45');
 
+// قرار المنتج (2026-12-31): المرتجع الكاش بيطلب وردية مفتوحة زي المصروف الكاش.
+await call('POST', '/api/shifts/open', { cookie, body: { opening_float: 0 } });
+
 const cols = q(db, 'PRAGMA table_info(returns)').map(c => c.name);
 check('عمود note موجود في returns', cols.includes('note'), { cols });
 

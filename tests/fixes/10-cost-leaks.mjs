@@ -3,6 +3,9 @@ import { freshDb, addProduct, addCashier, check, summary, one, q } from './h.mjs
 import { loginCookie } from '../lib.mjs';
 
 const { db, call, cookie } = await freshDb('10');
+
+// قرار المنتج (2026-12-31): المرتجع الكاش بيطلب وردية مفتوحة زي المصروف الكاش.
+await call('POST', '/api/shifts/open', { cookie, body: { opening_float: 0 } });
 const P = addProduct(db, { name: 'عود', stock_qty: 10, cost_per_unit: 20, sale_price: 50 });
 
 const sale = await call('POST', '/api/sales', {

@@ -4,6 +4,9 @@ import { freshDb, addProduct, check, summary, q, one } from './h.mjs';
 
 const { db, call, cookie } = await freshDb('40');
 
+// قرار المنتج (2026-12-31): المرتجع الكاش بيطلب وردية مفتوحة زي المصروف الكاش.
+await call('POST', '/api/shifts/open', { cookie, body: { opening_float: 0 } });
+
 const P = addProduct(db, { name: 'عود', stock_qty: 50, cost_per_unit: 10, sale_price: 100 });
 
 // سطرين بـ100، خصم 20% على السطر → الصافي 160

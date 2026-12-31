@@ -4658,7 +4658,19 @@ async function createReturn(request, env, currentUser) {
   const remaining = money2(Math.max(0, newSaleTotal - netPaid));
 
   // refunds.method مقيدة بـ('cash','transfer') في الـschema: الكارت = غير نقدي.
+  // refunds.method مقيدة بـ('cash','transfer') في الـschema: الكارت = غير نقدي.
   const refundMethod = paymentMethod === "card" ? "transfer" : "cash";
+
+  // الكاش بيخرج من الدرج، فلازم وردية مفتوحة (زي المصروف الكاش).
+  if (refundAmount > 0 && refundMethod === "cash") {
+    const openShift = await env.DB.prepare(`
+      SELECT id FROM shifts WHERE status = 'open' ORDER BY opened_at DESC LIMIT 1
+    `).first();
+
+    if (!openShift) {
+      return errorResponse("no_open_shift", 409);
+    }
+  }
 
   const returnId = randomHex(16);
   const now = new Date().toISOString();
