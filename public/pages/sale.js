@@ -25,6 +25,12 @@ let paidNow = '';
 let mobileMode = 'items';
 let lastAddedProductId = null;
 let renderToken = 0;
+
+/* [البند ٢] بافر المسح (الباركود) — بيتملى من event.code مش event.key
+   عشان يشتغل مع الكيبورد العربي في ويندوز */
+let scanBuffer = '';
+let scanLastTime = 0;
+let scanStartTime = 0;
 let mountedContainer = null;
 
 const moneyNumber = value => {
@@ -531,7 +537,6 @@ function renderCartLine(line, index) {
 
   const canLinePrice = hasPermission('line_price');
   const canLineDiscount = hasPermission('line_discount');
-  // سطور التركيبة سعرها بيد الكاشير — معفية من فحص السعر زي السيرفر
   const priceLocked = !isBottle && !canLinePrice;
   const discountLocked = !canLineDiscount;
   const lockHint = priceLocked && discountLocked
@@ -544,52 +549,48 @@ function renderCartLine(line, index) {
 
   return `
     <div class="cl" data-index="${index}">
-      <div class="cl-top">
-        <span class="cl-name">
-          ${esc(line.name)}
-          ${sizeText ? `<span class="muted" style="font-weight:500">${sizeText}</span>` : ''}
-        </span>
-        <button type="button" class="cl-x" data-action="remove" data-index="${index}" title="حذف">✕</button>
-      </div>
+      <div class="cl-row">
+        <span class="cl-name">${esc(line.name)} ${sizeText ? `<span class="muted">${sizeText}</span>` : ''}</span>
 
-      ${locChip ? `<div class="cl-loc">${locChip}</div>` : ''}
-
-      <div class="cl-bot">
         <div class="qty-ctl">
           <button type="button" data-action="qty-down" data-index="${index}" aria-label="تقليل">−</button>
           <input type="text" inputmode="decimal" dir="ltr"
             data-field="cart-qty" data-index="${index}"
             value="${fmtQty(line.qty)}" aria-label="الكمية">
           <button type="button" data-action="qty-up" data-index="${index}" aria-label="زيادة">+</button>
-          <span class="muted" style="font-size:12px">${esc(line.unit_label || '')}</span>
         </div>
+
         <span class="cl-amt">${money(lineTotal)}</span>
-      </div>
 
-      <div class="cl-bot cl-fields">
-        <span class="cl-line row" style="gap:6px">
-          <span class="muted" style="font-size:12.5px">السعر</span>
-          <input type="text" inputmode="decimal" dir="ltr"
-            data-field="cart-price" data-index="${index}"
-            value="${esc(String(line.price))}" class="input" aria-label="السعر"
-            ${priceLocked ? 'disabled' : ''}>
-        </span>
-        <span class="cl-line row" style="gap:6px">
-          <span class="muted" style="font-size:12.5px">خصم صنف</span>
-          <input type="text" inputmode="decimal" dir="ltr"
-            data-field="cart-discount-value" data-index="${index}"
-            value="${esc(discountValue)}" class="input" aria-label="خصم الصنف"
-            ${discountLocked ? 'disabled' : ''}>
-        </span>
-        <select class="input cl-batch"
-          data-field="cart-discount-mode" data-index="${index}" aria-label="نوع الخصم"
-          ${discountLocked ? 'disabled' : ''}>
-          <option value="amount" ${discountMode === 'amount' ? 'selected' : ''}>مبلغ</option>
-          <option value="percent" ${discountMode === 'percent' ? 'selected' : ''}>نسبة</option>
-        </select>
-      </div>
+        <details class="cl-more">
+          <summary aria-label="خيارات السطر" title="خيارات السطر">⋯</summary>
+          <div class="cl-extra">
+            ${locChip}
+            <label class="cl-field">
+              <span>السعر</span>
+              <input type="text" inputmode="decimal" dir="ltr"
+                data-field="cart-price" data-index="${index}"
+                value="${esc(String(line.price))}" class="input" aria-label="السعر"
+                ${priceLocked ? 'disabled' : ''}>
+            </label>
+            <label class="cl-field">
+              <span>خصم الصنف</span>
+              <input type="text" inputmode="decimal" dir="ltr"
+                data-field="cart-discount-value" data-index="${index}"
+                value="${esc(discountValue)}" class="input" aria-label="خصم الصنف"
+                ${discountLocked ? 'disabled' : ''}>
+            </label>
+            <select class="input" data-field="cart-discount-mode" data-index="${index}" aria-label="نوع الخصم" ${discountLocked ? 'disabled' : ''}>
+              <option value="amount" ${discountMode === 'amount' ? 'selected' : ''}>مبلغ</option>
+              <option value="percent" ${discountMode === 'percent' ? 'selected' : ''}>نسبة</option>
+            </select>
+            ${lockHint ? `<span class="cl-hint">${lockHint}</span>` : ''}
+        <button type="button" class="cl-remove" data-action="remove" data-index="${index}">حذف السطر</button>
+          </div>
+        </details>
 
-      ${lockHint ? `<div class="muted" style="font-size:11.5px;margin-top:4px">${lockHint}</div>` : ''}
+
+      </div>
     </div>
   `;
 }
@@ -628,7 +629,7 @@ function renderDiscount() {
   return `
     <section class="sale-discount-block">
       <div class="sale-discount-heading">
-        <strong>خصم الفاتورة</strong>
+        <strong>خصم</strong>
       </div>
 
       <div class="sale-discount-controls">
@@ -1073,6 +1074,18 @@ function renderCartHead() {
       <div class="n-cart-heading">
         <h2 class="n-cart-title">فاتورة بيع جديدة</h2>
         <span class="n-draft-badge">مسودة</span>
+        <button type="button"
+          class="n-cart-clear"
+          data-action="clear"
+          aria-label="تفريغ الفاتورة"
+          title="تفريغ الفاتورة">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 7h16"></path>
+            <path d="M9 7V5h6v2"></path>
+            <path d="M6 7l1 12h10l1-12"></path>
+            <path d="M10 11v5M14 11v5"></path>
+          </svg>
+        </button>
       </div>
 
       <div class="n-cart-fields">
@@ -1136,12 +1149,6 @@ function renderCartPanel() {
           data-action="save"
           ${!cart.length || busy || pendingPayload ? 'disabled' : ''}>
           ${busy ? 'جارٍ الحفظ...' : 'حفظ الفاتورة'}
-        </button>
-
-        <button type="button"
-          class="sale-secondary"
-          data-action="clear">
-          تفريغ الفاتورة
         </button>
       </footer>
     </aside>
@@ -1276,6 +1283,129 @@ function findBarcode(value) {
   ) || null;
 }
 
+/* [البند ٢] المؤشر يرجع لخانة البحث بعد كل إضافة أو قفل نافذة */
+
+function focusSearch() {
+  if (!root) return;
+
+  const field = root.querySelector('[data-field="search"]');
+
+  if (field && field.offsetParent !== null) {
+    field.focus();
+    field.select();
+  }
+}
+
+function resetScanBuffer() {
+  scanBuffer = '';
+  scanLastTime = 0;
+  scanStartTime = 0;
+}
+
+/* متوسط الفاصل بين حروف البافر — المسح الآلي بيكتب أسرع من 35ms للحرف */
+function scanIsFast(now) {
+  if (scanBuffer.length < 4) return false;
+  if (!scanStartTime) return false;
+
+  const span = now - scanStartTime;
+
+  return span / scanBuffer.length <= 35;
+}
+
+function scanCharFromCode(code) {
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^Numpad[0-9]$/.test(code)) return code.slice(6);
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+
+  return '';
+}
+
+/* باركود اتقرأ: الصنف موجود → يتضاف (والدمج بيزوّد الكمية)، مش موجود → رسالة */
+function processScan(code) {
+  const product = findBarcode(code);
+
+  if (!product) {
+    message = 'مفيش صنف بالباركود ده';
+    messageType = 'error';
+    render();
+    focusSearch();
+    return;
+  }
+
+  stockProblems = [];
+  addItem(product, 'base');
+}
+
+/* [البند ٢] مستمع المسح العام — capture عشان يسبق Enter بتاع البحث/الباركود
+   ويقدر يمنع الحروف إنها تدخل خانة البحث وهي بتتقرأ */
+function handleScanKeydown(event) {
+  if (!root) return;
+
+  if (event.ctrlKey || event.altKey || event.metaKey) {
+    resetScanBuffer();
+    return;
+  }
+
+  if (document.querySelector('dialog[open], [data-role="modal"]')) {
+    resetScanBuffer();
+    return;
+  }
+
+  const target = event.target;
+  const inField = Boolean(
+    target && target.closest &&
+    target.closest('input, textarea, select, [contenteditable="true"]')
+  );
+  const field = target?.dataset?.field;
+  const scanField = field === 'search' || field === 'barcode';
+
+  /* أي خانة تانية (كمية، سعر، خصم...) — الكتابة فيها مالهاش علاقة بالمسح */
+  if (inField && !scanField) {
+    resetScanBuffer();
+    return;
+  }
+
+  const now = performance.now();
+  const gap = scanLastTime ? now - scanLastTime : 0;
+
+  if (event.code === 'Enter' || event.code === 'NumpadEnter' || event.code === 'Tab') {
+    const code = scanBuffer;
+    const fast = scanIsFast(now) || (code.length >= 4 && gap <= 50);
+
+    resetScanBuffer();
+
+    if (fast) {
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (inField && target) {
+        target.value = '';
+      }
+
+      processScan(code);
+    }
+
+    return;
+  }
+
+  const ch = scanCharFromCode(event.code);
+
+  if (!ch) return;
+
+  /* فاصل طويل = مستخدم بيكتب، مش ماسح */
+  if (scanBuffer && gap > 60) resetScanBuffer();
+
+  if (!scanBuffer) scanStartTime = now;
+
+  scanBuffer += ch;
+  scanLastTime = now;
+
+  /* اتأكدنا إنه مسح → الحروف ما تدخلش خانة البحث */
+  if (inField && scanBuffer.length >= 3 && scanIsFast(now)) {
+    event.preventDefault();
+  }
+}
+
 function handleBarcode(value) {
   const product = findBarcode(value);
 
@@ -1283,7 +1413,7 @@ function handleBarcode(value) {
     message = 'لم يتم العثور على صنف بهذا الباركود.';
     messageType = 'error';
     render();
-    root?.querySelector('[data-field="barcode"]')?.focus();
+    focusSearch();
     return;
   }
 
@@ -1292,6 +1422,8 @@ function handleBarcode(value) {
 
   const input = root?.querySelector('[data-field="barcode"]');
   if (input) input.value = '';
+
+  focusSearch();
 }
 
 /* إعدادات تركيب الزجاجة */
@@ -1436,6 +1568,7 @@ function addItem(product, unitKind = 'base') {
         message = `الرصيد مكفيش ${packLabel} كاملة — متاح ${fmt(free)} ${baseLabel}.`;
         messageType = 'error';
         render();
+        focusSearch();
         return;
       }
 
@@ -1464,6 +1597,7 @@ function addItem(product, unitKind = 'base') {
       messageType = '';
       lastAddedProductId = product.id;
       render();
+      focusSearch();
       return;
     }
 
@@ -1471,6 +1605,7 @@ function addItem(product, unitKind = 'base') {
       message = `الرصيد مش كفاية من ${productName(product)}.`;
       messageType = 'error';
       render();
+      focusSearch();
       return;
     }
   }
@@ -1491,6 +1626,15 @@ function addItem(product, unitKind = 'base') {
   message = '';
   messageType = 'error';
   render();
+
+  /* السطر اللي اتضاف لازم يبان: نزّله في وسط القائمة */
+  const added = root?.querySelector(`.cl[data-index="${cart.length - 1}"]`);
+
+  if (added && typeof added.scrollIntoView === 'function') {
+    added.scrollIntoView({ block: 'nearest' });
+  }
+
+  focusSearch();
 }
 
 /* إضافة زجاجة تركيب */
@@ -2512,6 +2656,7 @@ export async function mount(container, state) {
   root.addEventListener('input', handleInput);
   root.addEventListener('change', handleChange);
   root.addEventListener('keydown', handleKeydown);
+  document.addEventListener('keydown', handleScanKeydown, true);
 
   render();
 
@@ -2576,6 +2721,9 @@ export function unmount() {
     root.removeEventListener('keydown', handleKeydown);
     root.innerHTML = '';
   }
+
+  document.removeEventListener('keydown', handleScanKeydown, true);
+  resetScanBuffer();
 
   root = null;
   mountedContainer = null;
