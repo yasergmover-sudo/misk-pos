@@ -3085,6 +3085,25 @@ async function deleteSupplier(env, id) {
   return json({ ok: true });
 }
 
+async function recordDrawerMovement(env, kind, amount, reason, reference, userId) {
+  const shift = await env.DB.prepare(
+    "SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1"
+  ).first();
+
+  if (!shift) return { ok: false, error: "shift_required" };
+
+  await env.DB.prepare(`
+    INSERT INTO drawer_movements (
+      shift_id, kind, amount, reason, reference, user_id, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).bind(
+    shift.id, kind, money2(amount), reason, reference, userId ?? null, new Date().toISOString()
+  ).run();
+
+  return { ok: true, shift_id: shift.id };
+}
+
+
 async function paySupplier(request, env, currentUser, id) {
   const supplierId = Number(id);
 
@@ -3112,7 +3131,7 @@ async function paySupplier(request, env, currentUser, id) {
   const note = String(body.note ?? "").trim().slice(0, 300);
 
   const supplier = await env.DB.prepare(
-    "SELECT id FROM suppliers WHERE id = ?"
+    "SELECT id, name FROM suppliers WHERE id = ?"
   ).bind(supplierId).first();
 
   if (!supplier) return errorResponse("not_found", 404);
@@ -3131,6 +3150,16 @@ async function paySupplier(request, env, currentUser, id) {
     return errorResponse("invalid_amount", 400);
   }
 
+  if (method === "cash") {
+    const openShift = await env.DB.prepare(
+      "SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1"
+    ).first();
+
+    if (!openShift) {
+      return errorResponse("shift_required", 400);
+    }
+  }
+
   const now = new Date().toISOString();
   const createdBy = String(currentUser?.username ?? "").trim().slice(0, 120);
 
@@ -3143,26 +3172,42 @@ async function paySupplier(request, env, currentUser, id) {
     const remaining = n(purchase.remaining);
     const apply = money2(Math.min(remaining, left));
     const newRemaining = money2(remaining - apply);
+    const newPaid = money2(n(purchase.paid) + apply);
 
     updates.push(
       env.DB.prepare(`
         UPDATE purchases
         SET remaining = ?, paid = ?, updated_at = ?
         WHERE id = ?
-      `).bind(newRemaining, money2(n(purchase.paid) + apply), now, purchase.id)
+      `).bind(newRemaining, newPaid, now, purchase.id)
     );
 
     left = money2(left - apply);
   }
 
-  updates.push(
-    env.DB.prepare(`
-      INSERT INTO supplier_payments (supplier_id, amount, method, note, created_at, created_by)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).bind(supplierId, amount, method, note, now, createdBy)
-  );
+  const paymentResult = await env.DB.prepare(`
+    INSERT INTO supplier_payments (supplier_id, amount, method, note, created_at, created_by)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).bind(supplierId, amount, method, note, now, createdBy).run();
+
+  const paymentId = Number(paymentResult.meta?.last_row_id || 0);
 
   await env.DB.batch(updates);
+
+  if (method === "cash") {
+    const movement = await recordDrawerMovement(
+      env,
+      "cash_out",
+      amount,
+      "دفعة مورد: " + (supplier.name || ""),
+      "supplier_payment:" + paymentId,
+      currentUser?.id ?? null
+    );
+
+    if (!movement.ok) {
+      return errorResponse("shift_required", 400);
+    }
+  }
 
   const balanceResult = await env.DB.prepare(
     "SELECT COALESCE(SUM(remaining), 0) AS balance FROM purchases WHERE supplier_id = ? AND status <> 'canceled'"
@@ -3377,10 +3422,69 @@ async function listCustomerBlends(env, customerId) {
     ORDER BY created_at DESC, id DESC
   `).bind(customerId).all();
 
-  return (result.results || []).map(row => ({
-    ...row,
-    oils: JSON.parse(row.oils)
-  }));
+  const blendRows = rows(result);
+
+  if (blendRows.length === 0) {
+    return [];
+  }
+
+  const parsedOils = [];
+  const productIdSet = new Set();
+
+  for (const row of blendRows) {
+    let oils = [];
+    try {
+      const parsed = JSON.parse(row.oils);
+      if (Array.isArray(parsed)) oils = parsed;
+    } catch {
+      oils = [];
+    }
+
+    parsedOils.push(oils);
+
+    for (const oil of oils) {
+      const pid = oil && oil.product_id != null ? Number(oil.product_id) : null;
+      if (Number.isInteger(pid) && pid > 0) {
+        productIdSet.add(pid);
+      }
+    }
+  }
+
+  const productNames = new Map();
+
+  if (productIdSet.size > 0) {
+    const ids = [...productIdSet];
+    const placeholders = ids.map(() => "?").join(",");
+
+    const productsResult = await env.DB.prepare(`
+      SELECT id, name
+      FROM products
+      WHERE id IN (${placeholders})
+    `).bind(...ids).all();
+
+    for (const product of rows(productsResult)) {
+      productNames.set(Number(product.id), product.name || "");
+    }
+  }
+
+  return blendRows.map((row, index) => {
+    const oils = parsedOils[index].map(oil => {
+      const pid = oil && oil.product_id != null ? Number(oil.product_id) : null;
+      const name = pid != null ? (productNames.get(pid) || "") : "";
+      const grams = oil && oil.grams != null ? Number(oil.grams) : null;
+
+      return {
+        ...oil,
+        name,
+        ml: grams
+      };
+    });
+
+    return {
+      ...row,
+      oils
+    };
+  });
 }
 
 async function createBlend(request, env, currentUser) {
@@ -3906,7 +4010,7 @@ async function getPurchase(env, id) {
   });
 }
 
-async function createPurchase(request, env) {
+async function createPurchase(request, env, currentUser) {
   const body = await readJson(request);
 
   if (
@@ -4034,6 +4138,21 @@ async function createPurchase(request, env) {
 
     if (statements.length > 0) {
       await env.DB.batch(statements);
+    }
+
+    if (paymentMethod === "cash" && paid > 0) {
+      const movement = await recordDrawerMovement(
+        env,
+        "cash_out",
+        paid,
+        "شراء نقدي: " + number,
+        "purchase:" + purchaseId,
+        currentUser?.id ?? null
+      );
+
+      if (!movement.ok && movement.error !== "shift_required") {
+        throw new Error("Drawer movement failed: " + movement.error);
+      }
     }
   } catch (error) {
     console.error("Misk: create purchase failed.", error);
@@ -4231,36 +4350,71 @@ async function receivePurchase(request, env, id, url, currentUser) {
   return json({ ok: true, received, status: updated?.status || "partial" });
 }
 
-async function cancelPurchase(request, env, id) {
+async function cancelPurchase(request, env, currentUser, id) {
   const purchaseId = Number(id);
 
   if (!Number.isInteger(purchaseId) || purchaseId <= 0) {
     return errorResponse("invalid_id", 400);
   }
 
-  const purchase = await env.DB.prepare(
-    "SELECT id, status FROM purchases WHERE id = ?"
-  ).bind(purchaseId).first();
+  const purchase = await env.DB.prepare(`
+    SELECT id, number, payment_method, paid, status
+    FROM purchases
+    WHERE id = ?
+    LIMIT 1
+  `).bind(purchaseId).first();
 
   if (!purchase) return errorResponse("not_found", 404);
 
-  const receivedAny = await env.DB.prepare(`
-    SELECT COUNT(*) AS count
+  if (purchase.status === "canceled") {
+    return errorResponse("already_canceled", 400);
+  }
+
+  const receiptsRow = await env.DB.prepare(`
+    SELECT COALESCE(SUM(received_qty), 0) AS received
     FROM purchase_items
-    WHERE purchase_id = ? AND received_qty > 0
+    WHERE purchase_id = ?
   `).bind(purchaseId).first();
 
-  if (n(receivedAny?.count) > 0) {
+  if (n(receiptsRow?.received) > 0) {
     return errorResponse("purchase_has_receipts", 409);
+  }
+
+  const paymentMethod = String(purchase.payment_method || "cash");
+  const paid = money2(n(purchase.paid));
+
+  if (paymentMethod === "cash" && paid > 0) {
+    const openShift = await env.DB.prepare(
+      "SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1"
+    ).first();
+
+    if (!openShift) {
+      return errorResponse("shift_required", 400);
+    }
   }
 
   const now = new Date().toISOString();
 
   await env.DB.prepare(`
     UPDATE purchases
-    SET status = 'canceled', updated_at = ?
+    SET status = 'canceled', remaining = 0, updated_at = ?
     WHERE id = ?
   `).bind(now, purchaseId).run();
+
+  if (paymentMethod === "cash" && paid > 0) {
+    const movement = await recordDrawerMovement(
+      env,
+      "cash_in",
+      paid,
+      "إلغاء شراء: " + (purchase.number || ""),
+      "purchase_cancel:" + purchaseId,
+      currentUser?.id ?? null
+    );
+
+    if (!movement.ok) {
+      return errorResponse("shift_required", 400);
+    }
+  }
 
   return json({ ok: true, status: "canceled" });
 }
@@ -7953,7 +8107,7 @@ if (
   }
 
   if (pathname === "/api/purchases" && method === "POST") {
-    return createPurchase(request, env);
+    return createPurchase(request, env, currentUser);
   }
 
   const purchaseDetailMatch = pathname.match(/^\/api\/purchases\/(\d+)$/);
@@ -7985,7 +8139,7 @@ if (
   );
 
   if (purchaseCancelMatch && method === "POST") {
-    return cancelPurchase(request, env, purchaseCancelMatch[1]);
+    return cancelPurchase(request, env, currentUser, purchaseCancelMatch[1]);
   }
 
   if (pathname === "/api/state" && method === "GET") {
