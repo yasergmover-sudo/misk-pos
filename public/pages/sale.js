@@ -1,7 +1,7 @@
 // public/pages/sale.js
 
 import { parseNum, toArabicDigits } from '/js/number-input.js';
-import { isManager } from '/js/role.js';
+import { isManager, hasPermission } from '/js/role.js';
 import { headline, quantity } from '../js/money.js';
 
 let root = null;
@@ -19,6 +19,7 @@ let messageType = 'error';
 let stockProblems = [];
 let paymentMode = 'cash';
 let customerId = '';
+let savedBlends = [];
 let paidNow = '';
 
 let mobileMode = 'items';
@@ -341,6 +342,7 @@ function renderBottleBuilder() {
   const bottles = bottleProducts();
   const bag = bagProduct();
   const alcohol = alcoholProduct();
+  const canManageBlends = hasPermission('blends.manage');
 
   const oilUnit = String(oils[0]?.unit || '').trim();
   const alcoholUnit = String(alcohol?.unit || '').trim();
@@ -350,6 +352,15 @@ function renderBottleBuilder() {
       <h2 class="sale-mix-title">تركيب زجاجة جديدة</h2>
 
       <div class="sale-mix-fields">
+        <label class="sale-field">
+          <span>اسم التركيبة</span>
+          <input type="text"
+            data-field="blend-name"
+            maxlength="120"
+            autocomplete="off"
+            value="">
+        </label>
+
         <label class="sale-field">
           <span>الزيت</span>
           <select data-field="oil" class="sale-select">
@@ -425,6 +436,37 @@ function renderBottleBuilder() {
         ${!bag || !alcohol || !oils.length || !bottles.length ? 'disabled' : ''}>
         إضافة للسلة
       </button>
+
+      ${canManageBlends ? `
+        <button type="button"
+          class="sale-primary"
+          data-action="save-blend">
+          حفظ للعميل
+        </button>
+      ` : ''}
+
+      ${savedBlends.length ? `
+        <div class="sale-saved-blends">
+          <h3>تركيبات العميل المحفوظة</h3>
+          ${savedBlends.map(blend => `
+            <div class="sale-saved-blend">
+              <span>${esc(blend.name)}</span>
+              <button type="button"
+                data-action="load-blend"
+                data-blend-id="${blend.id}">
+                تحميل
+              </button>
+              ${canManageBlends ? `
+                <button type="button"
+                  data-action="delete-blend"
+                  data-blend-id="${blend.id}">
+                  مسح
+                </button>
+              ` : ''}
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
     </section>
   `;
 }
@@ -1609,7 +1651,7 @@ async function reloadState() {
 
 /* أحداث النقر */
 
-function handleClick(event) {
+async function handleClick(event) {
   const button = event.target.closest('[data-action]');
 
   if (!button || !root?.contains(button)) return;
@@ -1654,6 +1696,155 @@ function handleClick(event) {
       product,
       button.dataset.unit === 'pack' ? 'pack' : 'base'
     );
+
+    return;
+  }
+
+  if (action === 'save-blend') {
+    if (!hasPermission('blends.manage')) return;
+
+    if (!customerId) {
+      message = 'اختر العميل أولاً لحفظ التركيبة.';
+      messageType = 'error';
+      render();
+      return;
+    }
+
+    const name = root?.querySelector('[data-field="blend-name"]')?.value.trim();
+    const config = bottleConfiguration();
+
+    if (!name) {
+      message = 'اكتب اسم التركيبة.';
+      messageType = 'error';
+      render();
+      return;
+    }
+
+    if (!config.oil || !config.bottle) {
+      message = 'اختر الزيت والزجاجة أولاً.';
+      messageType = 'error';
+      render();
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/blends', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_id: Number(customerId),
+          name,
+          bottle_id: config.bottle.id,
+          oils: [{
+            product_id: config.oil.id,
+            grams: config.oilGrams
+          }],
+          alcohol_id: config.alcohol?.id ?? null,
+          alcohol_g: config.alcoholGrams,
+          bag_id: config.bag?.id ?? null,
+          bag_qty: 1,
+          sale_price: config.price
+        })
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        message = result.error === 'forbidden'
+          ? 'مش مسموح لك بحفظ التركيبات.'
+          : 'تعذر حفظ التركيبة.';
+        messageType = 'error';
+        render();
+        return;
+      }
+
+      savedBlends = [result.blend, ...savedBlends];
+      message = 'تم حفظ التركيبة للعميل.';
+      messageType = 'success';
+      render();
+    } catch {
+      message = 'تعذر الاتصال لحفظ التركيبة.';
+      messageType = 'error';
+      render();
+    }
+
+    return;
+  }
+
+  if (action === 'load-blend') {
+    const blend = savedBlends.find(
+      item => Number(item.id) === Number(button.dataset.blendId)
+    );
+
+    if (!blend) return;
+
+    const oils = Array.isArray(blend.oils) ? blend.oils : [];
+
+    if (oils.length > 1) {
+      message = 'التركيبة تحتوي على أكثر من زيت، ومش هتتحمّل لأن شاشة التركيب تدعم زيت واحد فقط.';
+      messageType = 'error';
+      render();
+      return;
+    }
+
+    const oil = oils[0];
+
+    root.querySelector('[data-field="blend-name"]').value = blend.name || '';
+
+    root.querySelector('[data-field="oil"]').value =
+      oil ? String(oil.product_id) : '';
+
+    root.querySelector('[data-field="oil-grams"]').value =
+      toArabicDigits(String(oil?.grams ?? 0));
+
+    root.querySelector('[data-field="bottle"]').value =
+      blend.bottle_id == null ? '' : String(blend.bottle_id);
+
+    root.querySelector('[data-field="alcohol-grams"]').value =
+      toArabicDigits(String(blend.alcohol_g ?? 0));
+
+    root.querySelector('[data-field="bottle-price"]').value =
+      toArabicDigits(String(blend.sale_price ?? 0));
+
+    message = 'تم تحميل التركيبة.';
+    messageType = 'success';
+    updateBottleCost();
+    return;
+  }
+
+  if (action === 'delete-blend') {
+    if (!hasPermission('blends.manage')) return;
+
+    const id = Number(button.dataset.blendId);
+
+    try {
+      const response = await fetch(`/api/blends/${id}`, {
+        method: 'DELETE'
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        message = result.error === 'forbidden'
+          ? 'مش مسموح لك بمسح التركيبات.'
+          : 'تعذر مسح التركيبة.';
+        messageType = 'error';
+        render();
+        return;
+      }
+
+      savedBlends = savedBlends.filter(
+        blend => Number(blend.id) !== id
+      );
+
+      message = 'تم مسح التركيبة.';
+      messageType = 'success';
+      render();
+    } catch {
+      message = 'تعذر الاتصال لمسح التركيبة.';
+      messageType = 'error';
+      render();
+    }
 
     return;
   }
@@ -1890,13 +2081,41 @@ function handleInput(event) {
 
 /* أحداث تغيير الحقول */
 
-function handleChange(event) {
+async function handleChange(event) {
   const field = event.target.dataset.field;
 
   if (!field) return;
 
   if (field === 'customer') {
     customerId = event.target.value;
+    savedBlends = [];
+
+    if (!customerId) {
+      render();
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `/api/customers/${encodeURIComponent(customerId)}/blends`
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        message = 'تعذر تحميل تركيبات العميل.';
+      } else {
+        savedBlends = Array.isArray(result.blends)
+          ? result.blends
+          : [];
+        message = '';
+      }
+    } catch {
+      savedBlends = [];
+      message = 'تعذر الاتصال لتحميل تركيبات العميل.';
+    }
+
+    render();
     return;
   }
 

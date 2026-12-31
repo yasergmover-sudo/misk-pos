@@ -35,7 +35,10 @@ export function loadRole() {
 
       currentUser = {
         username: data.user.username,
-        role: data.user.role
+        role: data.user.role,
+        permissions: Array.isArray(data.user.permissions)
+          ? data.user.permissions.filter(permission => typeof permission === 'string')
+          : []
       };
 
       return currentUser;
@@ -56,6 +59,10 @@ export function getRole() {
 
 export function isManager() {
   return getRole() === "manager";
+}
+
+export function hasPermission(name) {
+  return currentUser?.permissions?.includes(name) === true;
 }
 
 export function getCurrentUser() {

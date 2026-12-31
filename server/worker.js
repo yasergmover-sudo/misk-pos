@@ -2153,6 +2153,106 @@ async function recalcCustomerBalance(env, customerId) {
   `).bind(id, new Date().toISOString(), id).run();
 }
 
+async function blendPermissionAllowed(env, user) {
+  if (user.role === "manager") return true;
+
+  const row = await env.DB.prepare(`
+    SELECT allowed
+    FROM role_permissions
+    WHERE role = ? AND permission = 'blends.manage'
+  `).bind(user.role).first();
+
+  return row?.allowed === 1;
+}
+
+async function listCustomerBlends(env, customerId) {
+  const result = await env.DB.prepare(`
+    SELECT *
+    FROM customer_blends
+    WHERE customer_id = ?
+    ORDER BY created_at DESC, id DESC
+  `).bind(customerId).all();
+
+  return (result.results || []).map(row => ({
+    ...row,
+    oils: JSON.parse(row.oils)
+  }));
+}
+
+async function createBlend(request, env, currentUser) {
+  if (!(await blendPermissionAllowed(env, currentUser))) {
+    return json({ error: "forbidden" }, 403);
+  }
+
+  const body = await request.json();
+  const customerId = Number(body.customer_id);
+
+  if (!Number.isInteger(customerId) || customerId <= 0) {
+    return json({ error: "invalid_customer" }, 400);
+  }
+
+  const customer = await env.DB.prepare(`
+    SELECT id FROM customers WHERE id = ?
+  `).bind(customerId).first();
+
+  if (!customer) {
+    return json({ error: "customer_not_found" }, 404);
+  }
+
+  const oils = JSON.stringify(body.oils ?? []);
+
+  const result = await env.DB.prepare(`
+    INSERT INTO customer_blends (
+      customer_id, name, bottle_id, oils,
+      alcohol_id, alcohol_g, bag_id, bag_qty,
+      sale_price, created_by
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).bind(
+    customerId,
+    body.name,
+    body.bottle_id ?? null,
+    oils,
+    body.alcohol_id ?? null,
+    body.alcohol_g ?? 0,
+    body.bag_id ?? null,
+    body.bag_qty ?? 0,
+    body.sale_price ?? 0,
+    currentUser.id
+  ).run();
+
+  const blend = await env.DB.prepare(`
+    SELECT * FROM customer_blends WHERE id = ?
+  `).bind(result.meta.last_row_id).first();
+
+  return json({
+    blend: {
+      ...blend,
+      oils: JSON.parse(blend.oils)
+    }
+  }, 201);
+}
+
+async function deleteBlend(env, id, currentUser) {
+  if (!(await blendPermissionAllowed(env, currentUser))) {
+    return json({ error: "forbidden" }, 403);
+  }
+
+  const blend = await env.DB.prepare(`
+    SELECT id FROM customer_blends WHERE id = ?
+  `).bind(id).first();
+
+  if (!blend) {
+    return json({ error: "not_found" }, 404);
+  }
+
+  await env.DB.prepare(`
+    DELETE FROM customer_blends WHERE id = ?
+  `).bind(id).run();
+
+  return json({ ok: true });
+}
+
 async function listCustomers(env) {
   const result = await env.DB.prepare(`
     SELECT
@@ -5780,12 +5880,31 @@ async function handleApi(request, env) {
   }
 
   if (pathname === "/api/me" && method === "GET") {
+    const permissionsResult = currentUser.role === "manager"
+      ? await env.DB.prepare(`
+          SELECT DISTINCT permission
+          FROM role_permissions
+        `).all()
+      : await env.DB.prepare(`
+          SELECT permission
+          FROM role_permissions
+          WHERE role = ? AND allowed = 1
+        `).bind(currentUser.role).all();
+
+    const permissions = [
+      ...new Set([
+        ...(permissionsResult.results || []).map(row => row.permission),
+        ...(currentUser.role === "manager" ? ["blends.manage"] : [])
+      ])
+    ];
+
     return json({
       user: {
         id: currentUser.id,
         username: currentUser.username,
         role: currentUser.role,
-        must_change_password: currentUser.must_change_password
+        must_change_password: currentUser.must_change_password,
+        permissions
       }
     });
   }
@@ -6018,6 +6137,21 @@ if (
 
   if (customerItemMatch && method === "DELETE") {
     return deleteCustomer(env, customerItemMatch[1]);
+  }
+
+  const customerBlendsMatch = pathname.match(/^\/api\/customers\/(\d+)\/blends$/);
+  if (customerBlendsMatch && method === "GET") {
+    const blends = await listCustomerBlends(env, Number(customerBlendsMatch[1]));
+    return json({ blends });
+  }
+
+  if (pathname === "/api/blends" && method === "POST") {
+    return createBlend(request, env, currentUser);
+  }
+
+  const blendMatch = pathname.match(/^\/api\/blends\/(\d+)$/);
+  if (blendMatch && method === "DELETE") {
+    return deleteBlend(env, Number(blendMatch[1]), currentUser);
   }
 
   const salePayMatch = pathname.match(/^\/api\/sales\/([A-Za-z0-9-]+)\/pay$/);
