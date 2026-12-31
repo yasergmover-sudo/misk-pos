@@ -1527,6 +1527,11 @@ table tbody tr {
   gap: 16px;
 }
 
+.dash-products-table {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
 .dash-products-table h3 {
   margin: 0 0 8px;
   color: var(--text);

@@ -1,5 +1,6 @@
 import { openInvoice } from '/js/invoice.js';
 import { money, headline, quantity, digits } from '../js/money.js';
+import { toArabicDigits } from '../js/number-input.js';
 'use strict';
 
 import { isManager } from '../js/role.js';
@@ -91,6 +92,8 @@ function renderKpi({ label, value, note, icon, modifier = '' }) {
 
 let reportSeries = [];
 let rangeProducts = [];
+let rangeTop = [];
+let rangeBottom = [];
 
 async function loadSeries() {
   try {
@@ -134,7 +137,7 @@ function renderChart(days, series, todaySales, currency) {
       <div class="dash-day-summary" role="status">
         <span class="dash-day-summary-label">مبيعات ${escapeHtml(dayLabel(last))}</span>
         <strong class="dash-day-summary-value display-number">${formatMoney(value, currency)}</strong>
-        <span class="dash-day-summary-note">${activeDays.length ? 'أرقام اليوم المسجّل بس — السجل اليومي للأيام السابقة مش متاح من الـAPI' : 'مفيش مبيعات مسجّلة'}</span>
+        <span class="dash-day-summary-note">${activeDays.length ? 'أرقام اليوم المسجّل بس' : 'مفيش مبيعات مسجّلة'}</span>
       </div>
     `;
   }
@@ -286,16 +289,19 @@ function productTotalsFromToday(sales) {
   return [...map.values()];
 }
 
-function renderProductTables(rows, currency) {
+function renderProductTables(rows, currency, split) {
   const sold = rows.filter(row => row.qty > 0);
+  const serverTop = Array.isArray(split?.top) ? split.top : [];
+  const serverBottom = Array.isArray(split?.bottom) ? split.bottom : [];
+  const fromServer = !!(serverTop.length || serverBottom.length);
 
-  if (!sold.length) {
-    return `<div class="dash-empty" role="status">تفاصيل الأصناف هتظهر هنا بعد ما الـAPI يرجع مبيعات الأصناف للفترة دي.</div>`;
+  if (!fromServer && !sold.length) {
+    return `<div class="dash-empty" role="status">مفيش أصناف اتباعت في الفترة دي.</div>`;
   }
 
   const sorted = [...sold].sort((a, b) => b.qty - a.qty);
-  const top = sorted.slice(0, 10);
-  const bottom = [...sorted].reverse().slice(0, 10);
+  const top = fromServer ? serverTop : sorted.slice(0, 10);
+  const bottom = fromServer ? serverBottom : [...sorted].reverse().slice(0, 10);
 
   const table = (title, list) => `
     <section class="dash-products-table">
@@ -392,16 +398,16 @@ function renderDashboard(container, state) {
 
       <section class="dash-kpis" aria-label="المؤشرات الرئيسية">
         ${isManager() ? renderKpi({
-          label: 'صافي النهارده',
+          label: 'ربح النهارده',
           value: formatHeadline(todayNet, currency),
-          note: 'حسب إجمالي اليوم في الحالة',
+          note: 'إجمالي اليوم − التكلفة − المصروفات',
           icon: 'money',
           modifier: 'is-primary'
         }) : ''}
         ${renderKpi({
           label: 'مبيعات الشهر',
           value: formatHeadline(monthGross, currency),
-          note: 'إجمالي مبيعات الشهر (نفس رقم التقارير)',
+          note: 'إجمالي مبيعات الشهر',
           icon: 'chart'
         })}
         ${isManager() ? renderKpi({
@@ -422,7 +428,7 @@ function renderDashboard(container, state) {
         <div class="dash-panel-heading">
           <div>
             <h2>حركة المبيعات</h2>
-            <p>${activeRange === 'today' ? 'مبيعات النهارده' : `آخر ${formatNumber(Number(activeRange) || chartDays.length)} يوم`}</p>
+            <p>${activeRange === 'today' ? 'مبيعات النهارده' : `آخر ${toArabicDigits(Number(activeRange) || chartDays.length)} يوم`}</p>
           </div>
           <span class="dash-panel-value">
             إجمالي مبيعات اليوم: ${formatMoney(todayGross, currency)}
@@ -438,7 +444,13 @@ function renderDashboard(container, state) {
             <p>${activeRange === 'today' ? 'مبيعات النهارده' : `آخر ${formatNumber(Number(activeRange) || 0)} يوم`}</p>
           </div>
         </div>
-        ${renderProductTables(rangeProducts.length ? rangeProducts : productTotalsFromToday(sales), currency)}
+        ${renderProductTables(
+          rangeProducts.length
+            ? rangeProducts
+            : (activeRange === 'today' ? productTotalsFromToday(sales) : []),
+          currency,
+          { top: rangeTop, bottom: rangeBottom }
+        )}
       </section>
 
       <div data-shift-card-host>
@@ -471,6 +483,8 @@ function renderDashboard(container, state) {
           ${renderSales(sales, currency)}
         </section>
       </div>
+
+      <dialog data-shift-summary-dialog aria-labelledby="shift-summary-title"></dialog>
     </section>
   `;
 }
@@ -542,6 +556,7 @@ function renderShiftCard(shiftState) {
             <h2>الوردية</h2>
             <p>مفيش وردية مفتوحة</p>
           </div>
+          <button type="button" data-shift-action="last">آخر وردية</button>
         </div>
         <button type="button" data-shift-action="open">
           فتح الوردية
@@ -555,7 +570,8 @@ function renderShiftCard(shiftState) {
 
   return `
     <section class="dash-panel dash-shift-panel" data-shift-card
-      data-shift-id="${escapeHtml(shift.id)}">
+      data-shift-id="${escapeHtml(shift.id)}"
+      data-shift-expected-value="${expected}">
       <div class="dash-panel-heading">
         <div>
           <h2>الوردية الحالية</h2>
@@ -572,6 +588,9 @@ function renderShiftCard(shiftState) {
       </div>
 
       <div class="dash-shift-actions">
+        <button type="button" data-shift-action="last">
+          آخر وردية
+        </button>
         <button type="button" data-shift-action="expense">
           مصروف نثري
         </button>
@@ -610,6 +629,15 @@ async function refreshShiftCard(container) {
     const wrapper = document.createElement('div');
     wrapper.innerHTML = renderShiftCard(state);
     card.replaceWith(wrapper.firstElementChild);
+
+    const liveShift = state?.shift || null;
+
+    document.dispatchEvent(new CustomEvent('misk:shiftchanged', {
+      detail: {
+        status: liveShift?.status === 'open' ? 'open' : 'closed',
+        opened_at: liveShift?.opened_at || null
+      }
+    }));
   } catch (error) {
     console.error('Misk shift:', error);
     card.insertAdjacentHTML(
@@ -633,6 +661,76 @@ function openShiftDialog(container, name) {
 
 function closeShiftDialog(dialog) {
   if (dialog?.open) dialog.close();
+}
+
+async function showLastShift(container) {
+  const dialog = container.querySelector('[data-shift-summary-dialog]');
+  if (!dialog) return;
+
+  try {
+    const response = await fetch('/api/shifts/last', {
+      headers: { Accept: 'application/json' }
+    });
+
+    if (!response.ok) throw new Error(`تعذّر تحميل آخر وردية (${response.status}).`);
+
+    const body = await response.json();
+
+    if (!body.summary) {
+      window.alert('مفيش وردية مقفولة لسه.');
+      return;
+    }
+
+    renderShiftSummary(dialog, body.summary);
+
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+  } catch (error) {
+    window.alert(error.message || 'تعذّر تحميل آخر وردية.');
+  }
+}
+
+function renderShiftSummary(dialog, summary) {
+  if (!dialog) return;
+
+  const money = value => formatMoney(value, currentCurrency);
+  const sales = summary.sales || {};
+  const returns = summary.returns || {};
+  const expenses = summary.expenses || {};
+  const cash = summary.cash || {};
+  const top = Array.isArray(summary.top_products) ? summary.top_products : [];
+
+  const window = summary.opened_at && summary.closed_at
+    ? `مقفولة · من ${formatTime(summary.opened_at)} إلى ${formatTime(summary.closed_at)}`
+    : '';
+
+  dialog.innerHTML = `
+    <div data-shift-summary>
+      <h2 id="shift-summary-title">ملخص آخر وردية مقفولة</h2>
+      ${window ? `<p class="shift-summary-window">${window}</p>` : ''}
+      <dl class="shift-summary-grid">
+        <div><dt>النقدية الافتتاحية</dt><dd>${money(cash.opening_float)}</dd></div>
+        <div><dt>مبيعات الوردية</dt><dd>${money(sales.total)}</dd></div>
+        <div><dt>عدد الفواتير</dt><dd>${formatNumber(sales.count)}</dd></div>
+        <div><dt>مرتجعات</dt><dd>${money(returns.total)}</dd></div>
+        <div><dt>مصروفات</dt><dd>${money(expenses.total)}</dd></div>
+        <div><dt>الصافي النقدي</dt><dd>${money(summary.net_cash)}</dd></div>
+        <div><dt>الربح</dt><dd>${money(summary.profit)}</dd></div>
+        <div><dt>النقدية المتوقعة</dt><dd>${money(cash.expected)}</dd></div>
+        <div><dt>النقدية المعدودة</dt><dd>${money(cash.counted)}</dd></div>
+        <div><dt>الفرق</dt><dd>${money(cash.difference)}</dd></div>
+      </dl>
+      <p class="shift-summary-formula">
+        الافتتاحية ${money(cash.opening_float)} + الصافي النقدي ${money(summary.net_cash)}
+        = المتوقع ${money(cash.expected)}
+      </p>
+      ${top.length ? `
+        <ol class="shift-summary-top">
+          ${top.map(item => `<li>${escapeHtml(item.name)} — ${formatNumber(item.qty)}</li>`).join('')}
+        </ol>
+      ` : ''}
+      <button type="button" data-shift-cancel>تم</button>
+    </div>
+  `;
 }
 
 async function handleShiftSubmit(event, container) {
@@ -708,6 +806,20 @@ async function handleShiftSubmit(event, container) {
       return;
     }
 
+    if (kind === 'close' && result.summary) {
+      closeShiftDialog(form.closest('dialog'));
+      await refreshShiftCard(container);
+
+      const summaryDialog = container.querySelector('[data-shift-summary-dialog]');
+      renderShiftSummary(summaryDialog, result.summary);
+
+      if (summaryDialog && typeof summaryDialog.showModal === 'function') {
+        summaryDialog.showModal();
+      }
+
+      return;
+    }
+
     closeShiftDialog(form.closest('dialog'));
     await refreshShiftCard(container);
   } catch (error) {
@@ -740,6 +852,8 @@ function bindShiftEvents(container) {
 
     if (action === 'open') {
       openShiftDialog(container, 'open');
+    } else if (action === 'last') {
+      showLastShift(container);
     } else if (action === 'expense') {
       openShiftDialog(container, 'expense');
     } else if (action === 'cash-out') {
@@ -753,8 +867,10 @@ function bindShiftEvents(container) {
       }
     } else if (action === 'close') {
       const card = container.querySelector('[data-shift-card]');
-      const expectedText = card?.querySelector('.dash-kpi-value')?.textContent || '';
-      const expected = card?.querySelector('.dash-kpi-value');
+      const expectedRaw = card?.dataset.shiftExpectedValue;
+      const expectedText = expectedRaw !== undefined && expectedRaw !== ''
+        ? formatMoney(numeric(expectedRaw), currentCurrency)
+        : (card?.querySelector('.dash-shift-amount, .dash-kpi-value')?.textContent || '');
       const dialog = container.querySelector(
         '[data-shift-dialog="close"]'
       );
@@ -814,25 +930,23 @@ export async function mount(container, state) {
 
       activeRange = next;
       rangeProducts = [];
+      rangeTop = [];
+      rangeBottom = [];
 
       const report = await loadRangeReport(next);
 
       if (report) {
         reportSeries = report.byDay;
-        rangeProducts = [
-          ...(report.top || []).map(row => ({
-            name: row.name || '—',
-            qty: numeric(row.qty),
-            revenue: numeric(row.revenue),
-            cost: numeric(row.cost)
-          })),
-          ...(report.bottom || []).map(row => ({
-            name: row.name || '—',
-            qty: numeric(row.qty),
-            revenue: numeric(row.revenue),
-            cost: numeric(row.cost)
-          }))
-        ];
+        const shape = row => ({
+          name: row.name || '—',
+          qty: numeric(row.qty),
+          revenue: numeric(row.revenue),
+          cost: numeric(row.cost)
+        });
+
+        rangeTop = (report.top || []).filter(row => numeric(row.qty) > 0).map(shape);
+        rangeBottom = (report.bottom || []).filter(row => numeric(row.qty) > 0).map(shape);
+        rangeProducts = [...rangeTop, ...rangeBottom];
       }
 
       container.dataset.rangeBound = 'false';
@@ -865,20 +979,16 @@ export async function mount(container, state) {
 
       if (report) {
         reportSeries = report.byDay;
-        rangeProducts = [
-          ...(report.top || []).map(row => ({
-            name: row.name || '—',
-            qty: numeric(row.qty),
-            revenue: numeric(row.revenue),
-            cost: numeric(row.cost)
-          })),
-          ...(report.bottom || []).map(row => ({
-            name: row.name || '—',
-            qty: numeric(row.qty),
-            revenue: numeric(row.revenue),
-            cost: numeric(row.cost)
-          }))
-        ];
+        const shape = row => ({
+          name: row.name || '—',
+          qty: numeric(row.qty),
+          revenue: numeric(row.revenue),
+          cost: numeric(row.cost)
+        });
+
+        rangeTop = (report.top || []).filter(row => numeric(row.qty) > 0).map(shape);
+        rangeBottom = (report.bottom || []).filter(row => numeric(row.qty) > 0).map(shape);
+        rangeProducts = [...rangeTop, ...rangeBottom];
       }
     }
 

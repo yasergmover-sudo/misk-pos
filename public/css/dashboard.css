@@ -576,3 +576,175 @@ input,
     grid-column: 1 / -1;
   }
 }
+
+/* ملخص الوردية بعد الإقفال */
+[data-shift-summary] {
+  display: grid;
+  gap: 14px;
+  min-width: min(420px, 78vw);
+}
+
+[data-shift-summary] h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.shift-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.shift-summary-grid > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface-2);
+}
+
+.shift-summary-grid dt {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.shift-summary-grid dd {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.shift-summary-top {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+[data-shift-summary] > button {
+  justify-self: end;
+  height: 38px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--gold-600);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* نوافذ الوردية — الشكل الأساسي */
+dialog[data-shift-dialog],
+dialog[data-shift-summary-dialog] {
+  width: min(460px, calc(100vw - 32px));
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #FFFFFF;
+  color: var(--text);
+  font-family: inherit;
+  box-shadow: 0 24px 60px rgba(24, 18, 8, .18);
+}
+
+dialog[data-shift-dialog]::backdrop,
+dialog[data-shift-summary-dialog]::backdrop {
+  background: rgba(24, 18, 8, .32);
+}
+
+dialog[data-shift-dialog] form {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+dialog[data-shift-dialog] h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+dialog[data-shift-dialog] label {
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+dialog[data-shift-dialog] input {
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: #FFFFFF;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+dialog[data-shift-dialog] input:focus {
+  outline: none;
+  border-color: var(--gold-500);
+  box-shadow: 0 0 0 3px rgba(168, 132, 44, .12);
+}
+
+dialog[data-shift-dialog] button[type="submit"] {
+  height: 42px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--gold-600);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+dialog[data-shift-dialog] button[type="button"] {
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: #FFFFFF;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+dialog[data-shift-dialog] [data-shift-close-error] {
+  margin: 0;
+  color: #B4231F;
+  font-size: 12.5px;
+}
+
+dialog[data-shift-dialog] p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.shift-summary-window {
+  margin: -6px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.shift-summary-formula {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--text-muted);
+}

@@ -2314,7 +2314,9 @@ async function getState(env, role) {
     const placeholders = salesRows.map(() => "?").join(",");
 
     const itemsResult = await env.DB.prepare(`
-      SELECT sale_id, name
+      SELECT
+        sale_id, name, type, qty, base_qty, price, cost,
+        line_total, net_line_total, line_discount
       FROM sale_items
       WHERE sale_id IN (${placeholders})
       ORDER BY id ASC
@@ -2323,14 +2325,24 @@ async function getState(env, role) {
     saleItems = rows(itemsResult);
   }
 
-  const namesBySale = new Map();
+  const itemsBySale = new Map();
 
   for (const item of saleItems) {
-    if (!namesBySale.has(item.sale_id)) {
-      namesBySale.set(item.sale_id, []);
+    if (!itemsBySale.has(item.sale_id)) {
+      itemsBySale.set(item.sale_id, []);
     }
 
-    namesBySale.get(item.sale_id).push(item.name);
+    itemsBySale.get(item.sale_id).push({
+      name: item.name,
+      type: item.type || "product",
+      qty: n(item.qty),
+      base_qty: n(item.base_qty) || n(item.qty),
+      price: n(item.price),
+      cost: n(item.cost),
+      line_total: n(item.line_total),
+      discount: n(item.line_discount),
+      total: n(item.net_line_total) || n(item.line_total)
+    });
   }
 
   const salesToday = salesRows.map(sale => ({
@@ -2339,7 +2351,8 @@ async function getState(env, role) {
     total: n(sale.total),
     cost: n(sale.cost),
     profit: n(sale.profit),
-    items: (namesBySale.get(sale.id) || []).join("، ")
+    items: itemsBySale.get(sale.id) || [],
+    items_text: (itemsBySale.get(sale.id) || []).map(item => item.name).join("، ")
   }));
 
   const expensesToday = rows(todayExpensesResult).map(expense => ({
@@ -5706,6 +5719,162 @@ async function getCurrentShift(request, env) {
   });
 }
 
+// آخر وردية مقفولة + ملخصها — عشان الكاشير يقدر يشوفه بعد ما يقفل البرنامج.
+async function getLastShift(env) {
+  const shift = await env.DB.prepare(`
+    SELECT
+      id, opened_at, closed_at, opening_float,
+      counted_cash, expected_cash, difference, close_note, status
+    FROM shifts
+    WHERE status = 'closed'
+    ORDER BY closed_at DESC, id DESC
+    LIMIT 1
+  `).first();
+
+  if (!shift) {
+    return json({ shift: null, summary: null });
+  }
+
+  return json({
+    shift,
+    summary: await buildShiftSummary(env, shift)
+  });
+}
+
+// ملخص الوردية: بيتحسب من الجداول نفسها لحظة الإقفال، مش من أرقام
+// مرسلة من العميل. الاختبار بيعيد نفس الحساب بـSQL مستقل ويقارن.
+async function buildShiftSummary(env, shift) {
+  const from = shift.opened_at;
+  const until = shift.closed_at;
+
+  // الملخص بيتحسب بعد الإقفال بس: من غير closed_at مفيش نهاية للفترة.
+  if (!from || !until) {
+    return {
+      shift_id: shift.id,
+      opened_at: from || null,
+      closed_at: until || null,
+      sales: { count: 0, total: 0, cost: 0, profit: 0 },
+      returns: { count: 0, total: 0, cost: 0 },
+      expenses: { count: 0, total: 0 },
+      net_cash: 0,
+      profit: 0,
+      drawer: { cash_in: 0, cash_out: 0, petty: 0 },
+      cash: {
+        opening_float: money2(n(shift.opening_float)),
+        expected: money2(n(shift.expected_cash)),
+        counted: money2(n(shift.counted_cash)),
+        difference: money2(n(shift.difference))
+      },
+      top_products: []
+    };
+  }
+
+  const salesRow = await env.DB.prepare(`
+    SELECT
+      COUNT(*) AS count,
+      COALESCE(SUM(total), 0) AS total,
+      COALESCE(SUM(cost), 0) AS cost,
+      COALESCE(SUM(profit), 0) AS profit
+    FROM sales
+    WHERE invoice_type = 'sale'
+      AND created_at >= ?
+      AND created_at <= ?
+  `).bind(from, until).first();
+
+  const returnsRow = await env.DB.prepare(`
+    SELECT
+      COUNT(*) AS count,
+      COALESCE(SUM(total), 0) AS total,
+      COALESCE(SUM(cost), 0) AS cost
+    FROM returns
+    WHERE status = 'posted'
+      AND created_at >= ?
+      AND created_at <= ?
+  `).bind(from, until).first();
+
+  const expensesRow = await env.DB.prepare(`
+    SELECT
+      COUNT(*) AS count,
+      COALESCE(SUM(amount), 0) AS total
+    FROM expenses
+    WHERE created_at >= ?
+      AND created_at <= ?
+  `).bind(from, until).first();
+
+  const drawerRow = await env.DB.prepare(`
+    SELECT
+      COALESCE(SUM(CASE WHEN kind = 'cash_in' THEN amount ELSE 0 END), 0) AS cash_in,
+      COALESCE(SUM(CASE WHEN kind = 'cash_out' THEN amount ELSE 0 END), 0) AS cash_out,
+      COALESCE(SUM(CASE WHEN kind = 'petty_expense' THEN amount ELSE 0 END), 0) AS petty
+    FROM drawer_movements
+    WHERE shift_id = ?
+  `).bind(shift.id).first();
+
+  const topRows = await env.DB.prepare(`
+    SELECT
+      si.name AS name,
+      SUM(si.base_qty) AS qty,
+      SUM(COALESCE(si.net_line_total, si.line_total)) AS revenue
+    FROM sale_items si
+    JOIN sales s ON s.id = si.sale_id
+    WHERE s.invoice_type = 'sale'
+      AND s.created_at >= ?
+      AND s.created_at <= ?
+    GROUP BY si.name
+    ORDER BY qty DESC, revenue DESC
+    LIMIT 5
+  `).bind(from, until).all();
+
+  const salesTotal = money2(n(salesRow?.total));
+  const salesCost = money2(n(salesRow?.cost));
+  const returnsTotal = money2(n(returnsRow?.total));
+  const returnsCost = money2(n(returnsRow?.cost));
+  const expensesTotal = money2(n(expensesRow?.total));
+
+  return {
+    shift_id: shift.id,
+    opened_at: from,
+    closed_at: until,
+    sales: {
+      count: n(salesRow?.count),
+      total: salesTotal,
+      cost: salesCost,
+      profit: money2(n(salesRow?.profit))
+    },
+    returns: {
+      count: n(returnsRow?.count),
+      total: returnsTotal,
+      cost: returnsCost
+    },
+    expenses: {
+      count: n(expensesRow?.count),
+      total: expensesTotal
+    },
+    // «الصافي النقدي» = اللي الكاشير يقارنه بالنقدية المتوقعة.
+    // «الربح» = بعد تكلفة البضاعة المبيعة. مفيش «صافي» لوحده في أي مكان.
+    net_cash: money2(salesTotal - returnsTotal - expensesTotal),
+    profit: money2(
+      salesTotal - returnsTotal - salesCost + returnsCost - expensesTotal
+    ),
+    drawer: {
+      cash_in: money2(n(drawerRow?.cash_in)),
+      cash_out: money2(n(drawerRow?.cash_out)),
+      petty: money2(n(drawerRow?.petty))
+    },
+    cash: {
+      opening_float: money2(n(shift.opening_float)),
+      expected: money2(n(shift.expected_cash)),
+      counted: money2(n(shift.counted_cash)),
+      difference: money2(n(shift.difference))
+    },
+    top_products: rows(topRows).map(row => ({
+      name: row.name,
+      qty: Math.round(n(row.qty) * 1000) / 1000,
+      revenue: money2(n(row.revenue))
+    }))
+  };
+}
+
 async function closeShift(request, env, currentUser, shiftId) {
   const body = await readJson(request);
   if (!body) return errorResponse("invalid_request", 400);
@@ -5807,7 +5976,11 @@ async function closeShift(request, env, currentUser, shiftId) {
   const closedShift = rows(result)[0];
 
   if (closedShift) {
-    return json({ ok: true, shift: closedShift });
+    return json({
+      ok: true,
+      shift: closedShift,
+      summary: await buildShiftSummary(env, closedShift)
+    });
   }
 
   const existing = await env.DB.prepare(`
@@ -7598,7 +7771,7 @@ if (
   }
 
   if (pathname === "/api/reports" && method === "GET") {
-    return getReports(env);
+    return getReports(url, env);
   }
 
   if (pathname === "/api/report" && method === "GET") {
@@ -7630,6 +7803,14 @@ if (
 ) {
   if (!currentUser) return errorResponse("unauthorized", 401);
   return getCurrentShift(request, env);
+}
+
+if (
+  pathname === "/api/shifts/last" &&
+  method === "GET"
+) {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  return getLastShift(env);
 }
 
 if (pathname === "/api/backup/restore" && method === "POST") {
@@ -7798,6 +7979,21 @@ if (shiftCloseMatch && method === "POST") {
   return errorResponse("not_found", 404);
 }
 
+const REPORT_RANGE_DAYS = {
+  today: 1,
+  "7": 7,
+  "30": 30,
+  "90": 90
+};
+
+function reportRangeMode(value) {
+  const key = String(value == null ? "" : value).trim().toLowerCase();
+
+  return Object.prototype.hasOwnProperty.call(REPORT_RANGE_DAYS, key)
+    ? key
+    : "last14";
+}
+
 async function buildReport(env, selectedMonth, rangeMode) {
   const today = cairoDate();
   const currentMonth = cairoMonth();
@@ -7806,15 +8002,19 @@ async function buildReport(env, selectedMonth, rangeMode) {
   const monthRange = dateRangeForMonth(month);
   const todayRange = dateRangeForToday();
 
-  const fromDate = rangeMode === "last14"
-    ? shiftIsoDate(today, -13)
+  const rangeDays = REPORT_RANGE_DAYS[String(rangeMode)] || 0;
+  const rolling = rangeDays > 0 || rangeMode === "last14";
+  const span = rangeDays || 14;
+
+  const fromDate = rolling
+    ? shiftIsoDate(today, -(span - 1))
     : `${month}-01`;
 
-  const untilDate = rangeMode === "last14"
+  const untilDate = rolling
     ? shiftIsoDate(today, 1)
     : shiftIsoDate(`${month}-01`, monthDays(month));
 
-  const range = rangeMode === "last14"
+  const range = rolling
     ? cairoRange(fromDate, untilDate)
     : monthRange;
 
@@ -7913,6 +8113,9 @@ async function buildReport(env, selectedMonth, rangeMode) {
         ri.price,
         ri.cost,
         si.type,
+        si.qty AS sale_qty,
+        si.net_line_total AS sale_net_line_total,
+        si.line_total AS sale_line_total,
         p.category
       FROM return_items ri
       LEFT JOIN sale_items si ON si.id = ri.sale_item_id
@@ -7941,6 +8144,8 @@ async function buildReport(env, selectedMonth, rangeMode) {
         si.price,
         si.cost,
         si.line_total,
+        si.net_line_total,
+        si.line_discount,
         p.category
       FROM sale_items si
       LEFT JOIN products p ON p.id = si.product_id
@@ -8069,7 +8274,7 @@ async function buildReport(env, selectedMonth, rangeMode) {
     }
 
     const category = categories.get(categoryName);
-    const soldBase = n(item.base_qty) || n(item.qty);
+    const soldBase = n(item.base_qty) || n(item.qty) || 0;
     category.s += n(item.line_total);
     category.net += n(item.line_total) - n(item.cost) * soldBase;
     category.u += soldBase;
@@ -8078,12 +8283,14 @@ async function buildReport(env, selectedMonth, rangeMode) {
       topItems.set(item.name, {
         name: item.name,
         qty: 0,
+        s: 0,
         c: 0
       });
     }
 
     const top = topItems.get(item.name);
     top.qty += soldBase;
+    top.s += n(item.net_line_total) || n(item.line_total);
     top.c += n(item.cost) * soldBase;
 
     const sale = sales.find(row => row.id === item.sale_id);
@@ -8169,11 +8376,22 @@ async function buildReport(env, selectedMonth, rangeMode) {
     category.u -= returnedBase;
 
     if (!topItems.has(item.name)) {
-      topItems.set(item.name, { name: item.name, qty: 0, c: 0 });
+      topItems.set(item.name, { name: item.name, qty: 0, s: 0, c: 0 });
     }
 
     const top = topItems.get(item.name);
     top.qty -= returnedBase;
+
+    // نصيب المرتجع من إيراد السطر بعد الخصم — مش qty × price،
+    // لأن المبيعات بتتجمع من net_line_total.
+    const saleQty = n(item.sale_qty);
+    const netLine = n(item.sale_net_line_total) || n(item.sale_line_total);
+    // من غير تقريب هنا: التقريب بيحصل مرة واحدة عند الخرج (money2 في productRows).
+    const returnedShare = saleQty > 0
+      ? netLine * (n(item.qty) / saleQty)
+      : n(item.qty) * n(item.price);
+
+    top.s -= returnedShare;
     top.c -= n(item.cost);
 
     const day = cairoDate(new Date(parent.created_at));
@@ -8302,8 +8520,21 @@ async function buildReport(env, selectedMonth, rangeMode) {
   const monthUnits = saleItems
     .reduce((total, item) => total + (n(item.base_qty) || n(item.qty)), 0) - returnedUnits;
 
+  const productRows = [...topItems.values()]
+    .map(row => ({
+      name: row.name,
+      qty: Math.round(row.qty * 1000) / 1000,
+      revenue: money2(row.s),
+      cost: money2(row.c),
+      profit: money2(row.s - row.c)
+    }))
+    .filter(row => row.qty > 0)
+    .sort((a, b) => b.qty - a.qty || b.revenue - a.revenue);
+
   return {
+    range: String(rangeMode || "last14"),
     from: fromDate,
+    to: shiftIsoDate(untilDate, -1),
     today,
     days: dayList.length,
     today_totals: {
@@ -8327,6 +8558,8 @@ async function buildReport(env, selectedMonth, rangeMode) {
     top_items: [...topItems.values()]
       .sort((a, b) => b.qty - a.qty)
       .slice(0, 10),
+    top_products: productRows.slice(0, 10),
+    bottom_products: productRows.slice(-10).reverse(),
     expenses_by_category: [...expenseCategories.values()]
       .sort((a, b) => b.amount - a.amount),
     stock: {
@@ -8339,8 +8572,10 @@ async function buildReport(env, selectedMonth, rangeMode) {
   };
 }
 
-async function getReports(env) {
-  return json(await buildReport(env, cairoMonth(), "last14"));
+async function getReports(url, env) {
+  const mode = reportRangeMode(url.searchParams.get("range"));
+
+  return json(await buildReport(env, cairoMonth(), mode));
 }
 
 async function getReport(url, env) {

@@ -446,6 +446,26 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && notifPanelOpen) closeNotifPanel();
 });
 
+/* تغيّر الوردية: الشاشات بتقول للهيدر يحدّث شارة الوردية في مكانها،
+   من غير ما يعيد رسم الشل كله (إعادة الرسم بتشيل الصفحة المفتوحة). */
+document.addEventListener('misk:shiftchanged', event => {
+  const chip = document.querySelector('[data-topbar-shift]');
+  const status = event.detail?.status;
+  const open = status === 'open';
+
+  currentShift = open
+    ? { status: 'open', opened_at: event.detail?.opened_at || null }
+    : null;
+
+  if (!chip) return;
+
+  chip.textContent = open
+    ? `وردية مفتوحة من ${formatShiftTime(event.detail?.opened_at)}`
+    : 'مفيش وردية مفتوحة';
+  chip.classList.toggle('chip-ok', open);
+  chip.classList.toggle('chip-bad', !open);
+});
+
 /* سطر وصف الصفحة: الشاشات بتبعت نصها هنا بعد الرسم */
 document.addEventListener('misk:pagesubtitle', event => {
   const element = document.querySelector('[data-page-subtitle]');
