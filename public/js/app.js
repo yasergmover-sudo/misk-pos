@@ -67,6 +67,7 @@ const PAGE_STYLES = {
   products: '/css/products.css',
   sale: '/css/sale.css',
   returns: '/css/returns.css',
+  invoices: '/css/returns.css',
   purchases: '/css/purchases.css',
   customers: '/css/customers.css',
   expenses: '/css/expenses.css',
