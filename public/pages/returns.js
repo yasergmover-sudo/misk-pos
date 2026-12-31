@@ -623,6 +623,27 @@ function ensureStyles() {
     @media(max-width:360px){
       .ir-modal-info{grid-template-columns:1fr}
     }
+
+    /* [البند ٩] الفواتير: سكرول واحد.
+       misk-ui.css فيه .ir-panel:has(table){max-height:calc(100vh - 210px);overflow-y:auto}
+       فمع ٢٧ فاتورة كان بيطلع سكرول جوه سكرول (٧ باينة من ٢٧) والفلاتر بتسكرول مع الصفحة.
+       هنا: الصفحة هي السكرول الوحيد، والفلاتر ثابتة تحت الشريط العلوي. */
+    .ir-page > .ir-panel:has(table){
+      min-height:0;
+      max-height:none;
+      overflow-y:visible;
+    }
+    .ir-page > .ir-panel:has(table) thead th{
+      position:static;
+    }
+    .ir-page .ir-filters{
+      position:sticky;
+      top:var(--topbar-height,70px);
+      z-index:3;
+      padding:10px 0;
+      background:var(--bg,var(--surface,#fff));
+      border-bottom:1px solid var(--border,#ddd);
+    }
   `;
 
   document.head.appendChild(style);
