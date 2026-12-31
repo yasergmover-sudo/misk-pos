@@ -169,7 +169,7 @@
 }
 
 /* أقل من 1100px: الأيقونة تختفي، الارتفاع 56px، الـpadding أقل */
-@media (max-width: 1100px) {
+@media (max-width: 1400px) {
   .settings-tab {
     min-height: 56px;
     padding: var(--mis-s-1) var(--mis-s-3);
