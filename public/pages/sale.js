@@ -1554,6 +1554,13 @@ function processScan(code) {
 
 /* [البند ٢] مستمع المسح العام — capture عشان يسبق Enter بتاع البحث/الباركود
    ويقدر يمنع الحروف إنها تدخل خانة البحث وهي بتتقرأ */
+/* Esc على مستوى document: لما التركيز يبقى على body الحدث مش بيعدّي على root */
+function handleEscapeKey(event) {
+  if (event.key !== 'Escape') return;
+
+  handleEscape(event);
+}
+
 function handleScanKeydown(event) {
   if (!root) return;
 
@@ -2810,6 +2817,43 @@ async function handleChange(event) {
 
 /* اختصارات لوحة المفاتيح */
 
+/* [البند ٨] Esc بيرجع خطوة واحدة: قائمة السطر → تأكيد التفريغ → كارت الأدمن → وضع الفاتورة */
+
+function handleEscape(event) {
+  if (!root) return;
+
+  const openDetails = root.querySelector('.cl-more[open]');
+
+  if (openDetails) {
+    event.preventDefault();
+    openDetails.removeAttribute('open');
+    return;
+  }
+
+  if (clearConfirm) {
+    event.preventDefault();
+    clearConfirm = false;
+    render();
+    focusSearch();
+    return;
+  }
+
+  if (pendingPayload) {
+    event.preventDefault();
+    pendingPayload = null;
+    adminPassword = '';
+    render();
+    focusSearch();
+    return;
+  }
+
+  if (mobileMode === 'cart') {
+    event.preventDefault();
+    setMobileMode('items');
+    focusSearch();
+  }
+}
+
 function handleKeydown(event) {
   if (!root) return;
 
@@ -2941,6 +2985,7 @@ export async function mount(container, state) {
   root.addEventListener('change', handleChange);
   root.addEventListener('keydown', handleKeydown);
   document.addEventListener('keydown', handleScanKeydown, true);
+  document.addEventListener('keydown', handleEscapeKey, true);
 
   render();
 
@@ -3007,6 +3052,7 @@ export function unmount() {
   }
 
   document.removeEventListener('keydown', handleScanKeydown, true);
+  document.removeEventListener('keydown', handleEscapeKey, true);
   resetScanBuffer();
   clearUndo();
   clearConfirm = false;
