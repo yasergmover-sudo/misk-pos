@@ -26,47 +26,29 @@ SELECT r.id, p.permission, p.allowed
 FROM role_permissions p
 JOIN roles r ON r.name = p.role;
 
--- Manager: all permissions
-INSERT OR IGNORE INTO role_grants (role_id, permission, allowed)
-SELECT r.id, p.permission, 1
-FROM roles r
-CROSS JOIN (
-  SELECT 'sales' AS permission
-  UNION ALL SELECT 'returns'
-  UNION ALL SELECT 'line_price'
-  UNION ALL SELECT 'line_discount'
-  UNION ALL SELECT 'blends.manage'
-  UNION ALL SELECT 'stock'
-  UNION ALL SELECT 'stock_cost'
-  UNION ALL SELECT 'suppliers'
-  UNION ALL SELECT 'customers'
-  UNION ALL SELECT 'expenses'
-  UNION ALL SELECT 'reports'
-  UNION ALL SELECT 'users'
-  UNION ALL SELECT 'settings'
-) p
-WHERE r.name = 'manager';
+-- manager: 13 صلاحية (INSERT منفصل لكل واحدة — D1 بيرفض compound SELECT أكتر من ~5 حدود)
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'sales', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'returns', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'line_price', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'line_discount', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'blends.manage', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'stock', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'stock_cost', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'suppliers', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'customers', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'expenses', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'reports', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'users', 1 FROM roles WHERE name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'settings', 1 FROM roles WHERE name = 'manager';
 
--- Cashier: sales, returns, customers
-INSERT OR IGNORE INTO role_grants (role_id, permission, allowed)
-SELECT r.id, p.permission, 1
-FROM roles r
-CROSS JOIN (
-  SELECT 'sales' AS permission
-  UNION ALL SELECT 'returns'
-  UNION ALL SELECT 'customers'
-) p
-WHERE r.name = 'cashier';
+-- cashier: 3 صلاحية (INSERT منفصل لكل واحدة — D1 بيرفض compound SELECT أكتر من ~5 حدود)
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'sales', 1 FROM roles WHERE name = 'cashier';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'returns', 1 FROM roles WHERE name = 'cashier';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'customers', 1 FROM roles WHERE name = 'cashier';
 
--- Warehouse: stock, suppliers
-INSERT OR IGNORE INTO role_grants (role_id, permission, allowed)
-SELECT r.id, p.permission, 1
-FROM roles r
-CROSS JOIN (
-  SELECT 'stock' AS permission
-  UNION ALL SELECT 'suppliers'
-) p
-WHERE r.name = 'warehouse';
+-- warehouse: 2 صلاحية (INSERT منفصل لكل واحدة — D1 بيرفض compound SELECT أكتر من ~5 حدود)
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'stock', 1 FROM roles WHERE name = 'warehouse';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed) SELECT id, 'suppliers', 1 FROM roles WHERE name = 'warehouse';
 
 CREATE TABLE IF NOT EXISTS user_roles (
   user_id INTEGER PRIMARY KEY REFERENCES users(id),
