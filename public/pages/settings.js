@@ -1361,9 +1361,9 @@ function renderBackup() {
           </div>
         </div>
 
-        <div class="settings-unavailable">
-          <span class="settings-unavailable-dot" aria-hidden="true"></span>
-          <span>الوردية غير متاحة في النسخة الحالية</span>
+        <div class="settings-shift-state" data-settings-shift>
+          <span class="settings-shift-dot" aria-hidden="true"></span>
+          <span data-shift-text>جارٍ تحميل حالة الوردية...</span>
         </div>
       </section>
     </div>
@@ -1530,6 +1530,12 @@ function switchTab(tabId, focus = false) {
     loadUsers();
   }
 
+  /* سجل المراجعة وحالة الوردية بيتحملوا لوحدهم أول ما التاب يفتح */
+  if (nextTab === 'security' && managerMode) {
+    loadSettingsShift();
+    loadAuditLog();
+  }
+
   if (nextTab === 'roles' && managerMode) {
     if (!rolesLoaded && !rolesLoading && !rolesBusy) {
       loadRoles();
@@ -1571,6 +1577,37 @@ function auditTimeLabel(value) {
   const pad = n => String(n).padStart(2, '0');
 
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/* حالة الوردية في الإعدادات — نفس مصدر الحقيقة بتاع اللوحة والهيدر */
+async function loadSettingsShift() {
+  const host = activeContainer?.querySelector('[data-settings-shift]');
+  if (!host) return;
+
+  const text = host.querySelector('[data-shift-text]');
+
+  try {
+    const response = await fetch('/api/shifts/current', {
+      headers: { Accept: 'application/json' }
+    });
+
+    if (!response.ok) throw new Error(String(response.status));
+
+    const body = await response.json();
+    const shift = body?.shift || body || null;
+    const open = shift?.status === 'open';
+
+    host.classList.toggle('is-open', open);
+
+    if (text) {
+      text.textContent = open
+        ? `وردية مفتوحة${shift.opened_at ? ` من ${new Date(shift.opened_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}` : ''}`
+        : 'مفيش وردية مفتوحة';
+    }
+  } catch {
+    host.classList.remove('is-open');
+    if (text) text.textContent = 'تعذّر تحميل حالة الوردية';
+  }
 }
 
 async function loadAuditLog() {

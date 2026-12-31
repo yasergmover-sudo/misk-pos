@@ -90,6 +90,7 @@ function renderKpi({ label, value, note, icon, modifier = '' }) {
 }
 
 let reportSeries = [];
+let rangeProducts = [];
 
 async function loadSeries() {
   try {
@@ -122,6 +123,21 @@ function renderChart(days, series, todaySales, currency) {
   }
 
   const peak = Math.max(...map.values(), 1);
+  const activeDays = days.filter(day => (map.get(day) || 0) > 0);
+
+  /* يوم واحد أو يومين بس ⇒ ملخص بدل ١٤ عمود فاضي */
+  if (activeDays.length < 3) {
+    const last = activeDays[activeDays.length - 1] || days[days.length - 1];
+    const value = map.get(last) || 0;
+
+    return `
+      <div class="dash-day-summary" role="status">
+        <span class="dash-day-summary-label">مبيعات ${escapeHtml(dayLabel(last))}</span>
+        <strong class="dash-day-summary-value display-number">${formatMoney(value, currency)}</strong>
+        <span class="dash-day-summary-note">${activeDays.length ? 'أرقام اليوم المسجّل بس — السجل اليومي للأيام السابقة مش متاح من الـAPI' : 'مفيش مبيعات مسجّلة'}</span>
+      </div>
+    `;
+  }
 
   return `
     <div class="sales-chart" role="img"
@@ -219,6 +235,128 @@ function renderSales(sales, currency) {
 
 let currentCurrency = '';
 
+/* شريط المدى الزمني — بيقرأ /api/reports?range= ويرجع لليوم لو الـAPI لسه مش فيه */
+let activeRange = 'today';
+
+const RANGE_LABELS = [
+  { key: 'today', label: 'اليوم' },
+  { key: '7', label: '٧ أيام' },
+  { key: '30', label: '٣٠ يوم' },
+  { key: '90', label: '٩٠ يوم' }
+];
+
+function renderRangeBar() {
+  return `
+    <div class="dash-range" role="group" aria-label="المدى الزمني">
+      ${RANGE_LABELS.map(item => `
+        <button type="button"
+          class="dash-range-btn ${activeRange === item.key ? 'is-active' : ''}"
+          data-dash-range="${item.key}"
+          aria-pressed="${activeRange === item.key}">
+          ${item.label}
+        </button>
+      `).join('')}
+    </div>
+  `;
+}
+
+function productTotalsFromToday(sales) {
+  const map = new Map();
+
+  for (const sale of sales) {
+    /* items في /api/state نص وصفي مش مصفوفة — بنتخطاه بدل ما نلف على حروفه */
+    if (!Array.isArray(sale.items)) continue;
+
+    for (const item of sale.items) {
+      const id = String(item.product_id ?? item.id ?? item.name);
+      const current = map.get(id) || {
+        name: item.name || '—',
+        qty: 0,
+        revenue: 0,
+        cost: 0
+      };
+
+      current.qty += numeric(item.qty);
+      current.revenue += numeric(item.total ?? item.price * item.qty);
+      current.cost += numeric(item.cost) * numeric(item.qty);
+      map.set(id, current);
+    }
+  }
+
+  return [...map.values()];
+}
+
+function renderProductTables(rows, currency) {
+  const sold = rows.filter(row => row.qty > 0);
+
+  if (!sold.length) {
+    return `<div class="dash-empty" role="status">تفاصيل الأصناف هتظهر هنا بعد ما الـAPI يرجع مبيعات الأصناف للفترة دي.</div>`;
+  }
+
+  const sorted = [...sold].sort((a, b) => b.qty - a.qty);
+  const top = sorted.slice(0, 10);
+  const bottom = [...sorted].reverse().slice(0, 10);
+
+  const table = (title, list) => `
+    <section class="dash-products-table">
+      <h3>${title}</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>الصنف</th>
+            <th>الكمية</th>
+            <th>المبيعات</th>
+            <th>الربح</th>
+            <th>الهامش</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(row => {
+            const profit = row.revenue - row.cost;
+            const margin = row.revenue > 0 ? Math.round((profit / row.revenue) * 100) : 0;
+            return `
+              <tr>
+                <td class="dash-products-name">${escapeHtml(row.name)}</td>
+                <td><bdi dir="ltr">${formatNumber(row.qty)}</bdi></td>
+                <td><bdi dir="ltr">${formatMoney(row.revenue, currency)}</bdi></td>
+                <td><bdi dir="ltr">${formatMoney(profit, currency)}</bdi></td>
+                <td><bdi dir="ltr">${digits(String(margin))}%</bdi></td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </section>
+  `;
+
+  return `
+    <div class="dash-products-grid">
+      ${table('الأكثر مبيعًا', top)}
+      ${table('الأقل مبيعًا', bottom)}
+    </div>
+  `;
+}
+
+async function loadRangeReport(range) {
+  try {
+    const response = await fetch(`/api/reports?range=${encodeURIComponent(range)}`, {
+      headers: { Accept: 'application/json' }
+    });
+
+    if (!response.ok) return null;
+
+    const payload = await response.json();
+
+    return {
+      byDay: Array.isArray(payload.by_day) ? payload.by_day : [],
+      top: Array.isArray(payload.top_products) ? payload.top_products : null,
+      bottom: Array.isArray(payload.bottom_products) ? payload.bottom_products : null
+    };
+  } catch {
+    return null;
+  }
+}
+
 function renderDashboard(container, state) {
   const settings = state.settings || {};
   const currency = settings.currency || '';
@@ -249,6 +387,7 @@ function renderDashboard(container, state) {
           <h1 id="dashboard-title">صباح الخير</h1>
           <p>${escapeHtml(shopName)} · نظرة عامة على حركة المحل</p>
         </div>
+        ${renderRangeBar()}
       </header>
 
       <section class="dash-kpis" aria-label="المؤشرات الرئيسية">
@@ -283,13 +422,23 @@ function renderDashboard(container, state) {
         <div class="dash-panel-heading">
           <div>
             <h2>حركة المبيعات</h2>
-            <p>آخر ${formatNumber(chartDays.length)} يومًا</p>
+            <p>${activeRange === 'today' ? 'مبيعات النهارده' : `آخر ${formatNumber(Number(activeRange) || chartDays.length)} يوم`}</p>
           </div>
           <span class="dash-panel-value">
             إجمالي مبيعات اليوم: ${formatMoney(todayGross, currency)}
           </span>
         </div>
         ${renderChart(chartDays, reportSeries, todayGross, currency)}
+      </section>
+
+      <section class="dash-panel dash-products-panel">
+        <div class="dash-panel-heading">
+          <div>
+            <h2>الأصناف</h2>
+            <p>${activeRange === 'today' ? 'مبيعات النهارده' : `آخر ${formatNumber(Number(activeRange) || 0)} يوم`}</p>
+          </div>
+        </div>
+        ${renderProductTables(rangeProducts.length ? rangeProducts : productTotalsFromToday(sales), currency)}
       </section>
 
       <div data-shift-card-host>
@@ -652,6 +801,45 @@ export async function mount(container, state) {
     </div>
   `;
 
+  if (container.dataset.rangeBound !== 'true') {
+    container.dataset.rangeBound = 'true';
+
+    container.addEventListener('click', async (event) => {
+      const button = event.target.closest('[data-dash-range]');
+      if (!button) return;
+
+      const next = button.dataset.dashRange;
+
+      if (next === activeRange) return;
+
+      activeRange = next;
+      rangeProducts = [];
+
+      const report = await loadRangeReport(next);
+
+      if (report) {
+        reportSeries = report.byDay;
+        rangeProducts = [
+          ...(report.top || []).map(row => ({
+            name: row.name || '—',
+            qty: numeric(row.qty),
+            revenue: numeric(row.revenue),
+            cost: numeric(row.cost)
+          })),
+          ...(report.bottom || []).map(row => ({
+            name: row.name || '—',
+            qty: numeric(row.qty),
+            revenue: numeric(row.revenue),
+            cost: numeric(row.cost)
+          }))
+        ];
+      }
+
+      container.dataset.rangeBound = 'false';
+      mount(container, null);
+    });
+  }
+
   if (container.dataset.invoiceBound !== 'true') {
     container.dataset.invoiceBound = 'true';
     const openRow = (row) => openInvoice(row.dataset.sale, {
@@ -672,6 +860,28 @@ export async function mount(container, state) {
   }
 
   try {
+    if (activeRange !== 'today') {
+      const report = await loadRangeReport(activeRange);
+
+      if (report) {
+        reportSeries = report.byDay;
+        rangeProducts = [
+          ...(report.top || []).map(row => ({
+            name: row.name || '—',
+            qty: numeric(row.qty),
+            revenue: numeric(row.revenue),
+            cost: numeric(row.cost)
+          })),
+          ...(report.bottom || []).map(row => ({
+            name: row.name || '—',
+            qty: numeric(row.qty),
+            revenue: numeric(row.revenue),
+            cost: numeric(row.cost)
+          }))
+        ];
+      }
+    }
+
     let currentState = state;
 
     if (!currentState) {
@@ -696,7 +906,13 @@ export async function mount(container, state) {
       throw new Error('استجابة /api/state غير صالحة.');
     }
 
-    reportSeries = await loadSeries();
+    /* الشارت والوردية بيتحملوا مع بعض بدل ما يستنوا بعض */
+    const [seriesResult, shiftResult] = await Promise.all([
+      loadSeries().catch(() => []),
+      fetchCurrentShift().catch(() => null)
+    ]);
+
+    reportSeries = seriesResult;
 
     if (mountedContainer !== container || requestController.signal.aborted) {
       return;
@@ -706,7 +922,7 @@ export async function mount(container, state) {
 
     bindShiftEvents(container);
 
-    const shiftState = await fetchCurrentShift().catch(() => null);
+    const shiftState = shiftResult;
 
     if (mountedContainer !== container || requestController.signal.aborted) {
       return;
