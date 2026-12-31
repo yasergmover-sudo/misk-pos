@@ -1,20 +1,18 @@
 // 21 — الصلاحية والتستر: استلام بصلاحية، استلام من غيرها، حركة تستر للكاشير، وسجل الحركة
 import fs from 'node:fs';
-import path from 'node:path';
 import { loadWorker, applySqlFile, applySqlText, hashPassword, q, one, loginCookie, log } from '../lib.mjs';
 
 const DB = '/tmp/misk-review-tester.sqlite';
 try { fs.unlinkSync(DB); } catch {}
 
 const { db, call } = await loadWorker(DB);
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
-db.db.exec(fs.readFileSync(process.env.MISK_PROD_DUMP || path.join(ROOT, 'prod/misk-prod-backup.sql'), 'utf8'));
+db.db.exec(fs.readFileSync('/workspace/misk-fix/prod/misk-prod-backup.sql', 'utf8'));
 for (const f of [
   '008-users-da50bda9.sql', '009-images-1af83809.sql', '011-refunds.sql',
   '012-login-attempts.sql', '013-approvals.sql', '014-stock-indexes.sql',
   '015-must-change-password.sql', '016-shifts.sql', '017-sale-fields.sql',
   '018-invoice-no.sql', '019-stock-expiry-tester.sql', '020-stock-movement-user.sql',
-  '021-stock-categories.sql', '022-stock-operation-requests.sql', '023-product-identifiers.sql', '024-sale-line-discounts.sql', '025-saved-blends.sql', '026-roles.sql', '027-supplier-payments.sql'
+  '021-stock-categories.sql', '022-stock-operation-requests.sql', '023-product-identifiers.sql', '024-sale-line-discounts.sql', '025-saved-blends.sql', '026_payment_status.sql', '033_roles.sql', '034_supplier_payments.sql'
 ]) applySqlFile(db, f);
 
 const hash = hashPassword('admin');

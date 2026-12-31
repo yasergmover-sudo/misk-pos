@@ -1,14 +1,12 @@
 // Fix 13 — schema.sql must describe the database the app actually runs on:
 // a fresh environment built from it must be able to log in and sell.
 import fs from 'node:fs';
-import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { loadWorker, applySqlFile, hashPassword, loginCookie } from '../lib.mjs';
 import { check, summary, q, one } from './h.mjs';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
-const SCHEMA = process.env.SCHEMA_SQL || path.join(ROOT, 'schema.sql');
-const DUMP = process.env.MISK_PROD_DUMP || path.join(ROOT, 'prod/misk-prod-backup.sql');
+const SCHEMA = process.env.SCHEMA_SQL || '/workspace/misk-fix/schema.sql';
+const DUMP = '/workspace/misk-fix/prod/misk-prod-backup.sql';
 
 /* 1. object-for-object against the migrated production schema */
 function objects(file, migrations) {
@@ -16,7 +14,7 @@ function objects(file, migrations) {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(fs.readFileSync(DUMP, 'utf8'));
   for (const m of migrations) {
-    db.exec(fs.readFileSync(path.join(ROOT, 'server/migrations', m), 'utf8'));
+    db.exec(fs.readFileSync(`/workspace/misk-fix/server/migrations/${m}`, 'utf8'));
   }
   const rows = db.prepare("SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all();
   db.close();
@@ -29,9 +27,9 @@ const migrated = objects(':memory:', [
   '014-stock-indexes.sql', '015-must-change-password.sql', '016-shifts.sql', '017-sale-fields.sql',
   '018-invoice-no.sql', '019-stock-expiry-tester.sql', '020-stock-movement-user.sql',
   '021-stock-categories.sql', '022-stock-operation-requests.sql',
-  '023-product-identifiers.sql', '024-sale-line-discounts.sql', '025-saved-blends.sql', '026-roles.sql', '027-supplier-payments.sql', '028-expense-payment.sql',
-  '029-notifications.sql',
-  '030-payment-status.sql'
+  '023-product-identifiers.sql', '024-sale-line-discounts.sql', '025-saved-blends.sql', '026_payment_status.sql', '033_roles.sql', '034_supplier_payments.sql', '035_expense_payment.sql',
+  '036_notifications.sql',
+  
 ]);
 
 const fresh = new DatabaseSync(':memory:');
