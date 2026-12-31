@@ -1606,3 +1606,82 @@ table tbody tr {
 .settings-shift-state.is-open .settings-shift-dot {
   background: var(--tone-ok-ink, #1c7c54);
 }
+
+/* ── بند ١٥: ديالوج «دفعة» من سطر العميل ── */
+.pay-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.pay-dialog-card {
+  width: min(420px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  background: var(--surface, #fff);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+
+.pay-dialog-title {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.pay-dialog-sale,
+.pay-dialog-note {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pay-dialog-field {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.pay-dialog-field > span {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted, #7a7266);
+}
+
+.pay-dialog-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 10px;
+  font-size: 14px;
+  background: var(--surface, #fff);
+}
+
+.pay-dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pay-dialog-actions .customers-btn {
+  flex: 1 1 0;
+  min-height: 44px;
+}
+
+@media (max-width: 600px) {
+  .pay-dialog-overlay {
+    align-items: end;
+    padding: 0;
+  }
+
+  .pay-dialog-card {
+    width: 100%;
+    border-radius: 16px 16px 0 0;
+  }
+}

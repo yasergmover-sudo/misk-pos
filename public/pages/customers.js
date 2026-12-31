@@ -330,6 +330,25 @@ function injectStyles() {
       border-color: var(--primary, #75551b);
     }
 
+    .customers-btn-pay {
+      border-color: #1f7a4d;
+      background: #e7f5ee;
+      color: #17603b;
+      font-weight: 800;
+    }
+
+    .customers-btn-pay:hover:not(:disabled) {
+      background: #d3eddf;
+    }
+
+    .customers-btn-pay:disabled,
+    .customers-btn-pay[aria-disabled="true"] {
+      border-color: var(--border, #d9dde3);
+      background: var(--surface-2, #f4f2ed);
+      color: var(--text-muted, #9a9384);
+      cursor: not-allowed;
+    }
+
     .customers-btn-danger {
       color: var(--danger, #c43d3d);
       border-color: var(--danger, #c43d3d);
@@ -766,6 +785,8 @@ function renderCustomerRow(customer) {
       </td>
       <td>
         <div class="customers-actions">
+          <button type="button" class="customers-btn customers-btn-pay"
+            data-pay="${id}" ${balance > 0 ? '' : 'disabled aria-disabled="true"'}>دفعة</button>
           <button type="button" class="customers-btn customers-btn-primary"
             data-detail="${id}">كشف الحساب</button>
           <button type="button" class="customers-btn"
@@ -815,6 +836,8 @@ function renderCustomerCard(customer) {
       </div>
 
       <div class="customers-actions">
+        <button type="button" class="customers-btn customers-btn-pay"
+          data-pay="${id}" ${balance > 0 ? '' : 'disabled aria-disabled="true"'}>دفعة</button>
         <button type="button" class="customers-btn customers-btn-primary"
           data-detail="${id}">كشف الحساب</button>
         <button type="button" class="customers-btn"
@@ -1510,8 +1533,283 @@ async function submitPayment() {
   }
 }
 
+
+/* ── بند ١٥: دفعة من سطر العميل من غير ما تفتح شاشة العميل ── */
+
+let payDialogState = null;
+let payDialogHost = null;
+let payDialogReturnFocus = null;
+
+function payDialogMarkup() {
+  const st = payDialogState;
+  if (!st) return '';
+
+  const title = `دفعة من ${escapeHtml(st.customerName || 'العميل')}`;
+
+  let body = '';
+
+  if (st.loading) {
+    body = '<p class="pay-dialog-note">جاري التحميل...</p>';
+  } else if (!st.sales.length) {
+    body = '<p class="pay-dialog-note">مفيش فواتير عليها باقي</p>';
+  } else {
+    const saleBlock = st.sales.length === 1
+      ? `<p class="pay-dialog-sale">فاتورة <bdi class="num">${digits(String(st.sales[0].id))}</bdi> — باقي <bdi class="num">${money(st.sales[0].remaining)}</bdi> ${escapeHtml(currency)}</p>`
+      : `<label class="pay-dialog-field">
+           <span>الفاتورة</span>
+           <select class="pay-dialog-input" data-pay-field="saleId">
+             ${st.sales.map(sale => `
+               <option value="${escapeHtml(String(sale.id))}" ${String(sale.id) === String(st.saleId) ? 'selected' : ''}>
+                 ${digits(String(sale.id))} — باقي ${money(sale.remaining)} ${escapeHtml(currency)}
+               </option>`).join('')}
+           </select>
+         </label>`;
+
+    body = `
+      ${saleBlock}
+      <label class="pay-dialog-field">
+        <span>المبلغ</span>
+        <input type="text" inputmode="decimal" dir="ltr" class="pay-dialog-input"
+          data-pay-field="amount" value="${escapeHtml(String(st.amount))}">
+      </label>
+      <label class="pay-dialog-field">
+        <span>الطريقة</span>
+        <select class="pay-dialog-input" data-pay-field="method">
+          <option value="cash" ${st.method === 'cash' ? 'selected' : ''}>نقدي</option>
+          <option value="transfer" ${st.method === 'transfer' ? 'selected' : ''}>تحويل</option>
+        </select>
+      </label>
+      <label class="pay-dialog-field">
+        <span>ملاحظة</span>
+        <input type="text" class="pay-dialog-input" data-pay-field="note"
+          value="${escapeHtml(st.note)}">
+      </label>
+      <div class="pay-dialog-actions">
+        <button type="button" class="customers-btn customers-btn-primary" data-pay-save>حفظ الدفعة</button>
+        <button type="button" class="customers-btn" data-pay-cancel>إلغاء</button>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="pay-dialog-card" data-pay-dialog role="dialog" aria-modal="true" aria-labelledby="payDialogTitle">
+      <h2 class="pay-dialog-title" id="payDialogTitle">${title}</h2>
+      ${body}
+      ${st.loading || !st.sales.length ? `
+        <div class="pay-dialog-actions">
+          <button type="button" class="customers-btn" data-pay-cancel>إغلاق</button>
+        </div>` : ''}
+    </div>
+  `;
+}
+
+function renderPayDialog() {
+  if (!payDialogHost || !payDialogState) return;
+
+  payDialogHost.innerHTML = payDialogMarkup();
+
+  const amountEl = payDialogHost.querySelector('[data-pay-field="amount"]');
+  if (amountEl) {
+    amountEl.addEventListener('input', () => {
+      if (payDialogState) payDialogState.amount = amountEl.value;
+    });
+  }
+
+  const saleEl = payDialogHost.querySelector('[data-pay-field="saleId"]');
+  if (saleEl) {
+    saleEl.addEventListener('change', () => {
+      if (!payDialogState) return;
+      payDialogState.saleId = saleEl.value;
+      const sale = payDialogState.sales.find(item => String(item.id) === String(saleEl.value));
+      if (sale) {
+        payDialogState.amount = String(Number(sale.remaining));
+        const a = payDialogHost.querySelector('[data-pay-field="amount"]');
+        if (a) a.value = payDialogState.amount;
+      }
+    });
+  }
+
+  const methodEl = payDialogHost.querySelector('[data-pay-field="method"]');
+  if (methodEl) {
+    methodEl.addEventListener('change', () => {
+      if (payDialogState) payDialogState.method = methodEl.value;
+    });
+  }
+
+  const noteEl = payDialogHost.querySelector('[data-pay-field="note"]');
+  if (noteEl) {
+    noteEl.addEventListener('input', () => {
+      if (payDialogState) payDialogState.note = noteEl.value;
+    });
+  }
+}
+
+function closePayDialog() {
+  if (!payDialogState && !payDialogHost) return;
+
+  const returnEl = payDialogReturnFocus;
+
+  payDialogState = null;
+  payDialogReturnFocus = null;
+
+  if (payDialogHost) {
+    payDialogHost.remove();
+    payDialogHost = null;
+  }
+
+  document.removeEventListener('keydown', payDialogKeydown, true);
+
+  if (returnEl && typeof returnEl.focus === 'function' && document.contains(returnEl)) {
+    returnEl.focus();
+  }
+}
+
+function payDialogKeydown(event) {
+  if (event.key !== 'Escape' || !payDialogState) return;
+
+  event.preventDefault();
+  event.stopPropagation();
+  closePayDialog();
+}
+
+async function openPayDialog(customerId, triggerEl) {
+  const customer = customers.find(item => String(item.id) === String(customerId));
+
+  payDialogReturnFocus = triggerEl || document.activeElement;
+
+  payDialogState = {
+    customerId,
+    customerName: customer ? (customer.name || '') : '',
+    loading: true,
+    sales: [],
+    saleId: null,
+    amount: '',
+    method: 'cash',
+    note: ''
+  };
+
+  if (!payDialogHost) {
+    payDialogHost = document.createElement('div');
+    payDialogHost.className = 'pay-dialog-overlay';
+    payDialogHost.setAttribute('data-pay-dialog-overlay', '');
+    // الديالوج بيتضاف على body، فالكليك بتاعه لازم يتسمع هنا مش على حاوية الصفحة
+    payDialogHost.addEventListener('click', event => {
+      if (event.target.closest('[data-pay-save]')) {
+        submitPayDialog();
+        return;
+      }
+
+      if (event.target.closest('[data-pay-cancel]')) {
+        closePayDialog();
+        return;
+      }
+
+      if (event.target === payDialogHost) {
+        closePayDialog();
+      }
+    });
+    document.body.appendChild(payDialogHost);
+  }
+
+  renderPayDialog();
+  document.addEventListener('keydown', payDialogKeydown, true);
+
+  try {
+    const data = await api(`/api/customers/${encodeURIComponent(customerId)}`);
+    const openSales = (data.sales || []).filter(sale => Number(sale.remaining) > 0);
+
+    if (!payDialogState) return;
+
+    payDialogState.loading = false;
+    payDialogState.sales = openSales;
+
+    if (openSales.length) {
+      payDialogState.saleId = String(openSales[0].id);
+      payDialogState.amount = String(Number(openSales[0].remaining));
+    }
+
+    renderPayDialog();
+
+    const amountEl = payDialogHost.querySelector('[data-pay-field="amount"]');
+    if (amountEl) {
+      amountEl.focus();
+      if (typeof amountEl.select === 'function') amountEl.select();
+    }
+  } catch (error) {
+    if (!payDialogState) return;
+
+    payDialogState.loading = false;
+    payDialogState.sales = [];
+    renderPayDialog();
+    setMessage(showError(error, 'تعذّر تحميل الفواتير'));
+  }
+}
+
+async function submitPayDialog() {
+  if (!payDialogState || payDialogState.loading || !payDialogState.sales.length) return;
+
+  const state = payDialogState;
+  const sale = state.sales.find(item => String(item.id) === String(state.saleId));
+
+  if (!sale) return;
+
+  const parsed = parseNum(String(state.amount || ''));
+  const amount = Math.round((parsed + Number.EPSILON) * 100) / 100;
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    setMessage(ERROR_LABELS.invalid_amount);
+    return;
+  }
+
+  if (amount > Number(sale.remaining)) {
+    setMessage(ERROR_LABELS.invalid_amount);
+    return;
+  }
+
+  try {
+    await api(`/api/sales/${sale.id}/pay`, {
+      method: 'POST',
+      body: JSON.stringify({
+        amount,
+        method: state.method,
+        note: String(state.note || '').trim()
+      })
+    });
+
+    await load();
+
+    closePayDialog();
+    render();
+    setMessage(`تم تسجيل دفعة ${money(amount)} ${currency}.`, 'success');
+  } catch (error) {
+    setMessage(showError(error, 'تعذّر تسجيل الدفعة'));
+  }
+}
+
 function handleClick(event) {
   const target = event.target;
+
+  if (target.closest('[data-pay]')) {
+    const button = target.closest('[data-pay]');
+    if (button.disabled || button.getAttribute('aria-disabled') === 'true') return;
+    openPayDialog(button.dataset.pay, button);
+    return;
+  }
+
+  if (target.closest('[data-pay-cancel]')) {
+    closePayDialog();
+    return;
+  }
+
+  if (target.closest('[data-pay-save]')) {
+    submitPayDialog();
+    return;
+  }
+
+  if (target.hasAttribute && target.hasAttribute('data-pay-dialog-overlay')) {
+    closePayDialog();
+    return;
+  }
 
   if (target.closest('[data-new]')) {
     openNewForm();
