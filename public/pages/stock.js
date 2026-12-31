@@ -151,6 +151,9 @@ function matchesQuery(product, query) {
   const haystack = normalizeArabic([
     product.name,
     product.category,
+    product.manufacturer,
+    product.code,
+    product.barcode,
     product.unit,
     product.pack_unit
   ].join(' '));
@@ -698,7 +701,7 @@ function renderProductIdentity(product) {
       </span>
       <span class="stock-product-copy">
         <strong class="stock-product-name">${escapeHtml(product.name || 'بدون اسم')}</strong>
-        <span class="stock-product-category">${escapeHtml(product.category || 'بدون تصنيف')}</span>
+        <span class="stock-product-category">${escapeHtml(product.category || 'بدون تصنيف')}${String(product.manufacturer || '').trim() ? ` · ${escapeHtml(product.manufacturer)}` : ''}</span>
       </span>
     </div>
   `;

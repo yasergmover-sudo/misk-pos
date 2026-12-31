@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS products (
   size_ml REAL,
   category TEXT NOT NULL DEFAULT '',
   min_qty REAL NOT NULL DEFAULT 0 CHECK (min_qty >= 0),
+  code TEXT NOT NULL DEFAULT '',
+  barcode TEXT NOT NULL DEFAULT '',
+  manufacturer TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   avg_cost REAL NOT NULL DEFAULT 0,
@@ -44,6 +47,18 @@ ON products(category);
 
 CREATE INDEX IF NOT EXISTS idx_products_name
 ON products(name);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_code_unique
+ON products(code)
+WHERE code <> '';
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_barcode_unique
+ON products(barcode)
+WHERE barcode <> '';
+
+CREATE INDEX IF NOT EXISTS idx_products_manufacturer
+ON products(manufacturer)
+WHERE manufacturer <> '';
 
 CREATE INDEX IF NOT EXISTS idx_products_active
 ON products(active);

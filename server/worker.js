@@ -1189,6 +1189,7 @@ async function getState(env, role) {
         cost_per_unit, avg_cost, last_cost,
         sale_price, size_ml,
         category, min_qty,
+        code, barcode, manufacturer,
         pack_unit, pack_factor, pack_price, allow_pack_break,
         description, image_key, rev, expiry_date,
         active
@@ -1408,6 +1409,9 @@ async function getState(env, role) {
       size_ml: product.size_ml == null ? null : n(product.size_ml),
       category: product.category,
       min_qty: n(product.min_qty),
+      code: product.code || "",
+      barcode: product.barcode || "",
+      manufacturer: product.manufacturer || "",
       pack_unit: product.pack_unit || "",
       pack_factor: n(product.pack_factor),
       pack_price: n(product.pack_price),
@@ -1535,6 +1539,9 @@ async function saveState(request, env, currentUser) {
       ? null
       : n(product.size_ml, NaN);
     const category = String(product.category ?? "");
+    const code = String(product.code ?? "").trim();
+    const barcode = String(product.barcode ?? "").trim();
+    const manufacturer = String(product.manufacturer ?? "").trim();
     const minQty = n(product.min_qty, 0);
     const packUnit = String(product.pack_unit ?? "").trim();
     const packFactor = n(product.pack_factor, 0);
@@ -1576,6 +1583,9 @@ async function saveState(request, env, currentUser) {
       sizeMl,
       category,
       minQty,
+      code,
+      barcode,
+      manufacturer,
       packUnit,
       packFactor,
       packPrice,
@@ -1599,11 +1609,15 @@ async function saveState(request, env, currentUser) {
         cost_per_unit, avg_cost, last_cost,
         sale_price, size_ml,
         category, min_qty,
+        code, barcode, manufacturer,
         pack_unit, pack_factor, pack_price, allow_pack_break,
         description, image_key, rev,
         created_at, updated_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      )
     `).bind(
       product.name,
       product.kind,
@@ -1616,6 +1630,9 @@ async function saveState(request, env, currentUser) {
       product.sizeMl,
       product.category,
       product.minQty,
+      product.code,
+      product.barcode,
+      product.manufacturer,
       product.packUnit,
       product.packFactor,
       product.packPrice,
@@ -1658,12 +1675,14 @@ async function saveState(request, env, currentUser) {
           cost_per_unit, avg_cost, last_cost,
           sale_price, size_ml,
           category, min_qty,
+          code, barcode, manufacturer,
           pack_unit, pack_factor, pack_price, allow_pack_break,
           description, image_key, rev,
           created_at, updated_at
         )
         VALUES (
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
           COALESCE(
             (SELECT created_at FROM products WHERE id = ?),
             ?
@@ -1690,6 +1709,9 @@ async function saveState(request, env, currentUser) {
           size_ml = excluded.size_ml,
           category = excluded.category,
           min_qty = excluded.min_qty,
+          code = excluded.code,
+          barcode = excluded.barcode,
+          manufacturer = excluded.manufacturer,
           pack_unit = excluded.pack_unit,
           pack_factor = excluded.pack_factor,
           pack_price = excluded.pack_price,
@@ -1711,6 +1733,9 @@ async function saveState(request, env, currentUser) {
         product.sizeMl,
         product.category,
         product.minQty,
+        product.code,
+        product.barcode,
+        product.manufacturer,
         product.packUnit,
         product.packFactor,
         product.packPrice,
@@ -1726,7 +1751,25 @@ async function saveState(request, env, currentUser) {
   }
 
   if (statements.length) {
-    await env.DB.batch(statements);
+    try {
+      await env.DB.batch(statements);
+    } catch (error) {
+      const message = String(error?.message || error || '');
+
+      if (
+        message.includes('UNIQUE constraint failed: products.code')
+      ) {
+        return errorResponse('duplicate_product_code', 400);
+      }
+
+      if (
+        message.includes('UNIQUE constraint failed: products.barcode')
+      ) {
+        return errorResponse('duplicate_product_barcode', 400);
+      }
+
+      return errorResponse('server_error', 500);
+    }
   }
 
   return json({ ok: true });

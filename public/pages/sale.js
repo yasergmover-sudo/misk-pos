@@ -954,7 +954,10 @@ function updateSearchResults(query) {
     (
       !q ||
       normalize(p.name).includes(q) ||
-      normalize(p.category || '').includes(q)
+      normalize(p.category || '').includes(q) ||
+      normalize(p.code || '').includes(q) ||
+      normalize(p.manufacturer || '').includes(q) ||
+      normalize(p.barcode || '').includes(q)
     )
   ).slice(0, 100);
 
