@@ -2192,7 +2192,7 @@ async function getState(env, role) {
       SELECT
         id, name, kind, unit, stock_qty,
         cost_per_unit, avg_cost, last_cost,
-        sale_price, size_ml,
+        sale_price, wholesale_price, size_ml,
         category, min_qty,
         code, barcode, manufacturer,
         pack_unit, pack_factor, pack_price, allow_pack_break,
@@ -2426,6 +2426,7 @@ async function getState(env, role) {
       avg_cost: n(product.avg_cost),
       last_cost: n(product.last_cost),
       sale_price: n(product.sale_price),
+      wholesale_price: product.wholesale_price == null ? null : n(product.wholesale_price),
       size_ml: product.size_ml == null ? null : n(product.size_ml),
       category: product.category,
       min_qty: n(product.min_qty),
@@ -2555,6 +2556,9 @@ async function saveState(request, env, currentUser) {
     const stockQty = n(product.stock_qty, NaN);
     const costPerUnit = n(product.cost_per_unit, NaN);
     const salePrice = n(product.sale_price, NaN);
+    const wholesalePrice = product.wholesale_price == null
+      ? null
+      : n(product.wholesale_price, NaN);
     const sizeMl = product.size_ml == null
       ? null
       : n(product.size_ml, NaN);
@@ -2575,11 +2579,13 @@ async function saveState(request, env, currentUser) {
       !Number.isFinite(stockQty) ||
       !Number.isFinite(costPerUnit) ||
       !Number.isFinite(salePrice) ||
+      (wholesalePrice !== null && !Number.isFinite(wholesalePrice)) ||
       !Number.isFinite(minQty) ||
       (sizeMl !== null && !Number.isFinite(sizeMl)) ||
       stockQty < 0 ||
       costPerUnit < 0 ||
       salePrice < 0 ||
+      (wholesalePrice !== null && wholesalePrice < 0) ||
       minQty < 0 ||
       (sizeMl !== null && sizeMl < 0) ||
       !Number.isFinite(packFactor) ||
@@ -2600,6 +2606,7 @@ async function saveState(request, env, currentUser) {
       stockQty,
       costPerUnit,
       salePrice,
+      wholesalePrice,
       sizeMl,
       category,
       minQty,
@@ -2627,7 +2634,7 @@ async function saveState(request, env, currentUser) {
       INSERT INTO products (
         name, kind, unit, stock_qty,
         cost_per_unit, avg_cost, last_cost,
-        sale_price, size_ml,
+        sale_price, wholesale_price, size_ml,
         category, min_qty,
         code, barcode, manufacturer,
         pack_unit, pack_factor, pack_price, allow_pack_break,
@@ -2635,7 +2642,7 @@ async function saveState(request, env, currentUser) {
         created_at, updated_at
       )
       VALUES (
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       )
     `).bind(
@@ -2647,6 +2654,7 @@ async function saveState(request, env, currentUser) {
       product.costPerUnit,
       product.costPerUnit,
       product.salePrice,
+      product.wholesalePrice,
       product.sizeMl,
       product.category,
       product.minQty,
@@ -2693,7 +2701,7 @@ async function saveState(request, env, currentUser) {
         INSERT INTO products (
           id, name, kind, unit, stock_qty,
           cost_per_unit, avg_cost, last_cost,
-          sale_price, size_ml,
+          sale_price, wholesale_price, size_ml,
           category, min_qty,
           code, barcode, manufacturer,
           pack_unit, pack_factor, pack_price, allow_pack_break,
@@ -2701,7 +2709,7 @@ async function saveState(request, env, currentUser) {
           created_at, updated_at
         )
         VALUES (
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
           COALESCE(
             (SELECT created_at FROM products WHERE id = ?),
@@ -2726,6 +2734,7 @@ async function saveState(request, env, currentUser) {
             ELSE products.last_cost
           END,
           sale_price = excluded.sale_price,
+          wholesale_price = excluded.wholesale_price,
           size_ml = excluded.size_ml,
           category = excluded.category,
           min_qty = excluded.min_qty,
@@ -2750,6 +2759,7 @@ async function saveState(request, env, currentUser) {
         product.costPerUnit,
         product.costPerUnit,
         product.salePrice,
+        product.wholesalePrice,
         product.sizeMl,
         product.category,
         product.minQty,

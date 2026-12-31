@@ -14,6 +14,7 @@
     { key: 'stock_qty', label: 'الكمية بالمخزون', number: true, initial: 0 },
     { key: 'cost_per_unit', label: 'تكلفة الوحدة', number: true, initial: 0 },
     { key: 'sale_price', label: 'سعر البيع', number: true, initial: 0 },
+    { key: 'wholesale_price', label: 'سعر الجملة', number: true, nullable: true },
     { key: 'size_ml', label: 'الحجم (مل) - اختياري', number: true, nullable: true },
     { key: 'min_qty', label: 'الحد الأدنى', number: true, initial: 0 },
     { key: 'pack_unit', label: 'اسم الوحدة الكبيرة (علبة/دستة) - اختياري' },
@@ -255,9 +256,7 @@ async function uploadImage(productId, blob) {
         input.dataset.numberField = 'true';
         input.addEventListener('input', () => {
           const start = input.selectionStart;
-          const next = input.value
-            .replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)])
-            .replace(/\./g, '٫');
+          const next = input.value;
           if (next !== input.value) {
             const diff = next.length - input.value.length;
             input.value = next;
@@ -268,9 +267,7 @@ async function uploadImage(productId, blob) {
       const value = isEdit ? product[field.key] : field.initial;
       if (value !== null && value !== undefined) {
         const raw = String(value);
-        input.value = field.number
-          ? raw.replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]).replace(/\./g, '٫')
-          : raw;
+        input.value = raw;
       }
 
       initial[field.key] = input.value;

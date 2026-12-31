@@ -2018,31 +2018,45 @@ function attachEvents(container) {
 
     printWindow.document.write(`
       <!doctype html>
-      <html lang="ar" dir="rtl">
+      <html dir="rtl" lang="ar">
       <head>
         <meta charset="utf-8">
         <title>قائمة الأسعار</title>
         <style>
-          body { font-family: Arial, sans-serif; padding: 24px; }
-          h1 { text-align: center; }
-          table { width: 100%; border-collapse: collapse; }
-          th, td { border: 1px solid #ccc; padding: 8px; text-align: right; }
+          body { font-family: Tahoma, Arial, sans-serif; padding: 24px; }
+          h1 { font-size: 18px; margin: 0 0 16px; }
+          table { width: 100%; border-collapse: collapse; font-size: 13px; }
+          th, td { border: 1px solid #ccc; padding: 8px 10px; text-align: right; }
+          th { background: #f4f4f4; }
         </style>
       </head>
       <body>
         <h1>قائمة الأسعار</h1>
-        <table>
-          <thead><tr><th>الصنف</th><th>الحجم</th><th>سعر البيع</th></tr></thead>
-          <tbody>
-            ${printable.map(product => `
-              <tr>
-                <td>${escapeHtml(product.name)}</td>
-                <td>${product.size_ml == null ? '—' : formatNumber(product.size_ml)}</td>
-                <td>${formatMoney(product.sale_price)}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
+        ${(() => {
+          const hasWholesale = printable.some(p => Number(p.wholesale_price) > 0);
+          return `
+            <table>
+              <thead>
+                <tr>
+                  <th>الصنف</th>
+                  <th>الحجم</th>
+                  <th>سعر البيع</th>
+                  ${hasWholesale ? '<th>سعر الجملة</th>' : ''}
+                </tr>
+              </thead>
+              <tbody>
+                ${printable.map(product => `
+                  <tr>
+                    <td>${escapeHtml(product.name)}</td>
+                    <td>${product.size_ml == null ? '—' : `<bdi dir="ltr">${formatNumber(product.size_ml)}</bdi>`}</td>
+                    <td><bdi dir="ltr">${formatMoney(product.sale_price)}</bdi></td>
+                    ${hasWholesale ? `<td><bdi dir="ltr">${Number(product.wholesale_price) > 0 ? formatMoney(product.wholesale_price) : '—'}</bdi></td>` : ''}
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          `;
+        })()}
       </body>
       </html>
     `);

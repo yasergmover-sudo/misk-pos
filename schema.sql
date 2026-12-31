@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS products (
   expiry_date TEXT,
   description TEXT NOT NULL DEFAULT '',
   image_key TEXT NOT NULL DEFAULT '',
-  rev TEXT NOT NULL DEFAULT ''
+  rev TEXT NOT NULL DEFAULT '',
+  wholesale_price REAL DEFAULT NULL CHECK (wholesale_price IS NULL OR wholesale_price >= 0)
 );
 
 CREATE INDEX IF NOT EXISTS idx_products_kind
