@@ -457,12 +457,12 @@ function renderReturnsList() {
   `;
 }
 
-function render(container) {
+/* [إصلاح حسابي] رأس الفواتير: بيتحسب من قايمتين منفصلتين (مبيعات / مرتجعات) مش من
+   القايمة المخلوطة — صف المرتجع قيمته موجبة، فجمعه مع المبيعات كان بيزوّد الإيراد.
+   وبيتنادى من كل مكان بيغيّر الفلتر، مش مرة واحدة وقت التحميل. عرض بس. */
+function updateInvoiceHeader() {
   const rows = filteredRows();
 
-  /* [إصلاح حسابي] الرأس بيتحسب من قايمتين منفصلتين، مش من القايمة المخلوطة:
-     صف المرتجع بيحمل قيمته موجبة، فجمعه مع المبيعات كان بيزوّد الإيراد بدل ما ينقصه.
-     العرض بس — مفيش أي تغيير في الصفوف نفسها ولا في `filteredRows()`. */
   const saleRows = rows.filter(row => row.row_type !== 'return');
   const returnRows = rows.filter(row => row.row_type === 'return');
 
@@ -482,6 +482,12 @@ function render(container) {
       text: headerParts.join(' · ')
     }
   }));
+}
+
+function render(container) {
+  const rows = filteredRows();
+
+  updateInvoiceHeader();
 
   container.innerHTML = `
     <section class="ir-page" dir="rtl">
@@ -681,6 +687,9 @@ function refreshTable(container) {
 
   const count = container.querySelector('.ir-panel-heading>span');
   if (count) count.textContent = digits(filteredRows().length);
+
+  /* الرأس بيتحدّث مع الجدول — أي فلتر أو بحث بيعدّي من هنا */
+  updateInvoiceHeader();
 }
 
 function refreshReturnItems(container) {
