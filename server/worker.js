@@ -334,6 +334,591 @@ async function hashPassword(password) {
   return `pbkdf2$${PBKDF2_ITERATIONS}$${toBase64(salt)}$${toBase64(new Uint8Array(derivedBits))}`;
 }
 
+async function listRoles(env) {
+  const rolesResult = await env.DB.prepare(`
+    SELECT
+      r.id,
+      r.name,
+      r.is_system,
+      COUNT(ur.user_id) AS users_count
+    FROM roles r
+    LEFT JOIN user_roles ur ON ur.role_id = r.id
+    GROUP BY r.id
+    ORDER BY
+      CASE WHEN r.name = 'manager' THEN 0
+           WHEN r.name = 'cashier' THEN 1
+           ELSE 2 END,
+      r.name COLLATE NOCASE
+  `).all();
+
+  const permissionNames = [
+    'sales',
+    'returns',
+    'line_price',
+    'line_discount',
+    'blends.manage',
+    'stock',
+    'stock_cost',
+    'suppliers',
+    'customers',
+    'expenses',
+    'reports',
+    'users',
+    'settings'
+  ];
+
+  const roles = [];
+
+  for (const role of rolesResult.results || []) {
+    const grantsResult = await env.DB.prepare(`
+      SELECT permission, allowed
+      FROM role_grants
+      WHERE role_id = ?
+    `).bind(role.id).all();
+
+    const grants = new Map(
+      (grantsResult.results || []).map(row => [
+        row.permission,
+        Number(row.allowed) === 1
+      ])
+    );
+
+    roles.push({
+      ...role,
+      is_system: Number(role.is_system),
+      users_count: Number(role.users_count),
+      permissions: permissionNames.map(permission => ({
+        permission,
+        allowed: grants.get(permission) === true
+      }))
+    });
+  }
+
+  return json({ roles });
+}
+
+async function createRole(request, env, currentUser) {
+  if (currentUser.role !== 'manager') {
+    return errorResponse('forbidden', 403);
+  }
+
+  const body = await readJson(request);
+
+  if (!body || typeof body !== 'object') {
+    return errorResponse('invalid_request', 400);
+  }
+
+  const name = typeof body.name === 'string'
+    ? body.name.trim()
+    : '';
+
+  if (!name || name.length > 40) {
+    return errorResponse('invalid_role_name', 400);
+  }
+
+  if (
+    !body.permissions ||
+    typeof body.permissions !== 'object' ||
+    Array.isArray(body.permissions)
+  ) {
+    return errorResponse('invalid_permissions', 400);
+  }
+
+  const permissionNames = [
+    'sales',
+    'returns',
+    'line_price',
+    'line_discount',
+    'blends.manage',
+    'stock',
+    'stock_cost',
+    'suppliers',
+    'customers',
+    'expenses',
+    'reports',
+    'users',
+    'settings'
+  ];
+
+  for (const key of Object.keys(body.permissions)) {
+    if (
+      !permissionNames.includes(key) ||
+      typeof body.permissions[key] !== 'boolean'
+    ) {
+      return errorResponse('invalid_permissions', 400);
+    }
+  }
+
+  const statements = [
+    env.DB.prepare(`
+      INSERT INTO roles (name)
+      VALUES (?)
+    `).bind(name)
+  ];
+
+  for (const permission of permissionNames) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT OR IGNORE INTO role_grants (
+          role_id, permission, allowed
+        )
+        SELECT id, ?, ?
+        FROM roles
+        WHERE name = ?
+      `).bind(
+        permission,
+        body.permissions[permission] === true ? 1 : 0,
+        name
+      )
+    );
+  }
+
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    const existing = await env.DB.prepare(`
+      SELECT id FROM roles WHERE name = ? LIMIT 1
+    `).bind(name).first();
+
+    if (existing) {
+      return errorResponse('role_name_taken', 409);
+    }
+
+    throw error;
+  }
+
+  const role = await env.DB.prepare(`
+    SELECT id, name, is_system
+    FROM roles
+    WHERE name = ?
+  `).bind(name).first();
+
+  return json({
+    ok: true,
+    role: {
+      ...role,
+      is_system: Number(role.is_system)
+    }
+  }, 201);
+}
+
+async function updateRole(request, env, id, currentUser) {
+  if (currentUser.role !== 'manager') {
+    return errorResponse('forbidden', 403);
+  }
+
+  if (!/^\d+$/.test(String(id))) {
+    return errorResponse('not_found', 404);
+  }
+
+  const roleId = Number(id);
+  const body = await readJson(request);
+
+  if (!body || typeof body !== 'object') {
+    return errorResponse('invalid_request', 400);
+  }
+
+  const name = typeof body.name === 'string'
+    ? body.name.trim()
+    : '';
+
+  if (!name || name.length > 40) {
+    return errorResponse('invalid_role_name', 400);
+  }
+
+  if (
+    !body.permissions ||
+    typeof body.permissions !== 'object' ||
+    Array.isArray(body.permissions)
+  ) {
+    return errorResponse('invalid_permissions', 400);
+  }
+
+  const permissionNames = [
+    'sales',
+    'returns',
+    'line_price',
+    'line_discount',
+    'blends.manage',
+    'stock',
+    'stock_cost',
+    'suppliers',
+    'customers',
+    'expenses',
+    'reports',
+    'users',
+    'settings'
+  ];
+
+  for (const key of Object.keys(body.permissions)) {
+    if (
+      !permissionNames.includes(key) ||
+      typeof body.permissions[key] !== 'boolean'
+    ) {
+      return errorResponse('invalid_permissions', 400);
+    }
+  }
+
+  const existing = await env.DB.prepare(`
+    SELECT id, name, is_system
+    FROM roles
+    WHERE id = ?
+    LIMIT 1
+  `).bind(roleId).first();
+
+  if (!existing) {
+    return errorResponse('not_found', 404);
+  }
+
+  if (existing.is_system === 1 || existing.name === 'manager') {
+    return errorResponse('system_role', 400);
+  }
+
+  const statements = [
+    env.DB.prepare(`
+      UPDATE roles
+      SET name = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).bind(name, roleId)
+  ];
+
+  for (const permission of permissionNames) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO role_grants (role_id, permission, allowed)
+        VALUES (?, ?, ?)
+        ON CONFLICT(role_id, permission)
+        DO UPDATE SET allowed = excluded.allowed
+      `).bind(
+        roleId,
+        permission,
+        body.permissions[permission] === true ? 1 : 0
+      )
+    );
+  }
+
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    const duplicate = await env.DB.prepare(`
+      SELECT id
+      FROM roles
+      WHERE name = ? AND id != ?
+      LIMIT 1
+    `).bind(name, roleId).first();
+
+    if (duplicate) {
+      return errorResponse('role_name_taken', 409);
+    }
+
+    throw error;
+  }
+
+  return json({ ok: true });
+}
+
+async function deleteRole(env, id, currentUser) {
+  if (currentUser.role !== 'manager') {
+    return errorResponse('forbidden', 403);
+  }
+
+  if (!/^\d+$/.test(String(id))) {
+    return errorResponse('not_found', 404);
+  }
+
+  const roleId = Number(id);
+
+  const role = await env.DB.prepare(`
+    SELECT id, name, is_system
+    FROM roles
+    WHERE id = ?
+    LIMIT 1
+  `).bind(roleId).first();
+
+  if (!role) {
+    return errorResponse('not_found', 404);
+  }
+
+  if (role.name === 'manager') {
+    return errorResponse('last_manager', 409);
+  }
+
+  if (Number(role.is_system) === 1) {
+    return errorResponse('system_role', 409);
+  }
+
+  const usersResult = await env.DB.prepare(`
+    SELECT COUNT(*) AS total
+    FROM user_roles
+    WHERE role_id = ?
+  `).bind(roleId).first();
+
+  if (Number(usersResult.total) > 0) {
+    return errorResponse('role_in_use', 409);
+  }
+
+  await env.DB.batch([
+    env.DB.prepare(`
+      DELETE FROM role_grants WHERE role_id = ?
+    `).bind(roleId),
+    env.DB.prepare(`
+      DELETE FROM roles WHERE id = ?
+    `).bind(roleId)
+  ]);
+
+  return json({ ok: true });
+}
+
+async function changeUserRole(request, env, id, currentUser) {
+  if (currentUser.role !== 'manager') {
+    return errorResponse('forbidden', 403);
+  }
+
+  if (!/^\d+$/.test(String(id))) {
+    return errorResponse('not_found', 404);
+  }
+
+  const userId = Number(id);
+  const body = await readJson(request);
+
+  if (!body) {
+    return errorResponse('invalid_request', 400);
+  }
+
+  const roleId = Number(body.role_id);
+
+  if (!Number.isInteger(roleId) || roleId <= 0) {
+    return errorResponse('invalid_role', 400);
+  }
+
+  const user = await env.DB.prepare(`
+    SELECT
+      u.id,
+      u.username,
+      u.role AS legacy_role,
+      u.active,
+      r.name AS current_role
+    FROM users u
+    LEFT JOIN user_roles ur ON ur.user_id = u.id
+    LEFT JOIN roles r ON r.id = ur.role_id
+    WHERE u.id = ?
+    LIMIT 1
+  `).bind(userId).first();
+
+  if (!user) {
+    return errorResponse('not_found', 404);
+  }
+
+  const targetRole = await env.DB.prepare(`
+    SELECT id, name
+    FROM roles
+    WHERE id = ?
+    LIMIT 1
+  `).bind(roleId).first();
+
+  if (!targetRole) {
+    return errorResponse('invalid_role', 400);
+  }
+
+  if (
+    user.current_role === 'manager' &&
+    targetRole.name !== 'manager' &&
+    Number(user.active) === 1
+  ) {
+    const managers = await env.DB.prepare(`
+      SELECT COUNT(*) AS total
+      FROM users u
+      JOIN user_roles ur ON ur.user_id = u.id
+      JOIN roles r ON r.id = ur.role_id
+      WHERE r.name = 'manager'
+        AND u.active = 1
+        AND u.id != ?
+    `).bind(userId).first();
+
+    if (Number(managers.total) === 0) {
+      return errorResponse('last_manager', 409);
+    }
+  }
+
+  await env.DB.batch([
+    env.DB.prepare(`
+      UPDATE user_roles
+      SET role_id = ?, assigned_at = datetime('now')
+      WHERE user_id = ?
+    `).bind(roleId, userId),
+    env.DB.prepare(`
+      UPDATE users
+      SET role = ?
+      WHERE id = ?
+    `).bind(
+      targetRole.name === 'manager' ? 'manager' : 'cashier',
+      userId
+    )
+  ]);
+
+  return json({
+    ok: true,
+    user: {
+      id: userId,
+      username: user.username,
+      role: targetRole.name,
+      role_id: roleId
+    }
+  });
+}
+
+function parseJsonSafe(text) {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    return String(text);
+  }
+}
+
+/* استرجاع نسخة: مدير · كلمة تأكيد · snapshot قبل الاسترجاع · رفض الملف غير المتوافق */
+async function restoreBackup(request, env, currentUser) {
+  const body = await readJson(request);
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  if (String(body.confirm || "").trim() !== "استرجاع") {
+    return errorResponse("confirm_required", 400);
+  }
+
+  const data = body.data;
+
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return errorResponse("invalid_backup", 400);
+  }
+
+  if (
+    !data.settings ||
+    typeof data.settings !== "object" ||
+    Array.isArray(data.settings) ||
+    !Array.isArray(data.products)
+  ) {
+    return errorResponse("invalid_backup", 400);
+  }
+
+  const at = new Date().toISOString();
+  const restoreId = randomHex(16);
+
+  const current = await getState(env, "manager");
+
+  await env.DB.prepare(`
+    INSERT INTO backup_snapshots (id, at, user_name, payload)
+    VALUES (?, ?, ?, ?)
+  `).bind(
+    restoreId,
+    at,
+    currentUser?.username || null,
+    JSON.stringify({
+      settings: current?.settings || {},
+      products: current?.products || []
+    })
+  ).run();
+
+  /* آخر ٥ نسخ بس */
+  await env.DB.prepare(`
+    DELETE FROM backup_snapshots
+    WHERE id NOT IN (
+      SELECT id FROM backup_snapshots ORDER BY at DESC LIMIT 5
+    )
+  `).run();
+
+  const applied = await saveState(
+    new Request("https://misk.internal/api/state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        settings: data.settings,
+        products: data.products
+      })
+    }),
+    env,
+    currentUser
+  );
+
+  if (applied && applied.status >= 400) {
+    return applied;
+  }
+
+  await writeAudit(env, currentUser, {
+    action: "backup.restore",
+    entity: "backup",
+    entityId: restoreId,
+    details: {
+      products: data.products.length,
+      settings_keys: Object.keys(data.settings).length
+    }
+  });
+
+  return json({
+    ok: true,
+    restore_id: restoreId,
+    at,
+    products: data.products.length
+  });
+}
+
+/* قراءة سجل المراجعة (مدير فقط) */
+async function listAudit(url, env) {
+  const rawLimit = Number(url.searchParams.get("limit"));
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0
+    ? Math.min(200, Math.floor(rawLimit))
+    : 50;
+
+  const rows = await env.DB.prepare(`
+    SELECT id, at, user_id, user_name, action, entity, entity_id, details
+    FROM audit_log
+    ORDER BY at DESC
+    LIMIT ?
+  `).bind(limit).all();
+
+  return json({
+    ok: true,
+    count: rows.results?.length || 0,
+    items: (rows.results || []).map(row => ({
+      id: row.id,
+      at: row.at,
+      user_id: row.user_id,
+      user_name: row.user_name,
+      action: row.action,
+      entity: row.entity,
+      entity_id: row.entity_id,
+      details: row.details ? parseJsonSafe(row.details) : null
+    }))
+  });
+}
+
+/* سجل المراجعة — الكتابة ما بتكسرش العملية الأصلية لو فشلت */
+async function writeAudit(env, currentUser, entry) {
+  try {
+    const at = new Date().toISOString();
+    const id = randomHex(16);
+
+    await env.DB.prepare(`
+      INSERT INTO audit_log (
+        id, at, user_id, user_name, action, entity, entity_id, details
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      id,
+      at,
+      currentUser?.id == null ? null : String(currentUser.id),
+      currentUser?.username || currentUser?.name || null,
+      String(entry.action || ""),
+      entry.entity == null ? null : String(entry.entity),
+      entry.entityId == null ? null : String(entry.entityId),
+      entry.details == null ? null : JSON.stringify(entry.details)
+    ).run();
+  } catch (error) {
+    /* السجل مش شرط لنجاح العملية */
+  }
+}
+
 async function createUser(request, env, currentUser) {
   if (currentUser.role !== "manager") {
     return errorResponse("forbidden", 403);
@@ -350,7 +935,7 @@ async function createUser(request, env, currentUser) {
     : "";
 
   const password = body.password;
-  const role = body.role;
+  const role = body.role || "cashier";
 
   if (
     username.length < 3 ||
@@ -379,12 +964,19 @@ async function createUser(request, env, currentUser) {
     return errorResponse("username_taken", 409);
   }
 
+  const roleRecord = await env.DB.prepare(`
+    SELECT id FROM roles WHERE name = ? LIMIT 1
+  `).bind(role).first();
+
+  if (!roleRecord) {
+    return errorResponse("invalid_role", 400);
+  }
+
   const passwordHash = await hashPassword(password);
   const now = new Date().toISOString();
-  const id = randomHex(16);
 
   try {
-    const result = await env.DB.prepare(`
+    const userInsert = env.DB.prepare(`
       INSERT INTO users (
         username,
         password_hash,
@@ -397,17 +989,28 @@ async function createUser(request, env, currentUser) {
     `).bind(
       username,
       passwordHash,
-      role,
+      role === 'manager' ? 'manager' : 'cashier',
       now
-    ).run();
+    );
+
+    const result = await userInsert.run();
+    const userId = result.meta.last_row_id;
+
+    await env.DB.prepare(`
+      INSERT INTO user_roles (user_id, role_id)
+      VALUES (?, ?)
+    `).bind(userId, roleRecord.id).run();
+
+    await writeAudit(env, currentUser, {
+      action: 'user.create',
+      entity: 'user',
+      entityId: userId,
+      details: { username, role }
+    });
 
     return json({
       ok: true,
-      user: {
-        id: result.meta.last_row_id,
-        username,
-        role
-      }
+      user: { id: userId, username, role }
     });
   } catch (error) {
     const duplicate = await env.DB.prepare(`
@@ -424,6 +1027,7 @@ async function createUser(request, env, currentUser) {
     throw error;
   }
 }
+
 
 async function changeUserPassword(request, env, id, currentUser) {
   if (!/^\d+$/.test(id)) {
@@ -509,6 +1113,13 @@ async function changeUserPassword(request, env, id, currentUser) {
     ]);
   }
 
+  await writeAudit(env, currentUser, {
+    action: 'user.password',
+    entity: 'user',
+    entityId: targetId,
+    details: { by_manager: currentUser.role === 'manager' }
+  });
+
   return json({ ok: true });
 }
 
@@ -582,6 +1193,13 @@ async function setUserActive(request, env, id, currentUser) {
       `).bind(targetId)
     ]);
   }
+
+  await writeAudit(env, currentUser, {
+    action: 'user.update',
+    entity: 'user',
+    entityId: targetId,
+    details: { active: !!body.active }
+  });
 
   return json({
     ok: true,
@@ -777,6 +1395,393 @@ async function requireManager(request, env) {
   }
 
   return user;
+}
+
+/* ============================================================
+   syncNotifications — توليد الإشعارات (INSERT OR IGNORE على dedupe_key)
+   بتشتغل قبل قراءة الإشعارات. مفيش تعديل على الجداول الموجودة.
+   ============================================================ */
+async function notifEnabled(env, type) {
+  const row = await env.DB.prepare(
+    `SELECT value FROM settings WHERE key = ? LIMIT 1`
+  ).bind(`notif.${type}`).first();
+  return String(row?.value ?? '0').trim() === '1';
+}
+
+async function syncNotifications(env) {
+  const now = new Date();
+  const today = cairoDate(now);
+  const in30 = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const in30Str = cairoDate(in30);
+  const eightHoursAgo = new Date(now.getTime() - 8 * 60 * 60 * 1000).toISOString();
+  const sevenDaysAgo = daysAgoIso(7);
+  const nowIso = now.toISOString();
+
+  // 1) low_stock
+  if (await notifEnabled(env, 'low_stock')) {
+    const result = await env.DB.prepare(`
+      SELECT id, name, stock_qty, min_qty
+      FROM products
+      WHERE active = 1 AND min_qty > 0 AND stock_qty <= min_qty
+    `).all();
+
+    for (const p of rows(result)) {
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO notifications
+          (type, severity, title, body, entity_kind, entity_id, audience, dedupe_key, created_at)
+        VALUES ('low_stock', 'warn', ?, ?, 'product', ?, 'all', ?, ?)
+      `).bind(
+        'رصيد قرب يخلص',
+        `${p.name} — المتاح ${n(p.stock_qty)} والحد الأدنى ${n(p.min_qty)}`,
+        String(p.id),
+        `low_stock:${p.id}:${today}`,
+        nowIso
+      ).run();
+    }
+  }
+
+  // 2) expiring
+  if (await notifEnabled(env, 'expiring')) {
+    const result = await env.DB.prepare(`
+      SELECT id, name, expiry_date
+      FROM products
+      WHERE active = 1 AND expiry_date IS NOT NULL AND expiry_date <= ?
+    `).bind(in30Str).all();
+
+    for (const p of rows(result)) {
+      const expired = String(p.expiry_date) < today;
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO notifications
+          (type, severity, title, body, entity_kind, entity_id, audience, dedupe_key, created_at)
+        VALUES ('expiring', ?, ?, ?, 'product', ?, 'all', ?, ?)
+      `).bind(
+        expired ? 'danger' : 'warn',
+        expired ? 'صلاحية انتهت' : 'قرب ينتهي',
+        `${p.name} — الصلاحية ${p.expiry_date}`,
+        String(p.id),
+        `expiring:${p.id}:${today}`,
+        nowIso
+      ).run();
+    }
+  }
+
+  // 3) customer_debt (manager)
+  if (await notifEnabled(env, 'customer_debt')) {
+    const result = await env.DB.prepare(`
+      SELECT id, name, balance FROM customers WHERE balance > 0
+    `).all();
+
+    for (const c of rows(result)) {
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO notifications
+          (type, severity, title, body, entity_kind, entity_id, audience, dedupe_key, created_at)
+        VALUES ('customer_debt', 'warn', ?, ?, 'customer', ?, 'manager', ?, ?)
+      `).bind(
+        'عميل عليه فلوس',
+        `${c.name} — عليه ${n(c.balance)}`,
+        String(c.id),
+        `customer_debt:${c.id}:${today}`,
+        nowIso
+      ).run();
+    }
+  }
+
+  // 4) shift_long (all)
+  if (await notifEnabled(env, 'shift_long')) {
+    const result = await env.DB.prepare(`
+      SELECT id, opened_at FROM shifts
+      WHERE status = 'open' AND opened_at <= ?
+    `).bind(eightHoursAgo).all();
+
+    for (const s of rows(result)) {
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO notifications
+          (type, severity, title, body, entity_kind, entity_id, audience, dedupe_key, created_at)
+        VALUES ('shift_long', 'warn', ?, ?, 'shift', ?, 'all', ?, ?)
+      `).bind(
+        'وردية مفتوحة من فترة',
+        `الوردية مفتوحة من ${s.opened_at}`,
+        String(s.id),
+        `shift_long:${s.id}`,
+        nowIso
+      ).run();
+    }
+  }
+
+  // 5) drawer_diff (manager)
+  if (await notifEnabled(env, 'drawer_diff')) {
+    const result = await env.DB.prepare(`
+      SELECT id, closed_at, difference FROM shifts
+      WHERE status = 'closed'
+        AND difference IS NOT NULL
+        AND difference <> 0
+        AND closed_at >= ?
+    `).bind(sevenDaysAgo).all();
+
+    for (const s of rows(result)) {
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO notifications
+          (type, severity, title, body, entity_kind, entity_id, audience, dedupe_key, created_at)
+        VALUES ('drawer_diff', 'danger', ?, ?, 'shift', ?, 'manager', ?, ?)
+      `).bind(
+        'فرق في الدرج',
+        `الوردية ${s.id} — الفرق ${n(s.difference)}`,
+        String(s.id),
+        `drawer_diff:${s.id}`,
+        nowIso
+      ).run();
+    }
+  }
+
+  // الخمسة المقفولة — الاستعلامات موجودة، بس متولّدش لو المفتاح '0'
+  if (await notifEnabled(env, 'supplier_due')) {
+    const result = await env.DB.prepare(`
+      SELECT s.id, s.name, COALESCE(SUM(p.remaining), 0) AS balance
+      FROM suppliers s
+      LEFT JOIN purchases p
+        ON p.supplier_id = s.id AND p.status <> 'canceled'
+      GROUP BY s.id
+      HAVING balance > 0
+    `).all();
+
+    for (const s of rows(result)) {
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO notifications
+          (type, severity, title, body, entity_kind, entity_id, audience, dedupe_key, created_at)
+        VALUES ('supplier_due', 'warn', ?, ?, 'supplier', ?, 'manager', ?, ?)
+      `).bind(
+        'مستحق لمورد',
+        `${s.name} — عليه ${n(s.balance)}`,
+        String(s.id),
+        `supplier_due:${s.id}:${today}`,
+        nowIso
+      ).run();
+    }
+  }
+
+  if (await notifEnabled(env, 'big_expense')) {
+    const result = await env.DB.prepare(`
+      SELECT id, category, amount FROM expenses
+      WHERE created_at >= ? AND amount >= 1000
+      ORDER BY created_at DESC LIMIT 20
+    `).bind(today).all();
+
+    for (const e of rows(result)) {
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO notifications
+          (type, severity, title, body, entity_kind, entity_id, audience, dedupe_key, created_at)
+        VALUES ('big_expense', 'warn', ?, ?, 'expense', ?, 'manager', ?, ?)
+      `).bind(
+        'مصروف كبير',
+        `${e.category} — ${n(e.amount)}`,
+        String(e.id),
+        `big_expense:${e.id}`,
+        nowIso
+      ).run();
+    }
+  }
+
+  if (await notifEnabled(env, 'big_return')) {
+    const result = await env.DB.prepare(`
+      SELECT id, total FROM returns
+      WHERE created_at >= ? AND total >= 1000
+      ORDER BY created_at DESC LIMIT 20
+    `).bind(sevenDaysAgo).all();
+
+    for (const r of rows(result)) {
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO notifications
+          (type, severity, title, body, entity_kind, entity_id, audience, dedupe_key, created_at)
+        VALUES ('big_return', 'warn', ?, ?, 'return', ?, 'manager', ?, ?)
+      `).bind(
+        'مرتجع كبير',
+        `مرتجع بقيمة ${n(r.total)}`,
+        String(r.id),
+        `big_return:${r.id}`,
+        nowIso
+      ).run();
+    }
+  }
+
+  if (await notifEnabled(env, 'dead_stock')) {
+    const result = await env.DB.prepare(`
+      SELECT p.id, p.name, p.stock_qty
+      FROM products p
+      WHERE p.active = 1 AND p.stock_qty > 0
+        AND p.id NOT IN (
+          SELECT DISTINCT si.product_id FROM sale_items si
+          JOIN sales s ON s.id = si.sale_id
+          WHERE s.created_at >= ?
+        )
+      LIMIT 50
+    `).bind(sevenDaysAgo).all();
+
+    for (const p of rows(result)) {
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO notifications
+          (type, severity, title, body, entity_kind, entity_id, audience, dedupe_key, created_at)
+        VALUES ('dead_stock', 'info', ?, ?, 'product', ?, 'manager', ?, ?)
+      `).bind(
+        'صنف راكد',
+        `${p.name} — رصيد ${n(p.stock_qty)} مفيش حركة 7 أيام`,
+        String(p.id),
+        `dead_stock:${p.id}:${today}`,
+        nowIso
+      ).run();
+    }
+  }
+
+  if (await notifEnabled(env, 'backup_stale')) {
+    const lastBackup = await env.DB.prepare(
+      `SELECT value FROM settings WHERE key = 'last_backup_at' LIMIT 1`
+    ).first();
+
+    const lastIso = String(lastBackup?.value || '').trim();
+    if (!lastIso || lastIso < sevenDaysAgo) {
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO notifications
+          (type, severity, title, body, entity_kind, entity_id, audience, dedupe_key, created_at)
+        VALUES ('backup_stale', 'warn', ?, ?, 'settings', '', 'manager', ?, ?)
+      `).bind(
+        'نسخة احتياطية متأخرة',
+        lastIso ? `آخر نسخة ${lastIso}` : 'مفيش نسخة احتياطية مسجلة',
+        `backup_stale:${today}`,
+        nowIso
+      ).run();
+    }
+  }
+}
+
+const NOTIF_TYPES = [
+  { type: 'low_stock', label: 'رصيد قرب يخلص', when: 'لما الصنف ينزل عند الحد الأدنى أو تحته', audience: 'all', live: true },
+  { type: 'expiring', label: 'صلاحية قربت تنتهي', when: 'قبل الانتهاء بـ30 يوم، وأحمر لما تنتهي', audience: 'all', live: true },
+  { type: 'customer_debt', label: 'عميل عليه فلوس', when: 'لما يبقى على العميل رصيد', audience: 'manager', live: true },
+  { type: 'shift_long', label: 'وردية مفتوحة من فترة', when: 'لما الوردية تفتح أكتر من 8 ساعات', audience: 'all', live: true },
+  { type: 'drawer_diff', label: 'فرق في الدرج', when: 'عند إغلاق وردية بفرق عجز أو زيادة', audience: 'manager', live: true },
+  { type: 'supplier_due', label: 'مستحق لمورد', when: 'لما يبقى للمورد رصيد مستحق', audience: 'manager', live: false },
+  { type: 'big_expense', label: 'مصروف كبير', when: 'مصروف بـ1000 أو أكتر', audience: 'manager', live: false },
+  { type: 'big_return', label: 'مرتجع كبير', when: 'مرتجع بـ1000 أو أكتر', audience: 'manager', live: false },
+  { type: 'dead_stock', label: 'صنف راكد', when: 'صنف مالوش حركة بيع 7 أيام', audience: 'manager', live: false },
+  { type: 'backup_stale', label: 'نسخة احتياطية متأخرة', when: 'لما تعدّي 7 أيام من غير نسخة', audience: 'manager', live: false }
+];
+
+async function listNotifications(url, env, currentUser) {
+  await syncNotifications(env);
+
+  const limitParam = Number(url.searchParams.get('limit'));
+  const limit = Number.isInteger(limitParam) && limitParam > 0
+    ? Math.min(limitParam, 50)
+    : 20;
+
+  const isManager = currentUser?.role === 'manager';
+  const audienceFilter = isManager
+    ? `audience IN ('manager', 'all')`
+    : `audience = 'all'`;
+
+  const itemsResult = await env.DB.prepare(`
+    SELECT id, type, severity, title, body, entity_kind, entity_id, created_at, read_at
+    FROM notifications
+    WHERE ${audienceFilter}
+    ORDER BY created_at DESC, id DESC
+    LIMIT ?
+  `).bind(limit).all();
+
+  const unreadResult = await env.DB.prepare(`
+    SELECT COUNT(*) AS c FROM notifications
+    WHERE ${audienceFilter} AND read_at IS NULL
+  `).first();
+
+  return json({
+    items: rows(itemsResult).map(item => ({
+      id: item.id,
+      type: item.type,
+      severity: item.severity,
+      title: item.title,
+      body: item.body,
+      entity_kind: item.entity_kind,
+      entity_id: item.entity_id,
+      created_at: item.created_at,
+      read_at: item.read_at || null
+    })),
+    unread_count: n(unreadResult?.c || 0)
+  });
+}
+
+async function markNotificationsRead(request, env, currentUser) {
+  const body = await readJson(request);
+  if (!body) return errorResponse("invalid_request", 400);
+
+  const isManager = currentUser?.role === 'manager';
+  const audienceFilter = isManager
+    ? `audience IN ('manager', 'all')`
+    : `audience = 'all'`;
+  const nowIso = new Date().toISOString();
+
+  if (body.all === true) {
+    await env.DB.prepare(`
+      UPDATE notifications SET read_at = ?
+      WHERE read_at IS NULL AND ${audienceFilter}
+    `).bind(nowIso).run();
+    return json({ ok: true, marked: 'all' });
+  }
+
+  const ids = Array.isArray(body.ids)
+    ? body.ids.map(Number).filter(x => Number.isInteger(x) && x > 0)
+    : [];
+
+  if (!ids.length) return errorResponse("invalid_request", 400);
+
+  const placeholders = ids.map(() => '?').join(',');
+  await env.DB.prepare(`
+    UPDATE notifications SET read_at = ?
+    WHERE id IN (${placeholders})
+      AND read_at IS NULL
+      AND ${audienceFilter}
+  `).bind(nowIso, ...ids).run();
+
+  return json({ ok: true, marked: ids.length });
+}
+
+async function getNotificationSettings(env) {
+  const keys = NOTIF_TYPES.map(t => `notif.${t.type}`);
+  const placeholders = keys.map(() => '?').join(',');
+  const result = await env.DB.prepare(
+    `SELECT key, value FROM settings WHERE key IN (${placeholders})`
+  ).bind(...keys).all();
+
+  const map = new Map();
+  for (const row of rows(result)) map.set(row.key, row.value);
+
+  return json({
+    types: NOTIF_TYPES.map(t => ({
+      type: t.type,
+      label: t.label,
+      when: t.when,
+      audience: t.audience,
+      live: t.live,
+      enabled: String(map.get(`notif.${t.type}`) ?? '0').trim() === '1'
+    }))
+  });
+}
+
+async function updateNotificationSetting(request, env) {
+  const body = await readJson(request);
+  if (!body) return errorResponse("invalid_request", 400);
+
+  const type = String(body.type ?? '').trim();
+  if (!NOTIF_TYPES.some(t => t.type === type)) {
+    return errorResponse("invalid_type", 400);
+  }
+
+  const enabled = body.enabled === true || body.enabled === '1' || body.enabled === 1;
+  const nowIso = new Date().toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+  `).bind(`notif.${type}`, enabled ? '1' : '0', nowIso).run();
+
+  return json({ ok: true, type, enabled });
 }
 
 function stripMoneyForRole(payload, role) {
@@ -1205,7 +2210,7 @@ async function getState(env, role) {
     `).bind(todayRange.from, todayRange.until).all(),
 
     env.DB.prepare(`
-      SELECT id, category, amount, note, created_at
+      SELECT id, category, amount, note, payment_method, recorded_by, created_at
       FROM expenses
       WHERE created_at >= ? AND created_at < ?
       ORDER BY created_at DESC, id DESC
@@ -1342,6 +2347,8 @@ async function getState(env, role) {
     category: expense.category,
     amount: n(expense.amount),
     note: expense.note,
+    payment_method: expense.payment_method,
+    recorded_by: expense.recorded_by,
     at: expense.created_at
   }));
 
@@ -1772,6 +2779,15 @@ async function saveState(request, env, currentUser) {
     }
   }
 
+  await writeAudit(env, currentUser, {
+    action: 'settings.update',
+    entity: 'settings',
+    details: {
+      products: Array.isArray(body.products) ? body.products.length : 0,
+      keys: Object.keys(body.settings || {}).slice(0, 40)
+    }
+  });
+
   return json({ ok: true });
 }
 
@@ -1909,7 +2925,230 @@ async function currencyValue(env) {
   }
 }
 
-async function listSuppliers(request, env) {
+async function getSupplier(env, id) {
+  const supplierId = Number(id);
+
+  if (!Number.isInteger(supplierId) || supplierId <= 0) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const supplier = await env.DB.prepare(`
+    SELECT
+      s.id, s.name, s.phone, s.note, s.created_at, s.updated_at,
+      COUNT(p.id) AS purchases_count,
+      COALESCE(SUM(p.remaining), 0) AS balance,
+      MAX(p.purchase_date) AS last_purchase_date
+    FROM suppliers s
+    LEFT JOIN purchases p
+      ON p.supplier_id = s.id AND p.status <> 'canceled'
+    WHERE s.id = ?
+    GROUP BY s.id
+    LIMIT 1
+  `).bind(supplierId).first();
+
+  if (!supplier) return errorResponse("not_found", 404);
+
+  const purchasesResult = await env.DB.prepare(`
+    SELECT
+      p.id, p.number, p.purchase_date, p.total, p.paid, p.remaining,
+      p.payment_method, p.status
+    FROM purchases p
+    WHERE p.supplier_id = ? AND p.status <> 'canceled'
+    ORDER BY p.purchase_date ASC, p.id ASC
+  `).bind(supplierId).all();
+
+  const paymentsResult = await env.DB.prepare(`
+    SELECT id, amount, method, note, created_at, created_by
+    FROM supplier_payments
+    WHERE supplier_id = ?
+    ORDER BY created_at DESC, id DESC
+  `).bind(supplierId).all();
+
+  return json({
+    currency: await currencyValue(env),
+    supplier: {
+      id: supplier.id,
+      name: supplier.name,
+      phone: supplier.phone,
+      note: supplier.note,
+      balance: n(supplier.balance),
+      purchases_count: n(supplier.purchases_count),
+      last_purchase_date: supplier.last_purchase_date || null,
+      created_at: supplier.created_at,
+      updated_at: supplier.updated_at
+    },
+    purchases: rows(purchasesResult).map(item => ({
+      id: item.id,
+      number: item.number,
+      purchase_date: item.purchase_date,
+      total: n(item.total),
+      paid: n(item.paid),
+      remaining: n(item.remaining),
+      payment_method: item.payment_method,
+      status: item.status
+    })),
+    payments: rows(paymentsResult).map(item => ({
+      id: item.id,
+      amount: n(item.amount),
+      method: item.method,
+      note: item.note,
+      created_at: item.created_at,
+      created_by: item.created_by
+    }))
+  });
+}
+
+async function updateSupplier(request, env, id) {
+  const supplierId = Number(id);
+
+  if (!Number.isInteger(supplierId) || supplierId <= 0) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const body = await readJson(request);
+
+  if (!body) return errorResponse("invalid_request", 400);
+
+  const name = String(body.name ?? "").trim();
+
+  if (!name || name.length > 120) {
+    return errorResponse("invalid_name", 400);
+  }
+
+  const phone = String(body.phone ?? "").trim().slice(0, 40);
+  const note = String(body.note ?? "").trim().slice(0, 300);
+  const now = new Date().toISOString();
+
+  const existing = await env.DB.prepare(
+    "SELECT id FROM suppliers WHERE id = ?"
+  ).bind(supplierId).first();
+
+  if (!existing) return errorResponse("not_found", 404);
+
+  await env.DB.prepare(`
+    UPDATE suppliers
+    SET name = ?, phone = ?, note = ?, updated_at = ?
+    WHERE id = ?
+  `).bind(name, phone, note, now, supplierId).run();
+
+  return json({ ok: true, supplier: { id: supplierId, name, phone, note } });
+}
+
+async function deleteSupplier(env, id) {
+  const supplierId = Number(id);
+
+  if (!Number.isInteger(supplierId) || supplierId <= 0) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const existing = await env.DB.prepare(
+    "SELECT id FROM suppliers WHERE id = ?"
+  ).bind(supplierId).first();
+
+  if (!existing) return errorResponse("not_found", 404);
+
+  const used = await env.DB.prepare(
+    "SELECT COUNT(*) AS c FROM purchases WHERE supplier_id = ? AND status <> 'canceled'"
+  ).bind(supplierId).first();
+
+  if (n(used?.c) > 0) return errorResponse("supplier_in_use", 409);
+
+  await env.DB.prepare("DELETE FROM suppliers WHERE id = ?").bind(supplierId).run();
+
+  return json({ ok: true });
+}
+
+async function paySupplier(request, env, currentUser, id) {
+  const supplierId = Number(id);
+
+  if (!Number.isInteger(supplierId) || supplierId <= 0) {
+    return errorResponse("invalid_id", 400);
+  }
+
+  const body = await readJson(request);
+
+  if (!body) return errorResponse("invalid_request", 400);
+
+  const amountRaw = Number(body.amount);
+
+  if (!Number.isFinite(amountRaw) || amountRaw <= 0) {
+    return errorResponse("invalid_amount", 400);
+  }
+
+  const amount = money2(amountRaw);
+  const method = String(body.method || "cash");
+
+  if (!["cash", "transfer"].includes(method)) {
+    return errorResponse("invalid_method", 400);
+  }
+
+  const note = String(body.note ?? "").trim().slice(0, 300);
+
+  const supplier = await env.DB.prepare(
+    "SELECT id FROM suppliers WHERE id = ?"
+  ).bind(supplierId).first();
+
+  if (!supplier) return errorResponse("not_found", 404);
+
+  const openPurchasesResult = await env.DB.prepare(`
+    SELECT id, paid, remaining
+    FROM purchases
+    WHERE supplier_id = ? AND status <> 'canceled' AND remaining > 0
+    ORDER BY purchase_date ASC, id ASC
+  `).bind(supplierId).all();
+
+  const openPurchases = rows(openPurchasesResult);
+  const totalOpen = money2(openPurchases.reduce((sum, item) => sum + n(item.remaining), 0));
+
+  if (amount > totalOpen) {
+    return errorResponse("invalid_amount", 400);
+  }
+
+  const now = new Date().toISOString();
+  const createdBy = String(currentUser?.username ?? "").trim().slice(0, 120);
+
+  let left = amount;
+  const updates = [];
+
+  for (const purchase of openPurchases) {
+    if (left <= 0) break;
+
+    const remaining = n(purchase.remaining);
+    const apply = money2(Math.min(remaining, left));
+    const newRemaining = money2(remaining - apply);
+
+    updates.push(
+      env.DB.prepare(`
+        UPDATE purchases
+        SET remaining = ?, paid = ?, updated_at = ?
+        WHERE id = ?
+      `).bind(newRemaining, money2(n(purchase.paid) + apply), now, purchase.id)
+    );
+
+    left = money2(left - apply);
+  }
+
+  updates.push(
+    env.DB.prepare(`
+      INSERT INTO supplier_payments (supplier_id, amount, method, note, created_at, created_by)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).bind(supplierId, amount, method, note, now, createdBy)
+  );
+
+  await env.DB.batch(updates);
+
+  const balanceResult = await env.DB.prepare(
+    "SELECT COALESCE(SUM(remaining), 0) AS balance FROM purchases WHERE supplier_id = ? AND status <> 'canceled'"
+  ).bind(supplierId).first();
+
+  return json({
+    ok: true,
+    paid: amount,
+    balance: n(balanceResult?.balance)
+  });
+}
+
+async function listSuppliers(request, env, currentUser) {
   const result = await env.DB.prepare(`
     SELECT
       s.id, s.name, s.phone, s.note, s.created_at, s.updated_at,
@@ -1925,6 +3164,7 @@ async function listSuppliers(request, env) {
 
   return json({
     currency: await currencyValue(env),
+    can_edit: currentUser?.role === "manager",
     suppliers: rows(result).map(row => ({
       id: row.id,
       name: row.name,
@@ -2072,72 +3312,6 @@ async function listPurchases(url, env) {
 }
 
 
-async function updateSupplier(request, env, id) {
-  const supplierId = Number(id);
-
-  if (!Number.isInteger(supplierId) || supplierId <= 0) {
-    return errorResponse("invalid_id", 400);
-  }
-
-  const existing = await env.DB.prepare(
-    "SELECT id FROM suppliers WHERE id = ?"
-  ).bind(supplierId).first();
-
-  if (!existing) return errorResponse("not_found", 404);
-
-  const body = await readJson(request);
-  if (!body) return errorResponse("invalid_request", 400);
-
-  const name = body.name == null
-    ? null
-    : String(body.name).trim();
-
-  if (name !== null && (!name || name.length > 120)) {
-    return errorResponse("invalid_name", 400);
-  }
-
-  const phone = body.phone == null ? null : String(body.phone).trim().slice(0, 40);
-  const note = body.note == null ? null : String(body.note).trim().slice(0, 300);
-  const now = new Date().toISOString();
-
-  await env.DB.prepare(`
-    UPDATE suppliers
-    SET name = COALESCE(?, name),
-        phone = COALESCE(?, phone),
-        note = COALESCE(?, note),
-        updated_at = ?
-    WHERE id = ?
-  `).bind(name, phone, note, now, supplierId).run();
-
-  return json({ ok: true, supplier: { id: supplierId } });
-}
-
-async function deleteSupplier(request, env, id) {
-  const supplierId = Number(id);
-
-  if (!Number.isInteger(supplierId) || supplierId <= 0) {
-    return errorResponse("invalid_id", 400);
-  }
-
-  const existing = await env.DB.prepare(
-    "SELECT id FROM suppliers WHERE id = ?"
-  ).bind(supplierId).first();
-
-  if (!existing) return errorResponse("not_found", 404);
-
-  const used = await env.DB.prepare(
-    "SELECT COUNT(*) AS count FROM purchases WHERE supplier_id = ?"
-  ).bind(supplierId).first();
-
-  if (n(used?.count) > 0) {
-    return errorResponse("supplier_in_use", 409);
-  }
-
-  await env.DB.prepare("DELETE FROM suppliers WHERE id = ?").bind(supplierId).run();
-
-  return json({ ok: true });
-}
-
 async function recalcCustomerBalance(env, customerId) {
   const id = Number(customerId);
 
@@ -2157,13 +3331,16 @@ async function blendPermissionAllowed(env, user) {
   if (user.role === "manager") return true;
 
   const row = await env.DB.prepare(`
-    SELECT allowed
-    FROM role_permissions
-    WHERE role = ? AND permission = 'blends.manage'
-  `).bind(user.role).first();
+    SELECT g.allowed
+    FROM user_roles ur
+    JOIN role_grants g ON g.role_id = ur.role_id
+    WHERE ur.user_id = ?
+      AND g.permission = 'blends.manage'
+  `).bind(user.id).first();
 
   return row?.allowed === 1;
 }
+
 
 async function listCustomerBlends(env, customerId) {
   const result = await env.DB.prepare(`
@@ -2454,7 +3631,7 @@ async function getCustomer(env, id) {
   });
 }
 
-async function paySale(request, env, id) {
+async function paySale(request, env, id, currentUser) {
   const body = await readJson(request);
 
   if (!body) return errorResponse("invalid_request", 400);
@@ -2560,6 +3737,20 @@ async function paySale(request, env, id) {
     const updatedCustomer = await env.DB.prepare(
       "SELECT balance FROM customers WHERE id = ?"
     ).bind(sale.customer_id).first();
+
+    await writeAudit(env, currentUser, {
+      action: 'customer.payment',
+      entity: 'sale',
+      entityId: sale.id,
+      details: {
+        amount,
+        method,
+        note,
+        paid: newPaid,
+        remaining: newRemaining,
+        customer_id: sale.customer_id
+      }
+    });
 
     return json({
       ok: true,
@@ -3445,6 +4636,13 @@ async function createReturn(request, env, currentUser) {
     method: refundMethod
   };
 
+  await writeAudit(env, currentUser, {
+    action: 'return.create',
+    entity: 'sale',
+    entityId: saleId,
+    details: { total, refund, reason }
+  });
+
   return json({
     ok: true,
     return: {
@@ -3976,6 +5174,8 @@ async function createSale(request, env, currentUser) {
   const saleId = randomHex(16);
   const now = new Date().toISOString();
 
+  const paymentStatus = remaining > 0 ? "partial" : "paid";
+
   const statements = [
     env.DB.prepare(`
       INSERT INTO sales (
@@ -4001,7 +5201,7 @@ async function createSale(request, env, currentUser) {
       paid,
       remaining,
       paymentMethod,
-      remaining > 0 ? "partial" : "paid",
+      paymentStatus,
       invoiceType
     )
   ];
@@ -4124,15 +5324,25 @@ async function createSale(request, env, currentUser) {
           customer_id, sale_id, amount, method, note, created_at
         )
         VALUES (?, ?, ?, ?, 'دفعة مع الفاتورة', ?)
-      // مسك 2 عنده CHECK (method IN ('cash','transfer')) على customer_payments — مفيهوش 'card'.
-      // فبنكتب 'transfer' للبطاقة هنا بس؛ التمييز الحقيقي كاش/بطاقة محفوظ في
-      // sales.payment_method، و'partial' في sales.payment_status. 'transfer' هنا معناها
-      // «دفع غير نقدي بالبطاقة» مش تحويل بنكي.
-      `).bind(customerId, saleId, paid, paymentMethod === "card" ? "transfer" : "cash", now).run();
+      `).bind(customerId, saleId, paid, paymentMethod, now).run();
     }
 
     await recalcCustomerBalance(env, customerId);
   }
+
+  await writeAudit(env, currentUser, {
+    action: 'sale.create',
+    entity: 'sale',
+    entityId: saleId,
+    details: {
+      total,
+      paid,
+      remaining,
+      payment_status: paymentStatus,
+      payment_method: paymentMethod,
+      customer_id: customerId
+    }
+  });
 
   return json({
     ok: true,
@@ -4144,13 +5354,13 @@ async function createSale(request, env, currentUser) {
       customer_id: customerId,
       paid,
       remaining,
-      payment_status: remaining > 0 ? "partial" : "paid"
+      payment_status: paymentStatus
     }
   });
 }
 
 
-async function createExpense(request, env) {
+async function createExpense(request, env, currentUser) {
   const body = await readJson(request);
 
   if (!body) {
@@ -4160,50 +5370,137 @@ async function createExpense(request, env) {
   const category = String(body.category ?? "").trim();
   const amount = positiveNumber(body.amount);
   const note = String(body.note ?? "").trim();
+  const paymentMethod = String(body.payment_method ?? "cash").trim();
 
   if (!category || !amount) {
     return errorResponse("invalid_expense", 400);
   }
 
+  if (!["cash", "transfer"].includes(paymentMethod)) {
+    return errorResponse("invalid_payment_method", 400);
+  }
+
+  const recordedBy = String(currentUser?.username ?? "").trim().slice(0, 120);
   const now = new Date().toISOString();
 
-  const result = await env.DB.prepare(`
-    INSERT INTO expenses (
-      category, amount, note, created_at
-    )
-    VALUES (?, ?, ?, ?)
-  `).bind(
-    category,
-    amount,
-    note,
-    now
-  ).run();
+  let shiftId = null;
+
+  if (paymentMethod === "cash") {
+    const openShift = await env.DB.prepare(`
+      SELECT id FROM shifts WHERE status = 'open' ORDER BY opened_at DESC LIMIT 1
+    `).first();
+
+    if (!openShift) {
+      return errorResponse("no_open_shift", 409);
+    }
+
+    shiftId = openShift.id;
+  }
+
+  let expenseId;
+
+  try {
+    const result = await env.DB.prepare(`
+      INSERT INTO expenses (
+        category, amount, note, payment_method, recorded_by, created_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).bind(
+      category,
+      amount,
+      note,
+      paymentMethod,
+      recordedBy,
+      now
+    ).run();
+
+    expenseId = Number(result.meta?.last_row_id || 0);
+
+    if (!Number.isInteger(expenseId) || expenseId <= 0) {
+      throw new Error("Expense insert did not return a valid id.");
+    }
+
+    if (paymentMethod === "cash") {
+      await env.DB.prepare(`
+        INSERT INTO drawer_movements (
+          shift_id, kind, amount, reason, reference, user_id, created_at
+        )
+        VALUES (?, 'petty_expense', ?, ?, ?, ?, ?)
+      `).bind(
+        shiftId,
+        amount,
+        note || category,
+        `expense:${expenseId}`,
+        currentUser.id,
+        now
+      ).run();
+    }
+  } catch (error) {
+    console.error("Misk: create expense failed.", error);
+
+    if (expenseId) {
+      try {
+        await env.DB.prepare("DELETE FROM expenses WHERE id = ?").bind(expenseId).run();
+      } catch (cleanupError) {
+        console.error("Misk: expense cleanup failed.", cleanupError);
+      }
+    }
+
+    return errorResponse("expense_failed", 500);
+  }
 
   return json({
     ok: true,
     expense: {
-      id: result.meta.last_row_id,
+      id: expenseId,
       category,
       amount,
       note,
+      payment_method: paymentMethod,
+      recorded_by: recordedBy,
       created_at: now
     }
   });
 }
 
 async function deleteExpense(id, env) {
-  if (!/^\d+$/.test(id)) {
+  if (!/^\d+$/.test(String(id))) {
     return errorResponse("invalid_id", 400);
   }
 
-  const result = await env.DB.prepare(`
-    DELETE FROM expenses
-    WHERE id = ?
-  `).bind(Number(id)).run();
+  const expenseId = Number(id);
 
-  if (!result.meta.changes) {
+  const existing = await env.DB.prepare(`
+    SELECT id, payment_method FROM expenses WHERE id = ? LIMIT 1
+  `).bind(expenseId).first();
+
+  if (!existing) {
     return errorResponse("not_found", 404);
   }
+
+  // لو المصروف كاش وحركة الدرج المرتبطة بيه على وردية مقفولة، امنع الحذف.
+  if (existing.payment_method === "cash") {
+    const movement = await env.DB.prepare(`
+      SELECT dm.id, s.status AS shift_status
+      FROM drawer_movements dm
+      JOIN shifts s ON s.id = dm.shift_id
+      WHERE dm.reference = ?
+      LIMIT 1
+    `).bind(`expense:${expenseId}`).first();
+
+    if (movement && movement.shift_status === "closed") {
+      return errorResponse("shift_closed", 409);
+    }
+  }
+
+  await env.DB.prepare(`
+    DELETE FROM drawer_movements
+    WHERE reference = ?
+  `).bind(`expense:${expenseId}`).run();
+
+  await env.DB.prepare(`
+    DELETE FROM expenses WHERE id = ?
+  `).bind(expenseId).run();
 
   return json({ ok: true });
 }
@@ -5886,35 +7183,65 @@ async function handleApi(request, env) {
     }
   }
 
-  if (pathname === "/api/me" && method === "GET") {
-    const permissionsResult = currentUser.role === "manager"
-      ? await env.DB.prepare(`
-          SELECT DISTINCT permission
-          FROM role_permissions
-        `).all()
-      : await env.DB.prepare(`
-          SELECT permission
-          FROM role_permissions
-          WHERE role = ? AND allowed = 1
-        `).bind(currentUser.role).all();
+if (pathname === "/api/me" && method === "GET") {
+    const roleRow = await env.DB.prepare(`
+      SELECT r.name
+      FROM user_roles ur
+      JOIN roles r ON r.id = ur.role_id
+      WHERE ur.user_id = ?
+    `).bind(currentUser.id).first();
+
+    const permissionsResult = await env.DB.prepare(`
+      SELECT g.permission
+      FROM user_roles ur
+      JOIN role_grants g ON g.role_id = ur.role_id
+      WHERE ur.user_id = ?
+        AND g.allowed = 1
+    `).bind(currentUser.id).all();
 
     const permissions = [
-      ...new Set([
-        ...(permissionsResult.results || []).map(row => row.permission),
-        ...(currentUser.role === "manager" ? ["blends.manage"] : [])
-      ])
+      ...new Set(
+        (permissionsResult.results || []).map(row => row.permission)
+      )
     ];
 
     return json({
       user: {
         id: currentUser.id,
         username: currentUser.username,
-        role: currentUser.role,
+        role: roleRow?.name ?? null,
         must_change_password: currentUser.must_change_password,
         permissions
       }
     });
   }
+
+
+// GET /api/roles
+if (pathname === "/api/roles" && method === "GET") {
+  if (currentUser.role !== "manager") {
+    return errorResponse("forbidden", 403);
+  }
+
+  return listRoles(env);
+}
+
+// POST /api/roles
+if (pathname === "/api/roles" && method === "POST") {
+  return createRole(request, env, currentUser);
+}
+
+// PUT /api/roles/:id
+const roleMatch = pathname.match(/^\/api\/roles\/(\d+)$/);
+
+if (roleMatch && method === "PUT") {
+  return updateRole(request, env, roleMatch[1], currentUser);
+}
+
+// DELETE /api/roles/:id
+if (roleMatch && method === "DELETE") {
+  return deleteRole(env, roleMatch[1], currentUser);
+}
 
 // GET /api/users
 if (pathname === "/api/users" && method === "GET") {
@@ -5936,6 +7263,20 @@ if (pathname === "/api/users" && method === "GET") {
 // POST /api/users
 if (pathname === "/api/users" && method === "POST") {
   return createUser(request, env, currentUser);
+}
+
+// PUT /api/users/:id/role
+const userRoleMatch = pathname.match(
+  /^\/api\/users\/(\d+)\/role$/
+);
+
+if (userRoleMatch && method === "PUT") {
+  return changeUserRole(
+    request,
+    env,
+    userRoleMatch[1],
+    currentUser
+  );
 }
 
 // POST /api/users/:id/password
@@ -5972,15 +7313,15 @@ if (userActiveMatch && method === "POST") {
     /^\/api\/purchases\/\d+\/(receive|cancel)$/.test(pathname) ||
     pathname === "/api/reports" ||
     pathname === "/api/report" ||
-    pathname === "/api/suppliers" ||
-    /^\/api\/suppliers\/\d+$/.test(pathname) ||
+    (method !== "GET" && pathname === "/api/suppliers") ||
+    (method !== "GET" && /^\/api\/suppliers\/\d+(\/pay)?$/.test(pathname)) ||
+    (method !== "GET" && /^\/api\/suppliers\/\d+$/.test(pathname)) ||
     (pathname === "/api/state" && method === "POST") ||
     (method === "DELETE" && (
       /^\/api\/products\/\d+$/.test(pathname) ||
       /^\/api\/expenses\/\d+$/.test(pathname)
     )) ||
     (method === "POST" && /^\/api\/products\/\d+\/status$/.test(pathname)) ||
-    (method === "POST" && pathname === "/api/expenses") ||
     (method === "POST" && pathname === "/api/customers") ||
     (method === "PUT" && /^\/api\/customers\/\d+$/.test(pathname)) ||
     (method === "DELETE" && /^\/api\/customers\/\d+$/.test(pathname));
@@ -6117,11 +7458,43 @@ if (
   }
 
   if (pathname === "/api/suppliers" && method === "GET") {
-    return listSuppliers(request, env);
+    return listSuppliers(request, env, currentUser);
   }
 
   if (pathname === "/api/suppliers" && method === "POST") {
+    if (currentUser.role !== "manager") {
+      return errorResponse("forbidden", 403);
+    }
+
     return createSupplier(request, env);
+  }
+
+  if (/^\/api\/suppliers\/\d+$/.test(pathname) && method === "GET") {
+    return getSupplier(env, pathname.split("/").pop());
+  }
+
+  if (/^\/api\/suppliers\/\d+$/.test(pathname) && method === "PUT") {
+    if (currentUser.role !== "manager") {
+      return errorResponse("forbidden", 403);
+    }
+
+    return updateSupplier(request, env, pathname.split("/").pop());
+  }
+
+  if (/^\/api\/suppliers\/\d+$/.test(pathname) && method === "DELETE") {
+    if (currentUser.role !== "manager") {
+      return errorResponse("forbidden", 403);
+    }
+
+    return deleteSupplier(env, pathname.split("/").pop());
+  }
+
+  if (/^\/api\/suppliers\/\d+\/pay$/.test(pathname) && method === "POST") {
+    if (currentUser.role !== "manager") {
+      return errorResponse("forbidden", 403);
+    }
+
+    return paySupplier(request, env, currentUser, pathname.split("/").slice(-2)[0]);
   }
 
   if (pathname === "/api/customers" && method === "GET") {
@@ -6164,7 +7537,7 @@ if (
   const salePayMatch = pathname.match(/^\/api\/sales\/([A-Za-z0-9-]+)\/pay$/);
 
   if (salePayMatch && method === "POST") {
-    return paySale(request, env, salePayMatch[1]);
+    return paySale(request, env, salePayMatch[1], currentUser);
   }
 
   if (pathname === "/api/purchases" && method === "GET") {
@@ -6233,12 +7606,13 @@ if (
   }
 
   if (pathname === "/api/expenses" && method === "POST") {
-    return createExpense(request, env);
+    return createExpense(request, env, currentUser);
   }
 
   const expenseMatch = pathname.match(/^\/api\/expenses\/(\d+)$/);
 
   if (expenseMatch && method === "DELETE") {
+    if (currentUser.role !== "manager") return errorResponse("forbidden", 403);
     return deleteExpense(expenseMatch[1], env);
   }
 
@@ -6256,6 +7630,39 @@ if (
 ) {
   if (!currentUser) return errorResponse("unauthorized", 401);
   return getCurrentShift(request, env);
+}
+
+if (pathname === "/api/backup/restore" && method === "POST") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  if (currentUser.role !== "manager") return errorResponse("forbidden", 403);
+  return restoreBackup(request, env, currentUser);
+}
+
+if (pathname === "/api/audit" && method === "GET") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  if (currentUser.role !== "manager") return errorResponse("forbidden", 403);
+  return listAudit(url, env);
+}
+
+if (pathname === "/api/notifications" && method === "GET") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  return listNotifications(url, env, currentUser);
+}
+
+if (pathname === "/api/notifications/read" && method === "POST") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  return markNotificationsRead(request, env, currentUser);
+}
+
+if (pathname === "/api/settings/notifications" && method === "GET") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  return getNotificationSettings(env);
+}
+
+if (pathname === "/api/settings/notifications" && method === "PUT") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  if (currentUser.role !== "manager") return errorResponse("forbidden", 403);
+  return updateNotificationSetting(request, env);
 }
 
 const shiftMovementMatch = pathname.match(
@@ -6974,4 +8381,3 @@ export default {
     }
   }
 };
-
