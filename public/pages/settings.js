@@ -1723,7 +1723,8 @@ async function restoreFromFile() {
     if (!response.ok) {
       const messages = {
         confirm_required: 'كلمة التأكيد مش مطابقة.',
-        invalid_backup: 'الملف مش نسخة متوافقة.',
+        invalid_backup: 'الملف مش نسخة متوافقة أو ناقص — ما اتحفظش أي حاجة.',
+        restore_failed: 'الاسترجاع فشل — الداتابيز رجعت لحالتها قبل المحاولة.',
         forbidden: 'الاسترجاع للمدير بس.'
       };
 
@@ -1731,25 +1732,42 @@ async function restoreFromFile() {
       return;
     }
 
-    if (feedback) feedback.textContent = `تم الاسترجاع — ${data.products || 0} صنف. جارٍ إعادة التحميل...`;
+    if (feedback) feedback.textContent = data.full
+      ? 'تم الاسترجاع الكامل. جارٍ إعادة التحميل...'
+      : `تم الاسترجاع — ${data.products || 0} صنف. جارٍ إعادة التحميل...`;
     window.setTimeout(() => window.location.reload(), 900);
   } catch (error) {
     if (feedback) feedback.textContent = 'تعذر الاسترجاع.';
   }
 }
 
-function downloadBackup() {
+async function downloadBackup() {
   const feedback = activeContainer?.querySelector('[data-role="backup-feedback"]');
 
-  if (!hasState(currentState)) {
-    if (feedback) feedback.textContent = 'لا توجد بيانات متاحة لإنشاء نسخة.';
+  if (feedback) feedback.textContent = 'جارٍ تجهيز النسخة...';
+
+  let backup = null;
+
+  try {
+    const response = await fetch('/api/backup/export', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+
+    if (response.ok) backup = await response.json();
+  } catch (error) {
+    backup = null;
+  }
+
+  if (!backup || !backup.tables) {
+    if (feedback) feedback.textContent = 'تعذر إنشاء النسخة الكاملة — جرّب تاني.';
     return;
   }
 
   let objectUrl = null;
 
   try {
-    const content = JSON.stringify(currentState, null, 2);
+    const content = JSON.stringify(backup, null, 2);
     const blob = new Blob([content], {
       type: 'application/json;charset=utf-8'
     });

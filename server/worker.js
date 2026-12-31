@@ -775,6 +775,50 @@ function parseJsonSafe(text) {
   }
 }
 
+/* ===== نسخة احتياطية كاملة: كل جداول بيانات المحل ===== */
+/* الترتيب: الأبناء قبل الآباء عند الحذف، والعكس عند الإدخال */
+const BACKUP_DELETE_ORDER = [
+  'sale_items', 'refunds', 'return_items', 'returns', 'purchases_items_placeholder',
+  'purchase_items', 'purchases', 'supplier_payments', 'customer_payments',
+  'stock_operation_requests', 'stock_movements', 'drawer_movements', 'approvals',
+  'sales', 'shifts', 'expenses', 'product_images', 'products', 'categories',
+  'customer_blends', 'customers', 'suppliers', 'notifications', 'audit_log',
+  'role_permissions', 'role_grants', 'user_roles', 'users', 'roles',
+  'expense_categories', 'settings'
+];
+
+const BACKUP_TABLES = BACKUP_DELETE_ORDER.filter(name => name !== 'purchases_items_placeholder');
+
+const BACKUP_SECRET_COLUMNS = { users: ['password_hash'] };
+
+function cleanBackupRow(table, row) {
+  const skip = BACKUP_SECRET_COLUMNS[table] || [];
+  const out = {};
+
+  for (const [key, value] of Object.entries(row || {})) {
+    if (!skip.includes(key)) out[key] = value;
+  }
+
+  return out;
+}
+
+async function exportBackup(env) {
+  const tables = {};
+
+  for (const table of BACKUP_TABLES) {
+    const result = await env.DB.prepare(`SELECT * FROM ${table}`).all();
+    tables[table] = rows(result).map(row => cleanBackupRow(table, row));
+  }
+
+  return json({
+    ok: true,
+    format: 'misk-backup',
+    version: 2,
+    at: new Date().toISOString(),
+    tables
+  });
+}
+
 /* استرجاع نسخة: مدير · كلمة تأكيد · snapshot قبل الاسترجاع · رفض الملف غير المتوافق */
 async function restoreBackup(request, env, currentUser) {
   const body = await readJson(request);
@@ -793,7 +837,18 @@ async function restoreBackup(request, env, currentUser) {
     return errorResponse("invalid_backup", 400);
   }
 
-  if (
+  const isFullBackup = data.format === "misk-backup" && data.tables && typeof data.tables === "object";
+
+  if (isFullBackup) {
+    const tableNames = Object.keys(data.tables);
+
+    if (!tableNames.length) return errorResponse("invalid_backup", 400);
+
+    for (const name of tableNames) {
+      if (!BACKUP_TABLES.includes(name)) return errorResponse("invalid_backup", 400);
+      if (!Array.isArray(data.tables[name])) return errorResponse("invalid_backup", 400);
+    }
+  } else if (
     !data.settings ||
     typeof data.settings !== "object" ||
     Array.isArray(data.settings) ||
@@ -827,6 +882,75 @@ async function restoreBackup(request, env, currentUser) {
       SELECT id FROM backup_snapshots ORDER BY at DESC LIMIT 5
     )
   `).run();
+
+  if (isFullBackup) {
+    const statements = [];
+
+    /* كلمات السر مش في النسخة — بنحافظ على اللي موجود، واليوزر الجديد بيتقفل لحد ما يغيّر كلمة السر */
+    const existingHashes = new Map();
+
+    try {
+      const currentUsers = await env.DB.prepare('SELECT username, password_hash FROM users').all();
+      for (const row of rows(currentUsers)) {
+        existingHashes.set(String(row.username), String(row.password_hash || ''));
+      }
+    } catch (error) {
+      /* أول تركيب: مفيش جدول مستخدمين بعد */
+    }
+
+    for (const table of BACKUP_DELETE_ORDER) {
+      if (table === 'purchases_items_placeholder') continue;
+      if (!data.tables[table]) continue;
+      statements.push(env.DB.prepare(`DELETE FROM ${table}`));
+    }
+
+    const insertOrder = [...BACKUP_DELETE_ORDER].reverse();
+
+    for (const table of insertOrder) {
+      if (table === 'purchases_items_placeholder') continue;
+
+      const tableRows = data.tables[table];
+      if (!Array.isArray(tableRows)) continue;
+
+      for (const row of tableRows) {
+        if (!row || typeof row !== 'object' || Array.isArray(row)) {
+          return errorResponse("invalid_backup", 400);
+        }
+
+        const keys = Object.keys(row);
+        if (!keys.length) continue;
+
+        const values = keys.map(key => row[key]);
+
+        if (table === 'users' && !keys.includes('password_hash')) {
+          keys.push('password_hash');
+          values.push(existingHashes.get(String(row.username)) || '!locked');
+        }
+
+        const sql = `INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`;
+        statements.push(env.DB.prepare(sql).bind(...values));
+      }
+    }
+
+    try {
+      await env.DB.batch(statements);
+    } catch (error) {
+      return errorResponse("restore_failed", 500);
+    }
+
+    await writeAudit(env, currentUser, {
+      action: "backup.restore",
+      entity: "backup",
+      entityId: restoreId,
+      details: {
+        full: true,
+        tables: Object.keys(data.tables).length,
+        rows: Object.values(data.tables).reduce((sum, list) => sum + (Array.isArray(list) ? list.length : 0), 0)
+      }
+    });
+
+    return json({ ok: true, restore_id: restoreId, full: true });
+  }
 
   const applied = await saveState(
     new Request("https://misk.internal/api/state", {
@@ -8284,6 +8408,12 @@ if (
 ) {
   if (!currentUser) return errorResponse("unauthorized", 401);
   return getLastShift(env);
+}
+
+if (pathname === "/api/backup/export" && method === "GET") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  if (currentUser.role !== "manager") return errorResponse("forbidden", 403);
+  return exportBackup(env);
 }
 
 if (pathname === "/api/backup/restore" && method === "POST") {
