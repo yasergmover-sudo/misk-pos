@@ -3401,3 +3401,37 @@ div.n-deferred-payment > .n-paid-now-head {
     white-space: nowrap;
   }
 }
+
+
+/* ===== [البند ٣] السطر الجديد يتلوّن ثانيتين، وبعدها يرجع طبيعي ===== */
+.sale-page .cl.is-new {
+  animation: cl-new-flash 2s ease-out 1;
+  /* شفاف ثابت — اللون نفسه جاي من الـanimation، عشان بعد الثانيتين ما يفضلش شريط ملون */
+  border-inline-start: 3px solid transparent;
+  padding-inline-start: 6px;
+}
+
+@keyframes cl-new-flash {
+  0% {
+    background: color-mix(in srgb, var(--c1) 18%, var(--surface));
+    border-inline-start-color: var(--c1);
+  }
+
+  70% {
+    background: color-mix(in srgb, var(--c1) 10%, var(--surface));
+    border-inline-start-color: color-mix(in srgb, var(--c1) 60%, transparent);
+  }
+
+  100% {
+    background: transparent;
+    border-inline-start-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sale-page .cl.is-new {
+    animation: none;
+    background: color-mix(in srgb, var(--c1) 8%, var(--surface));
+    border-inline-start-color: color-mix(in srgb, var(--c1) 45%, transparent);
+  }
+}

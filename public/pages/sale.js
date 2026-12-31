@@ -31,6 +31,10 @@ let renderToken = 0;
 let scanBuffer = '';
 let scanLastTime = 0;
 let scanStartTime = 0;
+
+/* [البند ٣] صوت الإضافة/الفشل — WebAudio، مفيش ملفات صوت، وبيتبني أول مرة بس */
+let audioCtx = null;
+let lastSoundAt = 0;
 let mountedContainer = null;
 
 const moneyNumber = value => {
@@ -547,8 +551,10 @@ function renderCartLine(line, index) {
         ? 'خصم الصنف متاح للمدير فقط'
         : '';
 
+  const isNew = String(lastAddedProductId) === String(line.product_id);
+
   return `
-    <div class="cl" data-index="${index}">
+    <div class="cl${isNew ? ' is-new' : ''}" data-index="${index}">
       <div class="cl-row">
         <span class="cl-name">${esc(line.name)} ${sizeText ? `<span class="muted">${sizeText}</span>` : ''}</span>
 
@@ -1283,6 +1289,88 @@ function findBarcode(value) {
   ) || null;
 }
 
+/* [البند ٣] الصوت: نغمة نجاح قصيرة، ونغمتين نازلين للفشل، ومنع تراكم */
+
+function getAudioCtx() {
+  try {
+    if (audioCtx) return audioCtx;
+
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+
+    if (!Ctx) return null;
+
+    audioCtx = new Ctx();
+
+    return audioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function beep(freq, start, duration, gainValue) {
+  const ctx = getAudioCtx();
+
+  if (!ctx) return;
+
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(gainValue, start + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + duration + 0.02);
+}
+
+/* ١٢ مسحة ورا بعض = صوت واحد كل 120ms بالكتير، مفيش طابور نغمات بتوصل متأخرة */
+function soundSlotFree() {
+  const now = performance.now();
+
+  if (now - lastSoundAt < 120) return false;
+
+  lastSoundAt = now;
+
+  return true;
+}
+
+function playAddSound() {
+  if (!soundSlotFree()) return;
+
+  try {
+    const ctx = getAudioCtx();
+
+    if (!ctx) return;
+
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+    beep(880, ctx.currentTime, 0.08, 0.05);
+  } catch {
+    /* الصوت مش حرج */
+  }
+}
+
+function playErrorSound() {
+  if (!soundSlotFree()) return;
+
+  try {
+    const ctx = getAudioCtx();
+
+    if (!ctx) return;
+
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+    beep(300, ctx.currentTime, 0.07, 0.05);
+    beep(200, ctx.currentTime + 0.09, 0.07, 0.05);
+  } catch {
+    /* الصوت مش حرج */
+  }
+}
+
 /* [البند ٢] المؤشر يرجع لخانة البحث بعد كل إضافة أو قفل نافذة */
 
 function focusSearch() {
@@ -1329,6 +1417,7 @@ function processScan(code) {
     messageType = 'error';
     render();
     focusSearch();
+    playErrorSound();
     return;
   }
 
@@ -1414,6 +1503,7 @@ function handleBarcode(value) {
     messageType = 'error';
     render();
     focusSearch();
+    playErrorSound();
     return;
   }
 
@@ -1569,6 +1659,7 @@ function addItem(product, unitKind = 'base') {
         messageType = 'error';
         render();
         focusSearch();
+        playErrorSound();
         return;
       }
 
@@ -1598,6 +1689,7 @@ function addItem(product, unitKind = 'base') {
       lastAddedProductId = product.id;
       render();
       focusSearch();
+      playAddSound();
       return;
     }
 
@@ -1606,6 +1698,7 @@ function addItem(product, unitKind = 'base') {
       messageType = 'error';
       render();
       focusSearch();
+      playErrorSound();
       return;
     }
   }
@@ -1635,6 +1728,7 @@ function addItem(product, unitKind = 'base') {
   }
 
   focusSearch();
+  playAddSound();
 }
 
 /* إضافة زجاجة تركيب */
