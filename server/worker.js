@@ -1781,6 +1781,7 @@ async function getSale(request, env, id) {
     SELECT
       s.id, s.created_at, s.total, s.subtotal, s.cost, s.profit,
       s.discount, s.override, s.customer_id, s.paid, s.remaining,
+      s.line_discount_total,
       c.name AS customer_name, c.phone AS customer_phone
     FROM sales s
     LEFT JOIN customers c ON c.id = s.customer_id
@@ -1792,6 +1793,8 @@ async function getSale(request, env, id) {
   const itemsResult = await env.DB.prepare(`
     SELECT si.id, si.name, si.type, si.qty, si.price, si.cost, si.line_total,
            si.product_id, si.unit_kind, si.factor, si.base_qty,
+           si.discount_mode, si.discount_value,
+           si.line_discount, si.net_line_total, si.size_ml,
            p.unit AS base_unit, p.pack_unit AS pack_unit
     FROM sale_items si
     LEFT JOIN products p ON p.id = si.product_id
@@ -1808,6 +1811,7 @@ async function getSale(request, env, id) {
       cost: sale.cost,
       profit: sale.profit,
       discount: sale.discount,
+      line_discount_total: n(sale.line_discount_total) || 0,
       override: Boolean(sale.override),
       customer_id: sale.customer_id,
       customer_name: sale.customer_name || null,
@@ -1823,6 +1827,11 @@ async function getSale(request, env, id) {
       price: item.price,
       cost: item.cost,
       line_total: item.line_total,
+      discount_mode: item.discount_mode || "amount",
+      discount_value: n(item.discount_value) || 0,
+      line_discount: n(item.line_discount) || 0,
+      net_line_total: n(item.net_line_total) || n(item.line_total),
+      size_ml: item.size_ml == null ? null : n(item.size_ml),
       product_id: item.product_id,
       unit_kind: item.unit_kind || "base",
       factor: n(item.factor) || 1,
