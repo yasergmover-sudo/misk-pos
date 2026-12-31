@@ -65,8 +65,10 @@ export async function openInvoice(saleId, {
 
   const { sale, items } = data;
 
+  const narrow = paperSize === '80mm';
+
   const dialog = document.createElement('dialog');
-  dialog.className = 'invoice-dialog';
+  dialog.className = narrow ? 'invoice-dialog is-80mm' : 'invoice-dialog';
   dialog.dir = 'rtl';
 
   const rows = (items || []).map((item) => `
@@ -111,10 +113,12 @@ export async function openInvoice(saleId, {
               ? netTotal
               : Math.max(0, (Number(item.line_total) || 0) - lineDiscount);
 
+            const qtyText = `${number(item.qty)}${item.unit_label ? ` ${escapeHtml(item.unit_label)}` : ''}`;
+
             return `
               <tr>
-                <td>${escapeHtml(item.name)}</td>
-                <td class="numeric">${number(item.qty)}${item.unit_label ? ` ${escapeHtml(item.unit_label)}` : ''}</td>
+                <td>${escapeHtml(item.name)}${narrow ? `<span class="invoice-line-meta">${qtyText} × ${money(item.price, currency)}</span>` : ''}</td>
+                <td class="numeric">${qtyText}</td>
                 <td class="money">${money(item.price, currency)}</td>
                 <td class="money">${money(displayTotal, currency)}${lineDiscount > 0 ? `<br><small class="invoice-line-discount">خصم ${money(lineDiscount, currency)}</small>` : ''}</td>
               </tr>
@@ -166,7 +170,8 @@ export async function openInvoice(saleId, {
   const pageStyle = document.createElement('style');
   pageStyle.id = 'invoice-page-size';
   pageStyle.textContent = paperSize === '80mm'
-    ? '@media print { @page { size: 80mm auto; margin: 4mm; } }'
+    /* كروم بيتجاهل auto — لازم قيمتين صريحتين */
+    ? '@media print { @page { size: 80mm 297mm; margin: 4mm; } }'
     : '@media print { @page { size: A4; margin: 12mm; } }';
   document.head.append(pageStyle);
 

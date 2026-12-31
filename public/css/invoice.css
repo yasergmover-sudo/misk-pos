@@ -242,3 +242,71 @@ dialog.invoice-dialog::backdrop {
     color: #000;
   }
 }
+
+/* ===== [80mm] تخطيط ضيق للطباعة والعرض على الشاشة ===== */
+.invoice-dialog.is-80mm {
+  width: min(340px, calc(100vw - 24px));
+}
+
+.invoice-dialog.is-80mm .invoice-sheet {
+  gap: 8px;
+  padding: 12px;
+  font-size: 11.5px;
+}
+
+.invoice-dialog.is-80mm .invoice-head {
+  padding-bottom: 8px;
+}
+
+.invoice-dialog.is-80mm .invoice-head h3 {
+  font-size: 14px;
+}
+
+.invoice-dialog.is-80mm .invoice-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+/* عمودين بس: الصنف + الإجمالي. الكمية والسعر تحت اسم الصنف */
+.invoice-dialog.is-80mm .invoice-table th:nth-child(2),
+.invoice-dialog.is-80mm .invoice-table td:nth-child(2),
+.invoice-dialog.is-80mm .invoice-table th:nth-child(3),
+.invoice-dialog.is-80mm .invoice-table td:nth-child(3) {
+  display: none;
+}
+
+.invoice-dialog.is-80mm .invoice-table th,
+.invoice-dialog.is-80mm .invoice-table td {
+  padding: 4px 2px;
+  font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.invoice-line-meta {
+  display: block;
+  margin-top: 2px;
+  color: #555;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.invoice-dialog.is-80mm .invoice-footer {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 10.5px;
+}
+
+@media print {
+  .invoice-dialog.is-80mm,
+  .invoice-dialog.is-80mm .invoice-sheet {
+    width: 100%;
+    max-width: none;
+    padding: 0;
+  }
+
+  .invoice-dialog.is-80mm .invoice-table {
+    width: 100%;
+    table-layout: fixed;
+  }
+}
