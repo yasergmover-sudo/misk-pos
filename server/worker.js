@@ -2790,7 +2790,7 @@ async function createReturn(request, env) {
   });
 }
 
-async function createSale(request, env) {
+async function createSale(request, env, currentUser) {
   const body = await readJson(request);
 
   if (!body || !Array.isArray(body.items) || body.items.length === 0) {
@@ -3100,6 +3100,35 @@ async function createSale(request, env) {
       error: "insufficient_stock",
       problems
     }, 409);
+  }
+
+  // صلاحية سعر السطر: المدير بس هو اللي يقدر يبيع بسعر مختلف عن سعر الصنف.
+  // البند نوعه bottle (تركيبة) مستثنى لأن الكاشير هو اللي بيحدد سعر التركيبة.
+  const canChangePrice = currentUser?.role === "manager";
+
+  if (!canChangePrice) {
+    for (const item of normalizedItems) {
+      if (item.type !== "item") {
+        continue;
+      }
+
+      const product = productMap.get(item.product_id);
+
+      if (!product) {
+        return errorResponse("invalid_product_component", 400);
+      }
+
+      const expectedPrice = item.unit_kind === "pack"
+        ? n(product.pack_price)
+        : n(product.sale_price);
+
+      if (
+        expectedPrice <= 0 ||
+        Math.abs(n(item.price) - expectedPrice) > 0.005
+      ) {
+        return errorResponse("forbidden_price", 403);
+      }
+    }
   }
 
   let subtotal = 0;
@@ -3994,7 +4023,7 @@ if (
   }
 
   if (pathname === "/api/sales" && method === "POST") {
-    return createSale(request, env);
+    return createSale(request, env, currentUser);
   }
 
   if (pathname === "/api/reports" && method === "GET") {
