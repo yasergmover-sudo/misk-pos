@@ -37,6 +37,7 @@ let inputHandler = null;
 let submitHandler = null;
 let keydownHandler = null;
 let themeChangeHandler = null;
+let openTabHandler = null;
 
 let loading = false;
 let loadError = '';
@@ -2432,7 +2433,14 @@ export function mount(container, initialState) {
   activeContainer.addEventListener('submit', submitHandler);
   activeContainer.addEventListener('keydown', keydownHandler);
 
+  openTabHandler = event => {
+    const tabId = event?.detail?.tab;
+    if (!tabId || !activeContainer) return;
+    switchTab(tabId);
+  };
+
   document.addEventListener('misk:themechange', themeChangeHandler);
+  document.addEventListener('misk:opentab', openTabHandler);
 
   render();
 
@@ -2467,6 +2475,10 @@ export function unmount() {
     activeContainer.innerHTML = '';
   }
 
+  if (openTabHandler) {
+    document.removeEventListener('misk:opentab', openTabHandler);
+  }
+
   if (themeChangeHandler) {
     document.removeEventListener('misk:themechange', themeChangeHandler);
   }
@@ -2481,6 +2493,7 @@ export function unmount() {
   submitHandler = null;
   keydownHandler = null;
   themeChangeHandler = null;
+  openTabHandler = null;
 
   loading = false;
   loadError = '';

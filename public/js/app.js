@@ -889,6 +889,15 @@ function openAddUserFromAccountModal() {
   } catch {}
 
   closeAccountModal();
+
+  if (location.hash === '#/settings') {
+    // إحنا جوّه الإعدادات أصلاً — الهاش مش هيتغيّر، فالتبويب يتفتح بالحدث
+    document.dispatchEvent(new CustomEvent('misk:opentab', {
+      detail: { tab: 'people' }
+    }));
+    return;
+  }
+
   location.hash = '#/settings';
 }
 
