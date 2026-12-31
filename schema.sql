@@ -277,6 +277,7 @@ CREATE TABLE IF NOT EXISTS returns (
   total REAL NOT NULL DEFAULT 0 CHECK (total >= 0),
   cost REAL NOT NULL DEFAULT 0 CHECK (cost >= 0),
   reason TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'posted'
     CHECK (status IN ('posted', 'canceled')),
   created_at TEXT NOT NULL,

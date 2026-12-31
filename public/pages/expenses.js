@@ -8,6 +8,7 @@ let state = null;
 let selectedCategory = '';
 let amount = '';
 let note = '';
+let paymentMethod = 'cash';
 let pendingDeleteId = null;
 let busy = false;
 let message = '';
@@ -126,6 +127,28 @@ function render() {
             >
           </label>
 
+          <div class="expenses-field">
+            <span>طريقة الدفع</span>
+            <div class="expenses-payment" role="group" aria-label="طريقة الدفع">
+              <button
+                type="button"
+                class="expenses-payment-option ${paymentMethod === 'cash' ? 'is-active' : ''}"
+                data-action="payment-method"
+                data-method="cash"
+                aria-pressed="${paymentMethod === 'cash' ? 'true' : 'false'}"
+                ${busy ? 'disabled' : ''}
+              >كاش</button>
+              <button
+                type="button"
+                class="expenses-payment-option ${paymentMethod === 'transfer' ? 'is-active' : ''}"
+                data-action="payment-method"
+                data-method="transfer"
+                aria-pressed="${paymentMethod === 'transfer' ? 'true' : 'false'}"
+                ${busy ? 'disabled' : ''}
+              >تحويل</button>
+            </div>
+          </div>
+
           <label class="expenses-field">
             <span>ملاحظة</span>
             <textarea
@@ -177,6 +200,7 @@ function render() {
                 <div class="expenses-row-side">
                   <strong class="expenses-amount">
                     ${money(item.amount)}
+                    <span class="expenses-method">${item.payment_method === 'transfer' ? 'تحويل' : 'كاش'}</span>
                   </strong>
 
                   ${isManager() ? (pendingDeleteId === item.id ? `
@@ -282,20 +306,26 @@ async function addExpense(event) {
       body: JSON.stringify({
         category: selectedCategory,
         amount: parsedAmount,
-        note
+        note,
+        payment_method: paymentMethod
       })
     });
 
-    const result = await readResponse(response);
+    const body = await response.json().catch(() => null);
 
     if (!response.ok) {
+      const code = body?.error;
       throw new Error(
-        result.message || result.error || `HTTP ${response.status}`
+        code === 'no_open_shift' ? 'مفيش وردية مفتوحة — افتح وردية الأول عشان تسجل مصروف كاش.' :
+        code === 'invalid_payment_method' ? 'طريقة الدفع غير صحيحة.' :
+        code === 'invalid_expense' ? 'المبلغ أو النوع غير صحيح.' :
+        `حصل خطأ (${response.status})`
       );
     }
 
     amount = '';
     note = '';
+    paymentMethod = 'cash';
     pendingDeleteId = null;
 
     await reloadState();
@@ -375,6 +405,13 @@ function handleClick(event) {
 
   if (action === 'category') {
     selectedCategory = button.dataset.category;
+    message = '';
+    render();
+    return;
+  }
+
+  if (action === 'payment-method') {
+    paymentMethod = button.dataset.method === 'transfer' ? 'transfer' : 'cash';
     message = '';
     render();
     return;

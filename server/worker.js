@@ -4369,7 +4369,7 @@ async function listReturns(url, env) {
 
   const returnsResult = await env.DB.prepare(`
     SELECT
-      r.id, r.sale_id, r.total, r.cost, r.reason, r.status,
+      r.id, r.sale_id, r.total, r.cost, r.reason, r.note, r.status,
       r.created_at, r.customer_id,
       c.name AS customer_name
     FROM returns r
@@ -4443,6 +4443,7 @@ async function listReturns(url, env) {
         total: n(item.total),
         cost: n(item.cost),
         reason: item.reason,
+        note: item.note || "",
         status: item.status,
         refund: {
           amount: n(refund.amount),
@@ -4453,6 +4454,7 @@ async function listReturns(url, env) {
     })
   });
 }
+
 // صافي سطر البيع: net_line_total لو موجود، وإلا line_total − line_discount، وإلا line_total.
 function saleItemNet(item) {
   if (item == null) return 0;
@@ -4490,6 +4492,8 @@ async function createReturn(request, env, currentUser) {
   if (!reason || reason.length > 300) {
     return errorResponse("invalid_reason", 400);
   }
+
+  const note = String(body.note ?? "").trim().slice(0, 300);
 
   const saleId = body.sale_id.trim();
 
@@ -4662,10 +4666,10 @@ async function createReturn(request, env, currentUser) {
   const statements = [
     env.DB.prepare(`
       INSERT INTO returns (
-        id, sale_id, total, cost, reason, status, created_at
+        id, sale_id, total, cost, reason, note, status, created_at
       )
-      VALUES (?, ?, ?, ?, ?, 'posted', ?)
-    `).bind(returnId, saleId, total, totalCost, reason, now)
+      VALUES (?, ?, ?, ?, ?, ?, 'posted', ?)
+    `).bind(returnId, saleId, total, totalCost, reason, note, now)
   ];
 
   const requiredByProduct = new Map();
@@ -4803,7 +4807,7 @@ async function createReturn(request, env, currentUser) {
     action: 'return.create',
     entity: 'sale',
     entityId: saleId,
-    details: { total, refund, reason }
+    details: { total, refund, reason, note }
   });
 
   return json({
@@ -4814,6 +4818,7 @@ async function createReturn(request, env, currentUser) {
       total,
       cost: totalCost,
       reason,
+      note,
       at: now,
       refund,
       items: lines.map(line => ({
@@ -4826,7 +4831,6 @@ async function createReturn(request, env, currentUser) {
     }
   });
 }
-
 function calculateLineDiscount(lineTotal, discount) {
   const mode = discount?.mode;
   const value = Number(discount?.value);
