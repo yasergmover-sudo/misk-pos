@@ -221,10 +221,11 @@ function productCard(product) {
   const added = String(lastAddedProductId) === String(product.id);
   const name = productName(product);
 
+  const sizeLabel = Number(product.size_ml) > 0
+    ? `${fmt(product.size_ml)} مل`
+    : '';
+
   const metaParts = [];
-  if (Number(product.size_ml) > 0) {
-    metaParts.push(`${fmt(product.size_ml)} مل`);
-  }
   if (String(product.manufacturer || '').trim()) {
     metaParts.push(esc(product.manufacturer));
   }
@@ -267,7 +268,10 @@ function productCard(product) {
 
         <strong class="n-pcard-name">${esc(name)}</strong>
 
-        ${metaLine ? `<span class="n-pcard-meta">${metaLine}</span>` : ''}
+        ${(sizeLabel || metaLine) ? `<span class="n-pcard-meta">
+          ${sizeLabel ? `<span class="n-pcard-size">${sizeLabel}</span>` : ''}
+          ${metaLine ? `<span class="n-pcard-cat">${metaLine}</span>` : ''}
+        </span>` : ''}
 
         <span class="n-pcard-price-row">
           <strong class="n-pcard-price">${fmt(product.sale_price)}</strong>

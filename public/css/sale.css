@@ -3711,3 +3711,67 @@ body:has(.sale-page) .topbar .icon-btn {
   font-size: 13px;
   cursor: pointer;
 }
+
+/* ── بند ١٦: شبكة كروت ثابتة + اسم سطرين محجوزين + الحجم عنصر لوحده ── */
+.n-pgrid {
+  grid-auto-rows: 1fr;
+}
+
+.n-pcard-name {
+  min-height: calc(1.45em * 2);
+}
+
+.n-pcard-meta {
+  min-height: 20px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.n-pcard-size {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.n-pcard-cat {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* الاسم ياخد عرض الكارت كامل عشان سطرين كاملين (كان الكارت جريد: الصورة والاسم في صف واحد
+   فالاسم كان بياخد 58px بس ويتقص) */
+.n-pcard-main {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.n-pcard-thumb {
+  align-self: center;
+}
+
+/* على 1024 الكارت 168px والصورة بتاخد 64 منه، فالاسم كان بياخد 58px ويتقص.
+   تحت 1100px الكارت عمود واحد: الصورة فوق والاسم بياخد عرض الكارت كامل. */
+@media (max-width: 1100px) {
+  .sale-page .n-pcard .n-pcard-main {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .sale-page .n-pcard .n-pcard-thumb {
+    align-self: center;
+    width: 40px;
+    height: 40px;
+  }
+}
