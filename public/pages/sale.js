@@ -1,3 +1,5 @@
+import { plural } from '/js/plural.js';
+
 // public/pages/sale.js
 
 import { parseNum, toLatinDigits } from '/js/number-input.js';
@@ -749,16 +751,6 @@ function refreshStatusPill(t, paid) {
 }
 
 /* [البند ٧] عدّاد الأصناف والقطع — جمع عربي صح: ١ صنف · ٢ صنفين · ٣-١٠ أصناف · ١١+ صنف */
-
-function plural(count, one, two, few, many) {
-  const n = Math.abs(Number(count) || 0);
-
-  if (n === 1) return one;
-  if (n === 2) return two;
-  if (n >= 3 && n <= 10) return few;
-
-  return many;
-}
 
 function cartCountText() {
   const items = Array.isArray(cart) ? cart : [];

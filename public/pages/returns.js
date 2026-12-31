@@ -1,3 +1,5 @@
+import { plural } from '/js/plural.js';
+
 
 'use strict';
 
@@ -471,8 +473,8 @@ function updateInvoiceHeader() {
   const netTotal = salesTotal - returnsTotal;
 
   const headerParts = [
-    `${digits(String(saleRows.length))} فاتورة`,
-    `${digits(String(returnRows.length))} مرتجعات`,
+    `${digits(String(saleRows.length))} ${plural(saleRows.length, 'فاتورة', 'فاتورتان', 'فواتير', 'فاتورة')}`,
+    `${digits(String(returnRows.length))} ${plural(returnRows.length, 'مرتجع', 'مرتجعان', 'مرتجعات', 'مرتجع')}`,
     `إجمالي ${moneyText(salesTotal)}`,
     `صافي ${moneyText(netTotal)} ${escapeHtml(currency)}`
   ];

@@ -1,3 +1,5 @@
+import { plural } from '/js/plural.js';
+
 
 'use strict';
 
@@ -750,7 +752,7 @@ function renderCustomerRow(customer) {
       <td>
         <strong class="customers-name">${escapeHtml(customer.name)}</strong>
         <span class="customers-muted">
-          ${digits(String(customer.sales_count || 0))} فاتورة
+          ${digits(String(customer.sales_count || 0))} ${plural(customer.sales_count || 0, 'فاتورة', 'فاتورتان', 'فواتير', 'فاتورة')}
         </span>
       </td>
       <td>
