@@ -711,6 +711,7 @@ function renderShiftSummary(dialog, summary) {
       <dl class="shift-summary-grid">
         <div><dt>النقدية الافتتاحية</dt><dd>${money(cash.opening_float)}</dd></div>
         <div><dt>مبيعات كاش</dt><dd>${money(summary.cash_sales)}</dd></div>
+        <div><dt>تحصيلات تحويل</dt><dd>${money(summary.transfer_collections ?? 0)}</dd></div>
         <div><dt>مبيعات آجل</dt><dd>${money(summary.credit_sales)}</dd></div>
         <div><dt>مبيعات غير كاش</dt><dd>${money(summary.non_cash_sales)}</dd></div>
         <div><dt>إجمالي مبيعات الوردية</dt><dd>${money(sales.total)}</dd></div>

@@ -82,8 +82,10 @@ const shiftTotal = r2(sum?.sales?.total);
 check('cash + credit + non-cash = the shift sales total',
   r2(cashRow + creditRow + nonCashRow) === shiftTotal,
   { cashRow, creditRow, nonCashRow, shiftTotal });
-check('cash row is the money actually received (100 sale + 50 collection)',
+check('cash row is the cash actually received (100 sale + 50 cash collection)',
   cashRow === 150, { cashRow });
+check('transfer row is zero in this shift', r2(sum?.transfer_collections) === 0,
+  { transfer: sum?.transfer_collections });
 check('credit row is what is still owed (100 − 50) = 50', creditRow === 50, { creditRow });
 check('non-cash row is zero in this shift', nonCashRow === 0, { nonCashRow });
 
@@ -126,5 +128,58 @@ const cardCollect = await call('POST', `/api/sales/${cardSale.json.sale.id}/pay`
 check('cash collection on a card invoice accepted', cardCollect.status === 200, { status: cardCollect.status });
 const afterCard = one(db, `SELECT COALESCE(SUM(amount),0) AS a FROM drawer_movements WHERE kind='cash_in'`);
 check('a cash collection on a card invoice DOES write cash_in', Number(afterCard.a) === 70, afterCard);
+
+  // ===== سيناريو مستقل: تحصيل تحويل على فاتورة آجلة في وردية جديدة =====
+  {
+    const openShift = one(db, "SELECT id, opening_float FROM shifts WHERE status = 'open' ORDER BY opened_at DESC LIMIT 1");
+
+    if (openShift) {
+      const currentRes = await call('GET', '/api/shifts/current', { cookie });
+      const expectedBefore = r2(currentRes.json?.expected_cash ?? 0);
+
+      await call('POST', `/api/shifts/${openShift.id}/close`, {
+        cookie,
+        body: { counted_cash: expectedBefore }
+      });
+    }
+
+    const openRes = await call('POST', '/api/shifts/open', {
+      cookie,
+      body: { opening_float: 0 }
+    });
+
+    const newShiftId = openRes.json?.shift?.id;
+
+    const saleRes = await call('POST', '/api/sales', {
+      cookie,
+      body: {
+        payment_method: 'cash',
+        paid: 0,
+        customer_id: customer,
+        items: [{ type: 'item', product_id: P, price: 60, qty: 1, unit: 'base' }]
+      }
+    });
+
+    const saleId = saleRes.json?.sale?.id;
+
+    await call('POST', `/api/sales/${saleId}/pay`, {
+      cookie,
+      body: { amount: 40, method: 'transfer' }
+    });
+
+    const currentAfter = await call('GET', '/api/shifts/current', { cookie });
+    const expectedForClose = r2(currentAfter.json?.expected_cash ?? 0);
+
+    const closeRes = await call('POST', `/api/shifts/${newShiftId}/close`, {
+      cookie,
+      body: { counted_cash: expectedForClose }
+    });
+
+    const sum2 = closeRes.json?.summary;
+
+    check('transfer_collections = 40', r2(sum2?.transfer_collections) === 40, `transfer_collections=${sum2?.transfer_collections}`);
+    check('cash_sales = 0 (no cash in this shift)', r2(sum2?.cash_sales) === 0, `cash_sales=${sum2?.cash_sales}`);
+    check('expected_cash = 0 (transfer does not affect drawer)', r2(sum2?.cash?.expected) === 0, `expected_cash=${sum2?.cash?.expected}`);
+  }
 
 summary('تحصيل الآجل الكاش والدرج');

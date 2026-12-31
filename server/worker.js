@@ -6262,7 +6262,8 @@ async function buildShiftSummary(env, shift) {
     },
     // تلات سطور بتجمع على إجمالي مبيعات الوردية بالظبط:
     //   مبيعات كاش (المدفوع فعلاً) + مبيعات آجل (المتبقي) + مبيعات غير كاش = الإجمالي
-    cash_sales: cashPaidRaw,
+    cash_sales: cashPaid,
+    transfer_collections: transferCollections,
     credit_sales: money2(n(salesRow?.credit_remaining)),
     non_cash_sales: money2(n(salesRow?.non_cash_total)),
     expected_cash_calc: expectedCash,
