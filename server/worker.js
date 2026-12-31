@@ -789,11 +789,20 @@ const BACKUP_DELETE_ORDER = [
 
 const BACKUP_TABLES = BACKUP_DELETE_ORDER.filter(name => name !== 'purchases_items_placeholder');
 
-const BACKUP_SECRET_COLUMNS = { users: ['password_hash'] };
+const BACKUP_SECRET_COLUMNS = { users: ['password_hash', 'must_change_password'] };
+
+/* أي إعداد اسمه فيه واحد من دول مش بيتصدّر ومش بيتمسح في الاسترجاع */
+const BACKUP_SECRET_KEY_RE = /password|hash|secret|token|key/i;
+
+function isSecretSettingKey(key) {
+  return BACKUP_SECRET_KEY_RE.test(String(key || ''));
+}
 
 function cleanBackupRow(table, row) {
   const skip = BACKUP_SECRET_COLUMNS[table] || [];
   const out = {};
+
+  if (table === 'settings' && isSecretSettingKey(row && row.key)) return null;
 
   for (const [key, value] of Object.entries(row || {})) {
     if (!skip.includes(key)) out[key] = value;
@@ -807,7 +816,9 @@ async function exportBackup(env) {
 
   for (const table of BACKUP_TABLES) {
     const result = await env.DB.prepare(`SELECT * FROM ${table}`).all();
-    tables[table] = rows(result).map(row => cleanBackupRow(table, row));
+    tables[table] = rows(result)
+      .map(row => cleanBackupRow(table, row))
+      .filter(row => row !== null);
   }
 
   return json({
@@ -898,9 +909,30 @@ async function restoreBackup(request, env, currentUser) {
       /* أول تركيب: مفيش جدول مستخدمين بعد */
     }
 
+    /* مفاتيح الإعدادات السرية بتفضل زي ما هي — مش بتتمسح ولا بتترجع من الملف */
+    const secretSettingKeys = [];
+
+    try {
+      const currentSettings = await env.DB.prepare('SELECT key FROM settings').all();
+      for (const row of rows(currentSettings)) {
+        if (isSecretSettingKey(row.key)) secretSettingKeys.push(String(row.key));
+      }
+    } catch (error) {
+      /* مفيش جدول إعدادات */
+    }
+
     for (const table of BACKUP_DELETE_ORDER) {
       if (table === 'purchases_items_placeholder') continue;
       if (!data.tables[table]) continue;
+
+      if (table === 'settings' && secretSettingKeys.length) {
+        const marks = secretSettingKeys.map(() => '?').join(', ');
+        statements.push(
+          env.DB.prepare(`DELETE FROM settings WHERE key NOT IN (${marks})`).bind(...secretSettingKeys)
+        );
+        continue;
+      }
+
       statements.push(env.DB.prepare(`DELETE FROM ${table}`));
     }
 
@@ -917,6 +949,8 @@ async function restoreBackup(request, env, currentUser) {
           return errorResponse("invalid_backup", 400);
         }
 
+        if (table === 'settings' && isSecretSettingKey(row.key)) continue;
+
         const keys = Object.keys(row);
         if (!keys.length) continue;
 
@@ -925,6 +959,11 @@ async function restoreBackup(request, env, currentUser) {
         if (table === 'users' && !keys.includes('password_hash')) {
           keys.push('password_hash');
           values.push(existingHashes.get(String(row.username)) || '!locked');
+        }
+
+        if (table === 'users' && !keys.includes('must_change_password')) {
+          keys.push('must_change_password');
+          values.push(0);
         }
 
         const sql = `INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`;
