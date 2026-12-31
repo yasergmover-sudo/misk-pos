@@ -107,6 +107,7 @@ function invoiceNumber(sale, numbers) {
 
 function paymentLabel(method) {
   return method === 'card' ? 'بطاقة' :
+    method === 'transfer' ? 'بطاقة' :
     method === 'cash' ? 'نقدي' : '—';
 }
 
@@ -122,6 +123,11 @@ function typeLabel(sale) {
 
 function saleDate(sale) {
   return sale.created_at || sale.at;
+}
+
+function shortReturnId(id) {
+  const text = String(id ?? '').trim();
+  return text.slice(0, 8);
 }
 
 function allRows() {
@@ -144,19 +150,22 @@ function allRows() {
       sale => String(sale.id) === String(item.sale_id)
     );
 
+    const shortId = shortReturnId(item.id);
+
     return {
       ...item,
       row_type: 'return',
-      row_id: `return-${item.return_id}`,
-      id: item.return_id,
-      invoice_number: item.return_id,
-      date: item.created_at,
-      amount: number(item.amount),
-      paid_amount: number(item.amount),
-      customer: original?.customer_name || '—',
-      method: item.method,
+      row_id: `return-${item.id}`,
+      id: item.id,
+      invoice_number: shortId,
+      invoice_number_full: item.id,
+      date: item.created_at || item.at,
+      amount: number(item.total),
+      paid_amount: number(item.refund?.amount ?? 0),
+      customer: original?.customer_name || 'عميل نقدي',
+      method: item.refund?.method || '',
       invoice_type: 'return',
-      payment_method: item.method
+      payment_method: item.refund?.method || ''
     };
   });
 
@@ -201,17 +210,43 @@ function selectedSale() {
   ) || null;
 }
 
+function lineNetShare(item, qty) {
+  const sold = Number(item.qty) || 0;
+  if (sold <= 0 || qty <= 0) return 0;
+
+  const netLine = Number.isFinite(Number(item.net_line_total))
+    ? Number(item.net_line_total)
+    : Math.max(0, Number(item.line_total || 0) - Number(item.line_discount || 0));
+
+  return netLine * (qty / sold);
+}
+
 function returnTotal() {
-  let total = 0;
+  const sale = selectedSale();
+  if (!sale) return 0;
+
+  let grossShares = 0;
+  let netLinesAll = 0;
+
+  for (const item of selectedSaleItems) {
+    netLinesAll += lineNetShare(item, Number(item.qty) || 0);
+  }
 
   for (const item of selectedSaleItems) {
     const qty = quantities.get(Number(item.id)) || 0;
     if (qty > 0) {
-      total += qty * number(item.price);
+      grossShares += lineNetShare(item, qty);
     }
   }
 
-  return total;
+  const invoiceDiscount = Math.max(0, Number(sale.discount) || 0);
+  let invoiceShare = 0;
+
+  if (invoiceDiscount > 0 && netLinesAll > 0) {
+    invoiceShare = invoiceDiscount * (grossShares / netLinesAll);
+  }
+
+  return Math.max(0, grossShares - invoiceShare);
 }
 
 function renderFilters() {
@@ -399,16 +434,23 @@ function renderReturnsList() {
 
   return `
     <div class="ir-recent-list">
-      ${returns.map(item => `
-        <article class="ir-recent-item">
-          <div>
-            <strong>مرتجع #${escapeHtml(digits(item.id ?? item.return_id))}</strong>
-            <span>${escapeHtml(dateLabel(item.created_at))}</span>
-          </div>
-          <strong>${moneyText(item.refund?.amount ?? item.amount)} ${escapeHtml(currency)}${refundMethodLabel(item.refund?.method)}</strong>
-          <p>${escapeHtml(item.note || item.reason || '—')}</p>
-        </article>
-      `).join('')}
+      ${returns.map(item => {
+        const fullId = String(item.id ?? item.return_id ?? '');
+        const shortId = shortReturnId(fullId);
+        const refundAmount = Number(item.refund?.amount ?? item.amount ?? 0);
+        const refundMethod = item.refund?.method || '';
+
+        return `
+          <article class="ir-recent-item">
+            <div>
+              <strong title="${escapeHtml(fullId)}">مرتجع #${escapeHtml(digits(shortId))}</strong>
+              <span>${escapeHtml(dateLabel(item.created_at || item.at))}</span>
+            </div>
+            <strong>${moneyText(refundAmount)} ${escapeHtml(currency)}${refundMethodLabel(refundMethod)}</strong>
+            <p>${escapeHtml(item.note || item.reason || '—')}</p>
+          </article>
+        `;
+      }).join('')}
     </div>
   `;
 }
@@ -696,23 +738,43 @@ async function showInvoice(saleId, container) {
             <div><span>المتبقي</span><strong>${moneyText(sale.remaining)} ${escapeHtml(currency)}</strong></div>
           </div>
 
-          <div class="ir-lines-wrap">
-            <table class="ir-lines">
-              <thead><tr>
-                <th>الصنف</th><th>كمية</th><th>السعر</th><th>الإجمالي</th>
-              </tr></thead>
-              <tbody>
-                ${items.map(item => `
-                  <tr>
-                    <td data-label="الصنف">${escapeHtml(item.name)}</td>
-                    <td data-label="كمية">${quantityText(item.qty)}${item.unit_label ? ` ${escapeHtml(item.unit_label)}` : ''}</td>
-                    <td data-label="السعر">${moneyText(item.price)} ${escapeHtml(currency)}</td>
-                    <td data-label="الإجمالي">${moneyText(item.line_total)} ${escapeHtml(currency)}</td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
-          </div>
+          ${(() => {
+            const hasDiscount = items.some(item => Number(item.line_discount) > 0);
+            const total = items.reduce(
+              (sum, item) => sum + (Number(item.net_line_total) || Number(item.line_total) || 0),
+              0
+            );
+            return `
+              <div class="ir-lines-wrap">
+                <table class="ir-lines">
+                  <thead>
+                    <tr>
+                      <th>الصنف</th>
+                      <th>كمية</th>
+                      <th>السعر</th>
+                      ${hasDiscount ? '<th>خصم</th>' : ''}
+                      <th>الإجمالي</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${items.map(item => {
+                      const net = Number(item.net_line_total);
+                      const finalTotal = Number.isFinite(net) ? net : Number(item.line_total) || 0;
+                      return `
+                        <tr>
+                          <td data-label="الصنف">${escapeHtml(item.name)}</td>
+                          <td data-label="كمية">${quantityText(item.qty)}${item.unit_label ? ` ${escapeHtml(item.unit_label)}` : ''}</td>
+                          <td data-label="السعر">${moneyText(item.price)} ${escapeHtml(currency)}</td>
+                          ${hasDiscount ? `<td data-label="خصم">${Number(item.line_discount) > 0 ? `${moneyText(item.line_discount)} ${escapeHtml(currency)}` : '—'}</td>` : ''}
+                          <td data-label="الإجمالي">${moneyText(finalTotal)} ${escapeHtml(currency)}</td>
+                        </tr>
+                      `;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `;
+          })()}
 
           <div class="ir-modal-actions">
             <button type="button" data-print-invoice="${escapeHtml(sale.id)}"
@@ -815,7 +877,17 @@ async function submitReturn(container) {
     if (reasonSelect) reasonSelect.value = '';
     if (noteInput) noteInput.value = '';
 
-    setMessage(container, 'تم تنفيذ المرتجع.', 'success');
+    const refund = body?.return?.refund || {};
+    const refundAmount = Number(refund.amount) || 0;
+    const refundMethod = String(refund.method || '');
+
+    let successText = 'تم تنفيذ المرتجع.';
+    if (refundAmount > 0) {
+      const methodLabel = refundMethod === 'transfer' ? 'على الكارت' : 'كاش';
+      successText = `تم تنفيذ المرتجع — اترد ${moneyText(refundAmount)} ${currency} ${methodLabel}`;
+    }
+
+    setMessage(container, successText, 'success');
   } catch (error) {
     setMessage(container, error.message, 'error');
   } finally {

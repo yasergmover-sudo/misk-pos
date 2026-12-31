@@ -124,4 +124,15 @@ const r2 = v => Math.round(Number(v) * 100) / 100;
   check('٦ مجموع الـrefunds = ١٨٠', r2(refunds.a) === 180, { refunds: refunds.a });
 }
 
+// ── ٧) GET /api/sales/:id بيرجع payment_method (شاشة الفاتورة بتعرضها)
+{
+  const A = addProduct(db, { name: 'عود٧', stock_qty: 20, cost_per_unit: 40, sale_price: 100 });
+  const sale = (await call('POST', '/api/sales', { cookie, body: {
+    items: [{ type: 'item', product_id: A, price: 100, qty: 1, unit: 'base' }],
+    discount: 0, payment_method: 'card' } })).json.sale;
+  const detail = await call('GET', `/api/sales/${sale.id}`, { cookie });
+  check('٧ تفاصيل الفاتورة فيها طريقة الدفع', detail.json?.sale?.payment_method === 'card', { got: detail.json?.sale?.payment_method });
+  check('٧ البند فيه net_line_total', detail.json?.items?.[0]?.net_line_total === 100, { got: detail.json?.items?.[0]?.net_line_total });
+}
+
 summary('Fix 44 — return net refund');
