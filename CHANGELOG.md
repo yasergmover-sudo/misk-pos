@@ -1,0 +1,28 @@
+
+## 2027-01-01 — print settings (shop identity on the receipt)
+- ما اتغير: اسم المحل/التليفون/العنوان/عنوان الإيصال/التذييل/مقاس الورق بقوا يظهروا في الإيصال، والسايدبار وعنوان التاب بقوا ياخدوا اسم المحل.
+- الملفات: `public/pages/returns.js`, `public/pages/dashboard.js`, `public/js/app.js`, `public/js/invoice.js`, `public/css/invoice.css`.
+- اتصلح: `@page size: 80mm auto` (كروم بيتجاهله) — اتحول لـ`80mm 297mm`.
+- اتجرب: فتح الإيصال على الحي، الستة إعدادات ظاهرة، 80mm = 227.04×841.92pt، A4 = 594.96×841.92pt.
+
+## 2027-01-01 — 80mm receipt layout
+- ما اتغير: كلاس `is-80mm`، عمودين (الصنف + الإجمالي)، الكمية×السعر تحت اسم الصنف، التذييل بيلتف.
+- الملفات: `public/js/invoice.js`, `public/css/invoice.css`.
+- اتجرب: ٨ أصناف ٥×٦٠ + ٣×٥٠ = ٤٥٠ بخصم ٥٠ → الإجمالي ٤٠٠، صفحة واحدة ٨٠.١×٢٩٧ مم، التذييل كامل، وA4 فيه عمود الكمية.
+
+## 2027-01-01 — full backup export (v2)
+- ما اتغير: `GET /api/backup/export` بيرجّع ٣٠ جدول بصيغة `misk-backup` v2، ومفاتيح الإعدادات السرية (`admin_password_hash` وأي key فيه password/hash/secret/token/key) مش بتتصدّر وبتفضل زي ما هي عند الاسترجاع، و`password_hash`/`must_change_password` مش في جدول users.
+- الملفات: `server/worker.js`, `public/pages/settings.js`.
+- اتصلح: تسريب `admin_password_hash` في ملف التصدير.
+- اتجرب: تصدير حي ٨٥ كيلو / ٣٠ جدول / ١٣ مفتاح إعدادات / صفر pbkdf2، كاشير 403، ملف تالف 400، دورة استرجاع كاملة رجّعت كل رقم، هاش الأدمن متطابق قبل وبعد.
+
+## 2027-01-01 — tax (migration 039)
+- ما اتغير: أعمدة `tax_rate`/`tax_amount` على `sales` و`returns` بـDEFAULT 0، مفتاح «تفعيل الضريبة» + نسبة، الإيصال بقى ٣ سطور (قبل الضريبة/الضريبة/الإجمالي).
+- الملفات: `server/migrations/039-tax.sql`, `server/worker.js`, `public/pages/settings.js`, `public/pages/sale.js`, `public/js/invoice.js`, `public/css/sale.css`, `public/css/settings.css`.
+- اتجرب: ٣ فواتير قديمة ضريبتها صفر، رفض نسبة ٠/١٠١/سالبة، بيعة ١٠٠ بضريبة ١٤٪ (tax_amount 14, paid 114)، مرتجع رجّع ١١٤ بالضريبة، تقرير المبيعات ١٠٠ قبل الضريبة.
+
+## 2027-01-01 — settings closure (permissions + audit detail)
+- ما اتغير: السايدبار بيفلتر حسب الصلاحية، صفحة «مش مسموح»، رسائل تحقق عربية، سجل المراجعة بقى فيه القيمة القديمة والجديدة.
+- الملفات: `server/worker.js`, `public/js/app.js`, `public/js/router.js`, `public/pages/settings.js`.
+- اتجرب: الثمانية صفحات + الخمس تابات بصفر أخطاء كونسول، كاشير بصلاحية البيع بس شاف ٤ عناصر في السايدبار و«مش مسموح» على الإعدادات، رسالة كلمة السر بقت عربية.
+- لسه مفتوح: `POST /api/expenses` مش متحقق من صلاحية المصروفات (كاشير بصلاحية البيع بس قدر يعمل مصروف لما الوردية مفتوحة)، و`GET /api/suppliers` و`GET /api/customers` بيرجعوا بيانات من غير صلاحية، وإنشاء مستخدم بيقبل `manager`/`cashier` بس فالرتب المخصصة مش بتتعيّن.
