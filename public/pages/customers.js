@@ -1554,13 +1554,13 @@ function payDialogMarkup() {
     body = '<p class="pay-dialog-note">مفيش فواتير عليها باقي</p>';
   } else {
     const saleBlock = st.sales.length === 1
-      ? `<p class="pay-dialog-sale">فاتورة <bdi class="num">${digits(String(st.sales[0].id))}</bdi> — باقي <bdi class="num">${money(st.sales[0].remaining)}</bdi> ${escapeHtml(currency)}</p>`
+      ? `<p class="pay-dialog-sale">فاتورة <bdi class="num">${escapeHtml(invoiceLabel(st.sales[0]))}</bdi> — باقي <bdi class="num">${money(st.sales[0].remaining)}</bdi> ${escapeHtml(currency)}</p>`
       : `<label class="pay-dialog-field">
            <span>الفاتورة</span>
            <select class="pay-dialog-input" data-pay-field="saleId">
              ${st.sales.map(sale => `
                <option value="${escapeHtml(String(sale.id))}" ${String(sale.id) === String(st.saleId) ? 'selected' : ''}>
-                 ${digits(String(sale.id))} — باقي ${money(sale.remaining)} ${escapeHtml(currency)}
+                 ${escapeHtml(invoiceLabel(sale))} — باقي ${money(sale.remaining)} ${escapeHtml(currency)}
                </option>`).join('')}
            </select>
          </label>`;
