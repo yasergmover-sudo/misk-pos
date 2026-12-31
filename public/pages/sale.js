@@ -1,6 +1,6 @@
 // public/pages/sale.js
 
-import { parseNum, toArabicDigits } from '/js/number-input.js';
+import { parseNum, toLatinDigits } from '/js/number-input.js';
 import { isManager, hasPermission } from '/js/role.js';
 import { headline, quantity } from '../js/money.js';
 
@@ -95,10 +95,8 @@ const roundMoney = value =>
 const money = value => `${fmt(value)} ${esc(currency())}`;
 
 function paidValue(total) {
-  if (paymentMode !== 'credit') return roundMoney(total);
-
   const raw = String(paidNow ?? '').trim();
-  if (!raw) return 0;
+  if (!raw) return roundMoney(total);
 
   return roundMoney(Math.min(total, Math.max(0, numInput(raw))));
 }
@@ -156,9 +154,7 @@ function customerOptions() {
   return customers().map(customer => `
     <option value="${esc(customer.id)}"
       ${String(customerId) === String(customer.id) ? 'selected' : ''}>
-      ${esc(customer.name)}${moneyNumber(customer.balance) > 0
-        ? ` — عليه ${fmt(customer.balance)}`
-        : ''}
+      ${esc(customer.name)}
     </option>
   `).join('');
 }
@@ -186,6 +182,31 @@ function stockStatus(product) {
 function productCard(product) {
   const stock = stockStatus(product);
   const added = String(lastAddedProductId) === String(product.id);
+  const name = productName(product);
+
+  const metaParts = [];
+  if (Number(product.size_ml) > 0) {
+    metaParts.push(`${fmt(product.size_ml)} مل`);
+  }
+  if (String(product.manufacturer || '').trim()) {
+    metaParts.push(esc(product.manufacturer));
+  }
+  if (String(product.category || '').trim()) {
+    metaParts.push(esc(product.category));
+  }
+  const metaLine = metaParts.join(' · ');
+
+  const initials = name
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(part => part.charAt(0))
+    .join('') || '؟';
+
+  const thumb = product.image_key && product.rev
+    ? `<span class="n-pcard-thumb"><img src="/img/${encodeURIComponent(product.id)}?v=${encodeURIComponent(product.rev)}" alt="" loading="lazy" width="64" height="64"></span>`
+    : `<span class="n-pcard-thumb n-pcard-thumb--mono" aria-hidden="true">${esc(initials)}</span>`;
 
   return `
     <article class="n-pcard ${added ? 'is-added' : ''}"
@@ -196,34 +217,13 @@ function productCard(product) {
         data-action="add-item"
         data-product-id="${esc(product.id)}"
         data-unit="base"
-        aria-label="إضافة ${esc(productName(product))} للسلة"
-        style="all:unset;display:flex;flex-direction:column;flex:1;min-width:0;cursor:pointer">
+        aria-label="إضافة ${esc(name)} للسلة">
 
-        ${product.image_key && product.rev
-          ? `<span class="n-pcard-thumb"><img src="/img/${encodeURIComponent(product.id)}?v=${encodeURIComponent(product.rev)}" alt="" loading="lazy" width="72" height="72"></span>`
-          : '<span class="n-pcard-thumb"><img src="/icons/product-placeholder.png" alt="" width="72" height="72"></span>'}
+        ${thumb}
 
-        <strong class="n-pcard-name">
-          ${esc(productName(product))}
-        </strong>
+        <strong class="n-pcard-name">${esc(name)}</strong>
 
-        ${Number(product.size_ml) > 0 ? `
-          <span class="n-pcard-meta">
-            الحجم: ${fmt(product.size_ml)} مل
-          </span>
-        ` : ''}
-
-        ${String(product.manufacturer || '').trim() ? `
-          <span class="n-pcard-meta">
-            الشركة المصنعة: ${esc(product.manufacturer)}
-          </span>
-        ` : ''}
-
-        ${String(product.category || '').trim() ? `
-          <span class="n-pcard-meta">
-            الماركة/التصنيف: ${esc(product.category)}
-          </span>
-        ` : ''}
+        ${metaLine ? `<span class="n-pcard-meta">${metaLine}</span>` : ''}
 
         <span class="n-pcard-price-row">
           <strong class="n-pcard-price">${fmt(product.sale_price)}</strong>
@@ -487,125 +487,94 @@ function renderCartLine(line, index) {
     ? line.bottle_size_ml
     : line.size_ml;
 
+  const sizeText = (size != null && Number(size) > 0)
+    ? `· ${fmtQty(size)} مل`
+    : '';
+
+  const isBottle = line.type === 'bottle';
+
+  const product = products().find(p => String(p.id) === String(line.product_id));
+  const st = product ? stockStatus(product) : null;
+  const locChip = isBottle
+    ? '<span class="n-chip">تركيب</span>'
+    : (st ? `<span class="n-chip ${st.className}">${esc(st.label)}</span>` : '');
+
+  const discountValue = String(line.discount_value ?? 0);
+  const discountMode = line.discount_mode === 'percent' ? 'percent' : 'amount';
+
   return `
-    <article class="n-cart-line">
-      <div class="n-cart-line-head">
-        <strong class="n-cart-line-name">
+    <div class="cl" data-index="${index}">
+      <div class="cl-top">
+        <span class="cl-name">
           ${esc(line.name)}
-          ${line.type === 'bottle'
-            ? '<span class="n-chip">تركيب</span>'
-            : ''}
-        </strong>
-
-        <button type="button"
-          class="n-cart-remove"
-          data-action="remove"
-          data-index="${index}"
-          aria-label="حذف ${esc(line.name)}">
-          ×
-        </button>
+          ${sizeText ? `<span class="muted" style="font-weight:500">${sizeText}</span>` : ''}
+        </span>
+        <button type="button" class="cl-x" data-action="remove" data-index="${index}" title="حذف">✕</button>
       </div>
 
-      <div class="n-cart-line-meta">
-        ${size != null && Number(size) > 0
-          ? `<span>الحجم: ${fmtQty(size)} مل</span>`
-          : ''}
-        ${line.unit_label ? `<span>${esc(line.unit_label)}</span>` : ''}
-      </div>
+      ${locChip ? `<div class="cl-loc">${locChip}</div>` : ''}
 
-      <div class="n-cart-line-bottom">
-        <div class="n-qty">
-          <button type="button"
-            data-action="qty-down"
-            data-index="${index}"
-            aria-label="تقليل الكمية">−</button>
-
-          <input type="text"
-            inputmode="decimal"
-            dir="ltr"
-            data-field="cart-qty"
-            data-index="${index}"
-            value="${fmtQty(line.qty)}"
-            aria-label="كمية ${esc(line.name)}">
-
-          <button type="button"
-            data-action="qty-up"
-            data-index="${index}"
-            aria-label="زيادة الكمية">+</button>
+      <div class="cl-bot">
+        <div class="qty-ctl">
+          <button type="button" data-action="qty-down" data-index="${index}" aria-label="تقليل">−</button>
+          <input type="text" inputmode="decimal" dir="ltr"
+            data-field="cart-qty" data-index="${index}"
+            value="${fmtQty(line.qty)}" aria-label="الكمية">
+          <button type="button" data-action="qty-up" data-index="${index}" aria-label="زيادة">+</button>
+          <span class="muted" style="font-size:12px">${esc(line.unit_label || '')}</span>
         </div>
-
-        <strong class="n-cart-line-total">
-          ${money(lineTotal)}
-        </strong>
+        <span class="cl-amt">${money(lineTotal)}</span>
       </div>
 
-      <div class="n-cart-line-meta">
-        <label>
-          السعر
-          <input type="text"
-            inputmode="decimal"
-            dir="ltr"
-            data-field="cart-price"
-            data-index="${index}"
-            value="${esc(String(line.price))}"
-            aria-label="سعر ${esc(line.name)}">
-        </label>
+      <div class="cl-bot cl-fields">
+        <span class="cl-line row" style="gap:6px">
+          <span class="muted" style="font-size:12.5px">السعر</span>
+          <input type="text" inputmode="decimal" dir="ltr"
+            data-field="cart-price" data-index="${index}"
+            value="${esc(String(line.price))}" class="input" aria-label="السعر">
+        </span>
+        <span class="cl-line row" style="gap:6px">
+          <span class="muted" style="font-size:12.5px">خصم صنف</span>
+          <input type="text" inputmode="decimal" dir="ltr"
+            data-field="cart-discount-value" data-index="${index}"
+            value="${esc(discountValue)}" class="input" aria-label="خصم الصنف">
+        </span>
+        <select class="input cl-batch"
+          data-field="cart-discount-mode" data-index="${index}" aria-label="نوع الخصم">
+          <option value="amount" ${discountMode === 'amount' ? 'selected' : ''}>مبلغ</option>
+          <option value="percent" ${discountMode === 'percent' ? 'selected' : ''}>نسبة</option>
+        </select>
       </div>
-
-      <section class="sale-discount-block">
-        <div class="sale-discount-heading">
-          <strong>خصم الصنف</strong>
-        </div>
-
-        <div class="sale-discount-controls">
-          <select data-field="cart-discount-mode"
-            data-index="${index}"
-            class="sale-select"
-            aria-label="نوع خصم ${esc(line.name)}">
-            <option value="amount"
-              ${(line.discount_mode || 'amount') === 'amount' ? 'selected' : ''}>
-              مبلغ
-            </option>
-            <option value="percent"
-              ${line.discount_mode === 'percent' ? 'selected' : ''}>
-              نسبة مئوية
-            </option>
-          </select>
-
-          <input type="text"
-            data-field="cart-discount-value"
-            data-index="${index}"
-            inputmode="decimal"
-            dir="ltr"
-            class="sale-input"
-            value="${esc(toArabicDigits(String(line.discount_value || 0)))}"
-            aria-label="قيمة خصم ${esc(line.name)}">
-        </div>
-      </section>
-    </article>
+    </div>
   `;
 }
 
-/* قائمة سطور الفاتورة */
-
 function renderCartList() {
-  if (!cart.length) {
+  const items = Array.isArray(cart) ? cart : [];
+
+  if (!items.length) {
     return `
-      <div class="n-empty">
-        <img src="/icons/cart.webp" alt="" width="24" height="24">
-        <h3 class="n-empty-title">الفاتورة فارغة</h3>
-        <p class="n-empty-description">
-          اختر صنفًا من اللوحة المقابلة لإضافته للفاتورة.
-        </p>
+      <div class="pos-empty">
+        <div class="pos-empty-ico" aria-hidden="true">
+          <img src="/icons/cart.webp" alt="" width="40" height="40">
+        </div>
+        <div class="pos-empty-t">الفاتورة فارغة</div>
+        <div class="pos-empty-s">اختر صنفًا من اللوحة المقابلة لإضافته للفاتورة.</div>
+        <ol class="pos-empty-steps">
+          <li>اضغط على الصنف من اللوحة المقابلة</li>
+          <li>عدّل الكمية أو الخصم لو محتاج</li>
+          <li>اضغط «حفظ الفاتورة» (F2)</li>
+        </ol>
+        <div class="pos-empty-keys">
+          <span><b>F2</b> حفظ</span>
+          <span><b>F3</b> تفريغ</span>
+          <span><b>F4</b> باركود</span>
+        </div>
       </div>
     `;
   }
 
-  return `
-    <div class="n-cart-list">
-      ${cart.map(renderCartLine).join('')}
-    </div>
-  `;
+  return items.map(renderCartLine).join('');
 }
 
 /* خصم الفاتورة */
@@ -636,7 +605,7 @@ function renderDiscount() {
           inputmode="decimal"
           dir="ltr"
           class="sale-input"
-          value="${esc(toArabicDigits(String(discountValue)))}"
+          value="${esc(toLatinDigits(String(discountValue)))}"
           aria-label="قيمة الخصم">
       </div>
     </section>
@@ -647,39 +616,54 @@ function renderDiscount() {
 
 function renderTotals() {
   const t = totals();
+  const cartItems = Array.isArray(cart) ? cart : [];
+  const hasItems = cartItems.length > 0;
+
+  if (!hasItems) {
+    return '';
+  }
+
+  const hasDiscount = Number(t.discount) > 0;
+  const manager = isManager();
+
+  const beforeRow = hasDiscount ? `
+    <div class="t-row">
+      <span>قبل الخصم</span>
+      <span class="v" data-total="before">${money(t.before)}</span>
+    </div>
+  ` : '';
+
+  const discountRow = hasDiscount ? `
+    <div class="t-row">
+      <span>الخصم</span>
+      <span class="v" data-total="discount">${money(t.discount)}</span>
+    </div>
+  ` : '';
+
+  const costRow = manager ? `
+    <div class="t-row">
+      <span>التكلفة</span>
+      <span class="v" data-total="cost">${money(t.cost)}</span>
+    </div>
+  ` : '';
+
+  const profitRow = manager ? `
+    <div class="t-row">
+      <span>الربح</span>
+      <span class="v" data-total="profit">${money(t.profit)}</span>
+    </div>
+  ` : '';
 
   return `
-    <section class="n-totals">
-      <div class="n-sum-list">
-        <div class="n-sum-row">
-          <span>قبل الخصم</span>
-          <strong data-total="before">${money(t.before)}</strong>
-        </div>
-
-        <div class="n-sum-row">
-          <span>الخصم</span>
-          <strong data-total="discount">${money(t.discount)}</strong>
-        </div>
-
-        ${isManager() ? `
-          <div class="n-sum-row">
-            <span>التكلفة</span>
-            <strong data-total="cost">${money(t.cost)}</strong>
-          </div>
-
-          <div class="n-sum-row">
-            <span>الربح</span>
-            <strong data-total="profit">${money(t.profit)}</strong>
-          </div>
-        ` : ''}
-
-        <div class="n-sum-row n-grand">
+    <section class="totals">
+        ${beforeRow}
+        ${discountRow}
+        ${costRow}
+        ${profitRow}
+        <div class="t-row grand">
           <span>الصافي</span>
-          <strong data-total="total">${money(t.total)}</strong>
+          <span class="v" data-total="total">${money(t.total)}</span>
         </div>
-      </div>
-
-      ${paymentMode === 'credit' ? renderDeferredPayment(t) : ''}
     </section>
   `;
 }
@@ -706,11 +690,16 @@ function renderDeferredPayment(t) {
   const paid = paidValue(t.total);
   const remaining = roundMoney(Math.max(0, t.total - paid));
 
+  const cid = String(customerId || '').trim();
+  const customer = cid ? customers().find(c => String(c.id) === cid) : null;
+  const customerBalance = customer ? Number(customer.balance || 0) : 0;
+  const showDebt = customer && remaining > 0;
+
   return `
     <div class="n-deferred-payment">
       <div class="n-paid-now-head">
         <label class="n-paid-now-label" for="sale-paid-now">
-          مدفوع الآن
+          المدفوع
         </label>
 
         <input id="sale-paid-now"
@@ -719,7 +708,7 @@ function renderDeferredPayment(t) {
           inputmode="decimal"
           dir="ltr"
           data-field="paid-now"
-          value="${esc(toArabicDigits(String(paidNow)))}"
+          value="${esc(toLatinDigits(String(paidNow || paid)))}"
           placeholder="٠">
       </div>
 
@@ -740,11 +729,59 @@ function renderDeferredPayment(t) {
       </div>
 
       <div class="n-sum-row">
-        <span>الباقي على العميل</span>
+        <span>الباقي</span>
         <strong data-total="remaining">${money(remaining)}</strong>
       </div>
+
+      ${showDebt ? `
+        <div class="n-sum-row n-customer-debt">
+          <span>عليه</span>
+          <strong data-total="customer-debt">${money(customerBalance)} → ${money(customerBalance + remaining)}</strong>
+        </div>
+      ` : ''}
     </div>
   `;
+}
+
+/* سطر «عليه» بيتحدّث لايف مع خانة المدفوع من غير إعادة رسم الشاشة */
+
+function refreshCustomerDebtRow(t, paid) {
+  if (!root) return;
+
+  const cid = String(customerId || '').trim();
+  const customer = cid ? customers().find(c => String(c.id) === cid) : null;
+  const left = roundMoney(Math.max(0, t.total - paid));
+  const row = root.querySelector('.n-sum-row.n-customer-debt');
+
+  if (customer && left > 0) {
+    const balance = Number(customer.balance || 0);
+    const text = `${money(balance)} → ${money(balance + left)}`;
+
+    if (row) {
+      const value = row.querySelector('[data-total="customer-debt"]');
+      if (value) value.textContent = text;
+      return;
+    }
+
+    const host = root.querySelector('.n-deferred-payment');
+    if (!host) return;
+
+    const created = document.createElement('div');
+    created.className = 'n-sum-row n-customer-debt';
+
+    const label = document.createElement('span');
+    label.textContent = 'عليه';
+
+    const value = document.createElement('strong');
+    value.dataset.total = 'customer-debt';
+    value.textContent = text;
+
+    created.append(label, value);
+    host.appendChild(created);
+    return;
+  }
+
+  if (row) row.remove();
 }
 
 /* رسائل المخزون */
@@ -883,9 +920,7 @@ function renderCartHead() {
           <span>العميل</span>
           <select data-field="customer"
             aria-label="العميل">
-            <option value="">${paymentMode === 'credit'
-              ? 'اختر العميل'
-              : 'عميل نقدي / اختر عميلًا'}</option>
+            <option value="">عميل نقدي / اختر عميلًا</option>
             ${customerOptions()}
           </select>
         </label>
@@ -896,7 +931,7 @@ function renderCartHead() {
             data-mode="cash"
             aria-pressed="${paymentMode === 'cash'}"
             class="${paymentMode === 'cash' ? 'active' : ''}">
-            مدفوع
+            كاش
           </button>
 
           <button type="button"
@@ -907,21 +942,9 @@ function renderCartHead() {
             بطاقة
           </button>
 
-          <button type="button"
-            data-action="pay-mode"
-            data-mode="credit"
-            aria-pressed="${paymentMode === 'credit'}"
-            class="${paymentMode === 'credit' ? 'active' : ''}">
-            آجل
-          </button>
         </div>
       </div>
 
-      ${paymentMode === 'credit' && !customers().length ? `
-        <p class="sale-message sale-message-warning">
-          لا يوجد عملاء مسجلون. أضف عميلًا من صفحة العملاء أولًا.
-        </p>
-      ` : ''}
     </header>
   `;
 }
@@ -944,6 +967,7 @@ function renderCartPanel() {
       <div class="n-cart-bottom">
         ${renderDiscount()}
         ${renderTotals()}
+        ${renderDeferredPayment(totals())}
       </div>
 
       <footer class="n-cart-actions">
@@ -1409,9 +1433,7 @@ function buildPayload() {
     payload.customer_id = Number(customerId);
   }
 
-  if (paymentMode === 'credit') {
-    payload.paid = paidValue(t.total);
-  }
+  payload.paid = paidValue(t.total);
 
   return payload;
 }
@@ -1516,8 +1538,10 @@ async function submitSale(override = false) {
     return;
   }
 
-  if (paymentMode === 'credit' && !customerId) {
-    message = 'اختر العميل للبيع الآجل.';
+  const liveTotal = totals();
+
+  if (paidValue(liveTotal.total) < liveTotal.total && !String(customerId || '').trim()) {
+    message = 'اختر العميل — الباقي هيتسجل عليه مديونية.';
     messageType = 'error';
     render();
     return;
@@ -1665,7 +1689,7 @@ async function handleClick(event) {
   if (action === 'pay-mode') {
     const selectedMode = button.dataset.mode;
 
-    paymentMode = ['cash', 'card', 'credit'].includes(selectedMode)
+    paymentMode = ['cash', 'card'].includes(selectedMode)
       ? selectedMode
       : 'cash';
 
@@ -1798,16 +1822,16 @@ async function handleClick(event) {
       oil ? String(oil.product_id) : '';
 
     root.querySelector('[data-field="oil-grams"]').value =
-      toArabicDigits(String(oil?.grams ?? 0));
+      toLatinDigits(String(oil?.grams ?? 0));
 
     root.querySelector('[data-field="bottle"]').value =
       blend.bottle_id == null ? '' : String(blend.bottle_id);
 
     root.querySelector('[data-field="alcohol-grams"]').value =
-      toArabicDigits(String(blend.alcohol_g ?? 0));
+      toLatinDigits(String(blend.alcohol_g ?? 0));
 
     root.querySelector('[data-field="bottle-price"]').value =
-      toArabicDigits(String(blend.sale_price ?? 0));
+      toLatinDigits(String(blend.sale_price ?? 0));
 
     message = 'تم تحميل التركيبة.';
     messageType = 'success';
@@ -2072,6 +2096,8 @@ function handleInput(event) {
       );
     }
 
+    refreshCustomerDebtRow(t, paid);
+
     return;
   }
 
@@ -2177,7 +2203,7 @@ async function handleChange(event) {
       );
 
       if (priceInput && config.bottle) {
-        priceInput.value = toArabicDigits(
+        priceInput.value = toLatinDigits(
           String(moneyNumber(config.bottle.sale_price))
         );
       }

@@ -2079,3 +2079,487 @@
   max-width: 100%;
   box-sizing: border-box;
 }
+
+/* ============================================================
+   BRIEF 10 — عربة الفاتورة: نفس السيراميك بالحرف
+   كل القواعد بـ .sale-page prefix (sale.css بيتحمّل بعد design-system.css)
+   الألوان: مسك (دهبي/بيج).
+   ============================================================ */
+
+/* ---------- سطر العربة ---------- */
+.sale-page .cl {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--mis-radius-field, 10px);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sale-page .cl-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.sale-page .cl-name {
+  font-weight: 700;
+  font-size: var(--mis-type-2, 14px);
+  line-height: 1.4;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sale-page .cl-name .muted {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.sale-page .cl-x {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: var(--mis-type-2, 14px);
+  padding: 0 3px;
+  line-height: 1;
+  flex: 0 0 auto;
+  border-radius: var(--mis-r-sm, 8px);
+  transition: color var(--mis-dur-fast, 150ms) var(--mis-ease, ease);
+}
+.sale-page .cl-x:hover {
+  color: var(--danger);
+}
+
+/* شيب الحالة */
+.sale-page .cl-loc {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: -2px;
+}
+
+/* الصف السفلي */
+.sale-page .cl-bot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* التحكم في الكمية */
+.sale-page .qty-ctl {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.sale-page .qty-ctl button {
+  width: 27px;
+  height: 27px;
+  border-radius: var(--mis-r-sm, 8px);
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 800;
+  font-size: var(--mis-type-2, 14px);
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color var(--mis-dur-fast, 150ms) var(--mis-ease, ease),
+              color var(--mis-dur-fast, 150ms) var(--mis-ease, ease);
+}
+.sale-page .qty-ctl button:hover {
+  border-color: var(--c1);
+  color: var(--c1);
+}
+
+.sale-page .qty-ctl input {
+  width: 64px;
+  text-align: center;
+  padding: 5px 6px;
+  font-size: var(--mis-type-2, 14px);
+  font-weight: 700;
+  border: 1px solid var(--border);
+  border-radius: var(--mis-r-sm, 8px);
+  background: var(--surface);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.sale-page .qty-ctl input:focus {
+  border-color: var(--c1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c1) 14%, transparent);
+}
+
+.sale-page .qty-ctl .muted {
+  color: var(--text-muted);
+  font-size: var(--mis-type-1, 12px);
+}
+
+/* المبلغ */
+.sale-page .cl-amt {
+  font-weight: 800;
+  font-size: var(--mis-type-3, 17px);
+  color: var(--c1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* السعر + خصم الصنف */
+.sale-page .cl-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sale-page .cl-line input {
+  width: 56px;
+  text-align: center;
+  padding: 5px;
+  font-size: var(--mis-type-1, 12px);
+  border: 1px solid var(--border);
+  border-radius: var(--mis-r-sm, 8px);
+  background: var(--surface);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.sale-page .cl-line input:focus {
+  border-color: var(--c1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c1) 14%, transparent);
+}
+.sale-page .cl-line .muted {
+  color: var(--text-muted);
+  font-size: var(--mis-type-1, 12px);
+  white-space: nowrap;
+}
+
+.sale-page .cl-batch {
+  width: auto;
+  min-width: 90px;
+  max-width: 140px;
+  margin: 0;
+  padding: 5px 8px;
+  font-size: var(--mis-type-1, 12px);
+  border: 1px solid var(--border);
+  border-radius: var(--mis-r-sm, 8px);
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* ---------- المجاميع ---------- */
+.sale-page .totals {
+  border-top: 1px dashed var(--border);
+  margin-top: 14px;
+  padding-top: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.sale-page .t-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--mis-type-2, 14px);
+  color: var(--text);
+}
+.sale-page .t-row .v {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.sale-page .t-row.grand {
+  font-size: var(--mis-type-4, 22px);
+  font-weight: 800;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+.sale-page .t-row.grand .v {
+  background: var(--brand-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ---------- الحالة الفاضية ---------- */
+.sale-page .pos-empty {
+  border: 1px dashed var(--border);
+  border-radius: var(--mis-radius-card, 14px);
+  padding: 14px 16px;
+  text-align: center;
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.sale-page .pos-empty-ico {
+  font-size: var(--mis-type-5, 28px);
+  line-height: 1;
+  margin-bottom: 6px;
+  opacity: .85;
+}
+.sale-page .pos-empty-ico img {
+  display: inline-block;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.sale-page .pos-empty-t {
+  font-size: var(--mis-type-2, 14px);
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+
+.sale-page .pos-empty-s {
+  font-size: var(--mis-type-1, 12px);
+  color: var(--text-muted);
+  margin-bottom: 9px;
+}
+
+.sale-page .pos-empty-steps {
+  margin: 0 auto 10px;
+  padding-inline-start: 18px;
+  text-align: start;
+  display: inline-block;
+  font-size: var(--mis-type-1, 12px);
+  line-height: 1.9;
+  color: var(--text-muted);
+}
+
+.sale-page .pos-empty-keys {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+  font-size: var(--mis-type-1, 12px);
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  color: var(--text-muted);
+}
+.sale-page .pos-empty-keys b {
+  color: var(--c1);
+  font-weight: 800;
+}
+
+@media (max-width: 768px) {
+  .sale-page .cl {
+    padding: 9px 11px;
+    gap: 6px;
+  }
+  .sale-page .qty-ctl input {
+    width: 56px;
+  }
+  .sale-page .cl-line input {
+    width: 48px;
+  }
+  .sale-page .cl-amt {
+    font-size: var(--mis-type-2, 14px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sale-page .cl-x,
+  .sale-page .qty-ctl button {
+    transition: none;
+  }
+}
+
+/* ============================================================
+   BRIEF 10-ب — الصف الرابع (السعر + خصم الصنف + نوع الخصم)
+   سطر واحد على 1440، سطرين بالكتير على 390.
+   ============================================================ */
+
+.sale-page .cl-bot.cl-fields {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.sale-page .cl-bot.cl-fields .cl-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+
+.sale-page .cl-bot.cl-fields .cl-line .muted {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.sale-page .cl-bot.cl-fields .cl-line input {
+  height: 30px;
+  padding: 4px 6px;
+  font-size: 12.5px;
+  line-height: 1;
+  border: 1px solid var(--border);
+  border-radius: var(--mis-r-sm, 8px);
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.sale-page .cl-bot.cl-fields .cl-line input:focus {
+  border-color: var(--c1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c1) 14%, transparent);
+}
+
+.sale-page .cl-bot.cl-fields .cl-line:first-child input {
+  width: 58px;
+}
+.sale-page .cl-bot.cl-fields .cl-line:nth-child(2) input {
+  width: 52px;
+}
+
+.sale-page .cl-bot.cl-fields .cl-batch {
+  flex: 0 0 auto;
+  width: 78px;
+  min-width: 78px;
+  max-width: 78px;
+  height: 30px;
+  margin: 0;
+  padding: 4px 6px;
+  font-size: 12.5px;
+  line-height: 1;
+  border: 1px solid var(--border);
+  border-radius: var(--mis-r-sm, 8px);
+  background: var(--surface);
+  color: var(--text);
+}
+
+@media (max-width: 390px) {
+  .sale-page .cl-bot.cl-fields {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .sale-page .cl-bot.cl-fields .cl-line:first-child input {
+    width: 54px;
+  }
+  .sale-page .cl-bot.cl-fields .cl-line:nth-child(2) input {
+    width: 48px;
+  }
+  .sale-page .cl-bot.cl-fields .cl-batch {
+    width: 72px;
+    min-width: 72px;
+    max-width: 72px;
+  }
+}
+
+/* ============================================================
+   BRIEF 10-ج — تقليص حقول سطر العربة (الكارت ~157px بدل 184)
+   القاعدة العامة في design-system بتفرض min-height:44px على
+   أي input. الـspecificity هنا (.sale-page .cl-bot input) أعلى
+   من .input، فمش محتاج !important — لو لسه الـ44px هي اللي
+   كاسبة بعد التركيب، هستخدم !important على min-height بس.
+   ============================================================ */
+
+/* (1) الصف الرابع: السعر + خصم الصنف + نوع الخصم */
+.sale-page .cl-bot.cl-fields input,
+.sale-page .cl-bot.cl-fields .cl-batch {
+  min-height: 30px;
+  height: 30px;
+  padding: 4px 6px;
+  font-size: 12.5px;
+  line-height: 1;
+}
+
+/* (2) صف الكمية: input الكمية بس — أزرار −/+ تفضل 27px */
+.sale-page .qty-ctl input {
+  min-height: 30px;
+  height: 30px;
+  padding: 4px 6px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+/* (3) على الموبايل: هدف اللمس 40px للاتنين */
+@media (max-width: 768px) {
+  .sale-page .cl-bot.cl-fields input,
+  .sale-page .cl-bot.cl-fields .cl-batch,
+  .sale-page .qty-ctl input {
+    min-height: 40px;
+    height: 40px;
+    padding: 6px 8px;
+  }
+}
+
+/* احتياطي: لو .input في design-system بتكسب بـspecificity أو ترتيب،
+   شيل الـ min-height بس بـ !important (الاستخدام الوحيد المسموح). */
+.sale-page .qty-ctl input,
+.sale-page .cl-bot.cl-fields input,
+.sale-page .cl-bot.cl-fields .cl-batch {
+  min-height: 30px !important;
+}
+
+@media (max-width: 768px) {
+  .sale-page .qty-ctl input,
+  .sale-page .cl-bot.cl-fields input,
+  .sale-page .cl-bot.cl-fields .cl-batch {
+    min-height: 40px !important;
+  }
+}
+
+/* ============================================================
+   BRIEF 12 — سطر «عليه» (مديونية العميل)
+   صف زي .n-sum-row بس بلون تحذيري هادي.
+   ============================================================ */
+
+.sale-page .n-sum-row.n-customer-debt {
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+  margin-top: 4px;
+  color: var(--tone-warn-ink, var(--warning));
+}
+
+.sale-page .n-sum-row.n-customer-debt span {
+  color: var(--tone-warn-ink, var(--warning));
+  font-weight: 700;
+}
+
+.sale-page .n-sum-row.n-customer-debt strong {
+  color: var(--tone-warn-ink, var(--warning));
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ============================================================
+   فاصل واضح قبل الرقم: شيب المخزون «متاح 1» واسم العميل «— عليه 1,110»
+   المسافة في النص موجودة (U+0020) بس خط Cairo بيرسمها ضيقة على 12px،
+   فبنوسّعها بـword-spacing بدل ما نغيّر النص نفسه.
+   ============================================================ */
+
+.sale-page .n-chip {
+  word-spacing: 2px;
+}
+
+/* الرقم بيتلفّ في <bdi class="num"> فالمسافة اللي قبله بتنطبق على حد الـinline-block
+   وتبان ملزوقة — الهامش ده بيرجّع الفاصل اللي العين شايفاه. */
+.sale-page .n-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sale-page .n-cart-customer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sale-page .n-cart-customer select {
+  width: 100%;
+  max-width: none;
+}

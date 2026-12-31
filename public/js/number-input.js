@@ -41,7 +41,7 @@ export function formatQty(value) {
     .replace(/(\.\d*?)0+$/, "$1")
     .replace(/\.$/, "");
 
-  return toArabicDigits(formatted);
+  return toLatinDigits(formatted);
 }
 
 export function initNumberInputs(root = document) {
@@ -74,13 +74,13 @@ export function initNumberInputs(root = document) {
     if (originalValue !== "") {
       input.value = isQuantity
         ? formatQty(originalValue)
-        : toArabicDigits(originalValue);
+        : toLatinDigits(originalValue);
     }
 
     input.addEventListener("input", () => {
       const cursor = input.selectionStart;
       const original = input.value;
-      const formatted = toArabicDigits(toLatinDigits(original));
+      const formatted = toLatinDigits(original);
 
       if (formatted !== original) {
         const offset = original.length - (cursor ?? original.length);

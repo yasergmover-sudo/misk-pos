@@ -3007,7 +3007,7 @@ async function listSales(url, env) {
     SELECT
       s.id, s.created_at, s.total, s.cost, s.profit, s.discount,
       s.customer_id, s.paid, s.remaining,
-      s.payment_method, s.invoice_type, s.invoice_no,
+      s.payment_method, s.payment_status, s.invoice_type, s.invoice_no,
       c.name AS customer_name
     FROM sales s
     LEFT JOIN customers c ON c.id = s.customer_id
@@ -3088,6 +3088,7 @@ async function listSales(url, env) {
       paid: n(sale.paid),
       remaining: n(sale.remaining),
       payment_method: sale.payment_method || "cash",
+      payment_status: sale.payment_status || "paid",
       invoice_type: sale.invoice_type || "sale",
       invoice_no: sale.invoice_no == null ? null : Number(sale.invoice_no),
       items: itemsBySale.get(sale.id) || []
@@ -3982,9 +3983,9 @@ async function createSale(request, env, currentUser) {
         line_discount_total,
         cost, profit, discount, override,
         customer_id, paid, remaining,
-        payment_method, invoice_type, invoice_no
+        payment_method, payment_status, invoice_type, invoice_no
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
         (SELECT COALESCE(MAX(invoice_no), 0) + 1 FROM sales))
     `).bind(
       saleId,
@@ -4000,6 +4001,7 @@ async function createSale(request, env, currentUser) {
       paid,
       remaining,
       paymentMethod,
+      remaining > 0 ? "partial" : "paid",
       invoiceType
     )
   ];
@@ -4121,8 +4123,12 @@ async function createSale(request, env, currentUser) {
         INSERT INTO customer_payments (
           customer_id, sale_id, amount, method, note, created_at
         )
-        VALUES (?, ?, ?, 'cash', 'دفعة مع الفاتورة', ?)
-      `).bind(customerId, saleId, paid, now).run();
+        VALUES (?, ?, ?, ?, 'دفعة مع الفاتورة', ?)
+      // مسك 2 عنده CHECK (method IN ('cash','transfer')) على customer_payments — مفيهوش 'card'.
+      // فبنكتب 'transfer' للبطاقة هنا بس؛ التمييز الحقيقي كاش/بطاقة محفوظ في
+      // sales.payment_method، و'partial' في sales.payment_status. 'transfer' هنا معناها
+      // «دفع غير نقدي بالبطاقة» مش تحويل بنكي.
+      `).bind(customerId, saleId, paid, paymentMethod === "card" ? "transfer" : "cash", now).run();
     }
 
     await recalcCustomerBalance(env, customerId);
@@ -4137,7 +4143,8 @@ async function createSale(request, env, currentUser) {
       profit,
       customer_id: customerId,
       paid,
-      remaining
+      remaining,
+      payment_status: remaining > 0 ? "partial" : "paid"
     }
   });
 }
@@ -6967,3 +6974,4 @@ export default {
     }
   }
 };
+
