@@ -39,6 +39,7 @@ let lastSoundAt = 0;
 /* [البند ٤] تراجع بدل تأكيد — حذف سطر أو تفريغ الفاتورة يرجعوا بشريط «تراجع» ٧ ثواني */
 let undoAction = null;
 let undoTimer = null;
+let clearConfirm = false;
 let mountedContainer = null;
 
 const moneyNumber = value => {
@@ -1081,7 +1082,31 @@ function showUndo(action) {
   }, 7000);
 }
 
+function renderConfirmBar() {
+  return `
+    <div class="sale-undo sale-confirm" role="alert">
+      <span class="sale-undo-text">متأكد من تفريغ الفاتورة كلها؟</span>
+      <span class="sale-confirm-actions">
+        <button type="button"
+          class="sale-undo-btn sale-confirm-danger"
+          data-action="clear-confirm"
+          aria-label="تفريغ الفاتورة">
+          تفريغ
+        </button>
+        <button type="button"
+          class="sale-undo-btn"
+          data-action="clear-cancel"
+          aria-label="إلغاء">
+          إلغاء
+        </button>
+      </span>
+    </div>
+  `;
+}
+
 function renderUndoBar() {
+  if (clearConfirm) return renderConfirmBar();
+
   if (!undoAction) return '';
 
   const label = undoAction.kind === 'line'
@@ -1975,6 +2000,7 @@ function clearSale() {
   messageType = 'error';
 
   clearUndo();
+  clearConfirm = false;
   render();
 }
 
@@ -2137,6 +2163,7 @@ async function submitSale(override = false) {
 
     await reloadState();
     clearUndo();
+    clearConfirm = false;
     render();
 
     const barcodeField = root?.querySelector('[data-field="barcode"]');
@@ -2425,6 +2452,22 @@ async function handleClick(event) {
   if (action === 'clear') {
     if (busy) return;
 
+    /* [البند ٤] تفريغ الفاتورة كلها بسؤال أول — «متأكد؟» جوه البانل، مش dialog */
+    if (!cart.length) return;
+
+    clearUndo();
+    clearConfirm = true;
+    message = '';
+    messageType = 'error';
+    render();
+    return;
+  }
+
+  if (action === 'clear-confirm') {
+    if (busy) return;
+
+    clearConfirm = false;
+
     if (cart.length > 0) {
       showUndo({
         kind: 'clear',
@@ -2446,6 +2489,12 @@ async function handleClick(event) {
     message = '';
     messageType = 'error';
 
+    render();
+    return;
+  }
+
+  if (action === 'clear-cancel') {
+    clearConfirm = false;
     render();
     return;
   }
@@ -2779,8 +2828,12 @@ function handleKeydown(event) {
 
   if (event.key === 'F3') {
     event.preventDefault();
+
+    if (busy || !cart.length) return;
+
     clearUndo();
-    clearSale();
+    clearConfirm = true;
+    render();
     return;
   }
 
@@ -2929,6 +2982,7 @@ export function unmount() {
   document.removeEventListener('keydown', handleScanKeydown, true);
   resetScanBuffer();
   clearUndo();
+  clearConfirm = false;
 
   root = null;
   mountedContainer = null;

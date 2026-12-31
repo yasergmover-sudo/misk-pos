@@ -3488,3 +3488,83 @@ div.n-deferred-payment > .n-paid-now-head {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+
+/* [البند ٤] سؤال تفريغ الفاتورة — جوه البانل، مش dialog */
+.sale-confirm {
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  border-top-color: var(--danger);
+}
+
+.sale-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.sale-confirm-danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  font-weight: 800;
+}
+
+/* ===== [البند ٥] كل هدف لمس في شاشة البيع ≥ 44×44 =====
+   القياس على 1440×900 لقى ٩ أهداف أصغر: أزرار −/+ الكمية (27×27)، خانة الكمية (64×30)،
+   شرائح «صنف جاهز/زجاجة تركيب» (34px)، «كاش/بطاقة» (31px)، «حذف السطر» (40px)،
+   و«المبلغ بالضبط» (40px). القواعد دي بتكسب على اللي قبلها بالـspecificity والترتيب. */
+.sale-page .qty-ctl button {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  flex: 0 0 44px;
+}
+
+.sale-page .qty-ctl input {
+  width: 48px;
+  min-width: 48px;
+  height: 44px;
+  min-height: 44px !important;
+  padding: 0 4px;
+}
+
+.sale-page .n-mode-switch button {
+  min-height: 44px;
+  padding-block: 0;
+}
+
+.sale-page .n-payment-switch button {
+  min-height: 44px;
+  padding-block: 0;
+}
+
+.sale-page .cl-remove {
+  height: 44px;
+  min-height: 44px;
+  padding-block: 0;
+}
+
+.sale-page .n-exact-payment {
+  height: 44px;
+  min-height: 44px;
+  padding-block: 0;
+}
+
+/* شرائح النوع جوه الشريط: تفضل في سطر واحد على 1024 */
+@media (max-width: 1100px) {
+  .sale-page .n-mode-switch button {
+    font-size: 12px;
+    padding-inline: 10px;
+  }
+}
+
+/* جرس الإشعارات في الشريط العلوي 38×38 — على شاشة البيع بس بيتكبر لـ44×44.
+   (مش جوه .sale-page، فهو عنصر في الشِل، والـ:has بتخلي التغيير مقصور على شاشة البيع) */
+body:has(.sale-page) .topbar-bell,
+body:has(.sale-page) .topbar .icon-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
