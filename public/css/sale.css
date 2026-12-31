@@ -3775,3 +3775,63 @@ body:has(.sale-page) .topbar .icon-btn {
     height: 40px;
   }
 }
+
+/* ===== [البند ١٧] سطر الخصم: لون ونص مختلفين، والمبلغ بإشارة سالب ===== */
+.sale-page .totals .t-row.is-discount {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.sale-page .totals .t-row.is-discount .v {
+  color: #b45309;
+  font-weight: 700;
+}
+
+
+/* ===== [بند ١٧] البلوك المضغوط: الخصم ظاهر، التكلفة والربح بس مخفيين ===== */
+@media (max-height: 940px) {
+  .sale-page .totals .t-row:has([data-total="before"]),
+  .sale-page .totals .t-row.is-discount {
+    display: flex !important;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .sale-page .totals .t-row.n-status-row,
+  .sale-page .totals .t-row.n-status-row .n-status-pill {
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+
+  .sale-page .totals {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    flex-wrap: nowrap;
+    gap: 2px;
+  }
+}
+
+/* فوق 940px: كل سطر في سطر لوحده */
+@media (min-height: 941px) {
+  .sale-page .totals {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 2px;
+  }
+
+  .sale-page .totals .t-row {
+    display: flex !important;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .sale-page .totals .t-row.n-status-row {
+    align-items: center;
+  }
+}

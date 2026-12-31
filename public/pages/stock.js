@@ -707,7 +707,7 @@ function renderProductIdentity(product) {
           : '<img src="/icons/product-placeholder.png" alt="" width="40" height="40">'}
       </span>
       <span class="stock-product-copy">
-        <strong class="stock-product-name">${escapeHtml(product.name || 'بدون اسم')}</strong>
+        <strong class="stock-product-name">${escapeHtml(product.name || 'بدون اسم').replace(/ (\S+)$/, '\u00a0$1')}</strong>
         <span class="stock-product-category">${escapeHtml(product.category || 'بدون تصنيف')}${String(product.manufacturer || '').trim() ? ` · ${escapeHtml(product.manufacturer)}` : ''}</span>
       </span>
     </div>

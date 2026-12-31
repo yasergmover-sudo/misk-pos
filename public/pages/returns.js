@@ -450,7 +450,7 @@ function renderReturnsList() {
               <strong title="${escapeHtml(fullId)}">مرتجع #${escapeHtml(digits(shortId))}</strong>
               <span>${escapeHtml(dateLabel(item.created_at || item.at))}</span>
             </div>
-            <strong>${moneyText(refundAmount)} ${escapeHtml(currency)}${refundMethodLabel(refundMethod)}</strong>
+            <strong class="is-return">مرتجع <bdi class="num">${moneyText(refundAmount)}</bdi> ${escapeHtml(currency)}${refundMethodLabel(refundMethod)}</strong>
             <p>${escapeHtml(item.note || item.reason || '—')}</p>
           </article>
         `;
@@ -533,7 +533,7 @@ function render(container) {
 
         <div class="ir-return-footer">
           <p>إجمالي المرتجع:
-            <strong data-return-total>${moneyText(returnTotal())}</strong>
+            <strong class="is-return" data-return-total>مرتجع <bdi class="num">${moneyText(returnTotal())}</bdi></strong>
             ${escapeHtml(currency)}
           </p>
           <button type="button" data-submit-return>تنفيذ المرتجع</button>

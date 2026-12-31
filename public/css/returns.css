@@ -224,3 +224,14 @@
     max-width: 110px;
   }
 }
+
+/* ===== [البند ١٧] المرتجع: لون ونص مختلفين ===== */
+.ir-page .ir-recent-item strong.is-return {
+  color: #7c3aed;
+  font-weight: 600;
+}
+
+.ir-page .ir-return-panel .is-return {
+  color: #7c3aed;
+  font-weight: 600;
+}

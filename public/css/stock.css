@@ -1431,3 +1431,8 @@
 .stock-table .col-expiry { width: 12%; }
 .stock-table .col-name { width: 24%; }
 .stock-table th { white-space: nowrap; }
+
+/* ===== [بند ١٦ v6] اسم الصنف: الرقم والوحدة ما يتفصلوش ===== */
+.stock-page .stock-product-name {
+  text-wrap: balance;
+}

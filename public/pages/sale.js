@@ -790,9 +790,9 @@ function renderTotals() {
   ` : '';
 
   const discountRow = hasDiscount ? `
-    <div class="t-row">
+    <div class="t-row is-discount">
       <span>الخصم</span>
-      <span class="v" data-total="discount">${money(t.discount)}</span>
+      <span class="v" data-total="discount"><bdi class="num">−${money(t.discount)}</bdi></span>
     </div>
   ` : '';
 
@@ -2207,7 +2207,8 @@ async function submitSale(override = false) {
     const barcodeField = root?.querySelector('[data-field="barcode"]');
 
     if (barcodeField && barcodeField.offsetParent !== null) {
-      barcodeField.focus();
+      /* preventScroll: الفوكس ما يزحلقش الصفحة بعد الحفظ */
+      barcodeField.focus({ preventScroll: true });
     }
 
   } catch (error) {
@@ -2567,10 +2568,41 @@ async function handleClick(event) {
 
 /* تحديث المجاميع أثناء الكتابة */
 
+function syncDiscountRows(t) {
+  const totalsEl = root.querySelector('.totals');
+  if (!totalsEl) return;
+  const hasDiscount = Number(t.discount) > 0;
+  let beforeRow = totalsEl.querySelector('.t-row [data-total="before"]')?.closest('.t-row');
+  let discountRow = totalsEl.querySelector('.t-row.is-discount [data-total="discount"]')?.closest('.t-row');
+  if (hasDiscount) {
+    if (!beforeRow) {
+      beforeRow = document.createElement('div');
+      beforeRow.className = 't-row';
+      beforeRow.innerHTML = '<span>\u0642\u0628\u0644 \u0627\u0644\u062e\u0635\u0645</span><span class="v" data-total="before"></span>';
+    }
+    if (!discountRow) {
+      discountRow = document.createElement('div');
+      discountRow.className = 't-row is-discount';
+      discountRow.innerHTML = '<span>\u0627\u0644\u062e\u0635\u0645</span><span class="v" data-total="discount"></span>';
+    }
+    const firstRow = totalsEl.querySelector('.t-row');
+    if (!beforeRow.isConnected) totalsEl.insertBefore(beforeRow, firstRow);
+    if (!discountRow.isConnected) totalsEl.insertBefore(discountRow, firstRow);
+    beforeRow.querySelector('[data-total="before"]').innerHTML = `<bdi class="num">${money(t.before)}</bdi>`;
+    discountRow.querySelector('[data-total="discount"]').innerHTML = `<bdi class="num">\u2212${money(t.discount)}</bdi>`;
+  } else {
+    beforeRow?.remove();
+    discountRow?.remove();
+  }
+
+}
+
 function refreshLiveSummary() {
   if (!root) return;
 
   const t = totals();
+
+  syncDiscountRows(t);
 
   const values = {
     before: t.before,
@@ -2584,7 +2616,13 @@ function refreshLiveSummary() {
     const element = root.querySelector(`[data-total="${key}"]`);
 
     if (element) {
-      element.textContent = money(value);
+      if (key === 'discount') {
+        element.innerHTML = `<bdi class="num">\u2212${money(value)}</bdi>`;
+      } else if (key === 'before') {
+        element.innerHTML = `<bdi class="num">${money(value)}</bdi>`;
+      } else {
+        element.textContent = money(value);
+      }
     }
   });
 
