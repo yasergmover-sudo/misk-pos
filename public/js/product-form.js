@@ -57,8 +57,18 @@
     const body = await res.json().catch(() => null);
     if (!res.ok) {
       const code = body?.error?.code || body?.code || body?.error;
-      const message = body?.error?.message || body?.message
-        || (code === 'invalid_product' ? 'بيانات المنتج غير صحيحة' : `حصل خطأ (${res.status})`);
+
+      const messages = {
+        invalid_product: 'بيانات المنتج غير صحيحة',
+        duplicate_product_code: 'الكود مستخدم بالفعل',
+        duplicate_product_barcode: 'الباركود مستخدم بالفعل'
+      };
+
+      const message = body?.error?.message ||
+        body?.message ||
+        messages[code] ||
+        `حصل خطأ (${res.status})`;
+
       throw new Error(message);
     }
     if (!body) throw new Error('رد غير متوقع من السيرفر');

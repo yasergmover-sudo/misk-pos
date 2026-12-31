@@ -725,6 +725,9 @@ function renderMenu(product) {
         data-stock-menu="${id}"
         hidden
       >
+        <button type="button" data-stock-action="edit" data-product-id="${id}">
+          تعديل صنف
+        </button>
         <button type="button" data-stock-action="details" data-product-id="${id}">
           تفاصيل وحركة
         </button>
@@ -2094,6 +2097,11 @@ function attachEvents(container) {
 
       closeMenu();
 
+      if (actionType === 'edit') {
+        window.ProductForm.open(product);
+        return;
+      }
+
       if (actionType === 'tester') {
         openTesterDialog(product);
         return;
@@ -2123,7 +2131,7 @@ function attachEvents(container) {
     }
 
     if (event.target.closest('[data-stock-add]')) {
-      goToProducts();
+      window.ProductForm.open(null);
       return;
     }
 
