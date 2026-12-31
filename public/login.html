@@ -9,162 +9,151 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/css/fonts.css">
-  <link rel="stylesheet" href="/css/fonts-misk.css?v=1">
-<style>
-
-:root{color-scheme:dark}
-*{box-sizing:border-box;margin:0;padding:0}
-body{
-  min-height:100vh;min-height:100dvh;display:grid;place-items:center;
-  padding:24px 20px;font-family:Cairo,system-ui,sans-serif;color:#FBF9FF;
-  background:
-    radial-gradient(ellipse 70% 55% at 50% 38%,rgba(108,59,255,.34),transparent 70%),
-    linear-gradient(160deg,#21183A 0%,#171225 45%,#08060E 100%);
-  background-color:#171225;
-}
-.pattern{
-  position:fixed;inset:0;width:100%;height:100%;pointer-events:none;
-  -webkit-mask-image:radial-gradient(ellipse at center,rgba(255,255,255,.25) 10%,#fff 80%);
-          mask-image:radial-gradient(ellipse at center,rgba(255,255,255,.25) 10%,#fff 80%);
-}
-.frame{position:fixed;top:calc(14px + env(safe-area-inset-top));bottom:calc(14px + env(safe-area-inset-bottom));left:calc(14px + env(safe-area-inset-left));right:calc(14px + env(safe-area-inset-right));border:1px solid rgba(217,182,92,.35);pointer-events:none}
-.frame::after{content:"";position:absolute;inset:5px;border:1px solid rgba(217,182,92,.14)}
-
-main{position:relative;width:100%;max-width:400px;display:flex;flex-direction:column;align-items:center}
-h1{width:min(240px,60%,30dvh,30vh);min-width:150px;line-height:0;margin-bottom:22px}
-h1 svg,h1 img.hero-logo{width:100%;height:auto;display:block}
-
-.card{
-  width:100%;margin-top:8px;padding:24px;border-radius:22px;
-  background:rgba(23,18,37,.86);
-  border:1px solid rgba(243,220,160,.22);
-  -webkit-backdrop-filter:blur(16px) saturate(140%);backdrop-filter:blur(16px) saturate(140%);
-  box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08);
-}
-@supports ((-webkit-backdrop-filter:blur(16px)) or (backdrop-filter:blur(16px))){
-  .card{background:rgba(255,255,255,.06)}
-}
-label{display:block;font-weight:700;font-size:.95rem;margin-bottom:8px}
-.field+.field,label+label{margin-top:0}
-.field{margin-bottom:16px}
-.field{position:relative}
-input{
-  width:100%;height:52px;padding:0 64px;border-radius:13px;
-  border:1px solid rgba(243,220,160,.28);background:rgba(8,6,14,.55);
-  color:#fff;font:400 1rem Cairo,system-ui,sans-serif;text-align:start;outline:none;
-}
-input::placeholder{color:#A59DBA}
-input:focus{border-color:#E7C878;box-shadow:0 0 0 3px rgba(217,182,92,.45)}
-input[aria-invalid="true"]{border-color:#FF8A98}
-.toggle{min-height:44px;
-  position:absolute;left:6px;top:6px;height:40px;min-width:52px;
-  border:0;border-radius:9px;background:transparent;color:#F3DCA0;
-  font:700 .8rem Cairo,system-ui,sans-serif;cursor:pointer;
-}
-.error{min-height:30px;padding-top:4px;color:#FF9CA8;font-size:.88rem;text-align:center}
-.submit{
-  width:100%;height:52px;border:0;border-radius:13px;cursor:pointer;
-  display:flex;align-items:center;justify-content:center;gap:10px;
-  font:800 1.05rem Cairo,system-ui,sans-serif;color:#1D1406;
-  background:linear-gradient(135deg,#F7E7B0,#D9B65C 40%,#C2943C 70%,#F3DCA0);
-  transition:filter .2s,transform .1s;
-}
-.submit:hover{filter:brightness(1.08)}
-.submit:active{transform:translateY(1px)}
-.submit:disabled{cursor:wait;filter:saturate(.7) brightness(.9)}
-button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.spinner{width:18px;height:18px;border-radius:50%;border:2px solid rgba(29,20,6,.3);border-top-color:#1D1406;animation:spin .7s linear infinite;display:none}
-.loading .spinner{display:block}
-footer{margin-top:16px;font-size:.78rem;color:#A59DBA;text-align:center}
-
-.shake{animation:shake .35s}
-@keyframes spin{to{transform:rotate(360deg)}}
-@keyframes shake{25%{transform:translateX(7px)}50%{transform:translateX(-6px)}75%{transform:translateX(3px)}}
-@media (max-width:480px){.frame{inset:8px}.card{padding:20px 18px}h1{width:180px;margin-bottom:16px}}
-@media (max-height:520px){h1{min-width:0;width:min(200px,34vh);margin-bottom:12px}.frame{inset:6px}}
-@media (prefers-reduced-motion:reduce){.shake{animation:none}.spinner{animation-duration:2s}}
-</style>
-  <link rel="stylesheet" href="/css/design-tokens.css?v=1">
-  <link rel="stylesheet" href="/css/misk-ui.css?v=1" id="misk-ui-css">
+  <link rel="stylesheet" href="/css/misk-login.css">
 </head>
-<body>
+<body class="misk-login-body">
+<div class="misk-login-root">
+  <div class="misk-login-stage">
 
-<svg class="pattern" aria-hidden="true">
-  <defs>
-    <pattern id="khatam" width="112" height="112" patternUnits="userSpaceOnUse">
-      <g fill="none" stroke="#D9B65C" stroke-width=".7" opacity=".24">
-        <path d="M34 34H78V78H34Z"/>
-        <path d="M56 24.9L87.1 56L56 87.1L24.9 56Z"/>
-        <path d="M56 0V24.9M56 87.1V112M0 56H24.9M87.1 56H112"/>
-        <path d="M0 0L34 34M112 0L78 34M0 112L34 78M112 112L78 78"/>
-        <circle cx="56" cy="56" r="9"/>
-      </g>
-    </pattern>
-  </defs>
-  <rect width="100%" height="100%" fill="url(#khatam)"/>
-</svg>
-<div class="frame" aria-hidden="true"></div>
+    <!-- ===== لوحة الهوية (يمين) ===== -->
+    <aside class="misk-login-brand">
+      <div class="misk-login-orbs">
+        <span class="misk-login-orb misk-login-orb-1"></span>
+        <span class="misk-login-orb misk-login-orb-2"></span>
+        <span class="misk-login-orb misk-login-orb-3"></span>
+      </div>
 
-<main>
-  <h1>
-    <img class="hero-logo" src="/icons/brand-mark-hero.webp" alt="مسك للعطور" width="760" height="845" fetchpriority="high" decoding="async">
-  </h1>
+      <div class="misk-login-brand-in">
+        <div class="misk-login-lockup">
+          <img class="misk-login-logo" src="/img/misk-logo.png" alt="مسك للعطور" width="81" height="104" />
+          <span class="misk-login-sep"></span>
+          <span class="misk-login-kind">نظام نقاط البيع<br />وإدارة المحل</span>
+        </div>
 
-  <form class="card" id="loginForm" method="post" action="/api/login" novalidate>
-    <label for="username">اسم المستخدم</label>
-    <div class="field">
-      <input id="username" name="username" type="text" dir="ltr"
-             placeholder="اسم المستخدم" autocomplete="username"
-             autocapitalize="none" autocorrect="off" spellcheck="false"
-             enterkeyhint="next" aria-describedby="error" required autofocus>
-    </div>
-    <label for="password">كلمة السر</label>
-    <div class="field">
-      <input id="password" name="password" type="password" dir="ltr"
-             placeholder="اكتب كلمة السر" autocomplete="current-password"
-             autocapitalize="none" autocorrect="off" spellcheck="false"
-             enterkeyhint="go" aria-describedby="error" required>
-      <button type="button" class="toggle" id="toggle" aria-pressed="false">إظهار</button>
-    </div>
-    <p class="error" id="error" role="alert"></p>
-    <button type="submit" class="submit" id="submit">
-      <span class="spinner" aria-hidden="true"></span>
-      <span id="label">دخول</span>
-    </button>
-  </form>
+        <div class="misk-login-hero">
+          <h1 class="misk-login-h1">كل شغل المحل<br /><em>في شاشة واحدة</em></h1>
+          <p class="misk-login-lead">البيع، المخزون، الفواتير والتقارير — كلها متزامنة، ومحسوبة صح، من غير دفاتر ولا حسبة يدوية.</p>
+          <ul class="misk-login-features">
+            <li><span class="misk-login-dot"></span>نقاط بيع سريعة وشغالة من غير إنترنت</li>
+            <li><span class="misk-login-dot"></span>متابعة المخزون والأصناف الناقصة أول بأول</li>
+            <li><span class="misk-login-dot"></span>تقارير يومية وشهرية جاهزة للطباعة</li>
+          </ul>
+        </div>
+      </div>
 
-  <footer>مسك لإدارة مبيعات العطور © <span id="year">٢٠٢٥</span></footer>
-</main>
+      <div class="misk-login-brand-foot">
+        <span>مسك لإدارة المتاجر</span>
+        <span>الإصدار ٢.٤</span>
+      </div>
+    </aside>
+
+    <!-- ===== لوحة الفورم (شمال) ===== -->
+    <main class="misk-login-pane">
+      <div class="misk-login-box">
+        <form class="misk-login-form" id="misk-login-form" method="post" action="/api/login" novalidate>
+
+          <h2 class="misk-login-title">تسجيل الدخول</h2>
+          <p class="misk-login-sub">أدخل بياناتك للوصول إلى حسابك</p>
+
+          <div class="misk-login-field" data-login-field="username">
+            <label class="misk-login-label" for="misk-login-username">اسم المستخدم</label>
+            <div class="misk-login-input-wrap">
+              <svg class="misk-login-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c.9-3.7 3.8-5.6 7.2-5.6s6.3 1.9 7.2 5.6" stroke-linecap="round"/>
+              </svg>
+              <input class="misk-login-input" id="misk-login-username" name="username" type="text"
+                     placeholder="اكتب اسم المستخدم" autocomplete="username" spellcheck="false" required />
+            </div>
+          </div>
+
+          <div class="misk-login-field" data-login-field="password">
+            <label class="misk-login-label" for="misk-login-password">كلمة المرور</label>
+            <div class="misk-login-input-wrap">
+              <svg class="misk-login-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <rect x="4.5" y="10.5" width="15" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke-linecap="round"/>
+              </svg>
+              <input class="misk-login-input" id="misk-login-password" name="password" type="password"
+                     placeholder="اكتب كلمة المرور" autocomplete="current-password" required />
+              <button class="misk-login-eye" id="misk-login-eye" type="button" aria-label="إظهار كلمة المرور" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.6"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="misk-login-row">
+            <label class="misk-login-check">
+              <input type="checkbox" id="misk-login-remember" name="remember" checked />
+              <span class="misk-login-checkbox">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>
+              </span>
+              تذكرني
+            </label>
+            <span class="misk-login-link">نسيت كلمة المرور؟ كلّم مسؤول النظام</span>
+          </div>
+
+          <p class="misk-login-err" id="misk-login-error" role="alert" aria-live="polite">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/><path d="M12 7.5v6M12 16.6v.4" stroke-linecap="round"/>
+            </svg>
+            <span id="misk-login-error-text"></span>
+          </p>
+
+          <button class="misk-login-btn" id="misk-login-submit" type="submit">
+            <span class="misk-login-spin"></span><span id="misk-login-submit-label">دخول</span>
+          </button>
+
+          <div class="misk-login-foot">
+            <span>مش عارف بياناتك؟ كلّم مسؤول النظام</span>
+            <span class="misk-login-link">الإصدار ٢.٤</span>
+          </div>
+
+        </form>
+      </div>
+    </main>
+
+  </div>
+</div>
 
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  const form = $('loginForm'), input = $('password'), userInput = $('username'), error = $('error'),
-        submit = $('submit'), label = $('label'), toggle = $('toggle');
+  const form = $('misk-login-form');
+  const input = $('misk-login-password');
+  const userInput = $('misk-login-username');
+  const error = $('misk-login-error');
+  const errorText = $('misk-login-error-text');
+  const submit = $('misk-login-submit');
+  const label = $('misk-login-submit-label');
+  const toggle = $('misk-login-eye');
 
   let busy = false;
 
-  $('year').textContent = new Date().getFullYear()
-    .toLocaleString('ar-EG', { useGrouping: false });
+  function fields() {
+    return form.querySelectorAll('[data-login-field]');
+  }
 
   function setLoading(on) {
     busy = on;
     submit.disabled = on;
     input.readOnly = on;
     userInput.readOnly = on;
-    submit.classList.toggle('loading', on);
-    submit.setAttribute('aria-busy', on);
+    submit.classList.toggle('is-loading', on);
+    submit.setAttribute('aria-busy', String(on));
     label.textContent = on ? 'جاري الدخول…' : 'دخول';
+  }
+
+  function showError(message) {
+    errorText.textContent = message;
+    error.classList.add('is-visible');
   }
 
   function fail(message) {
     setLoading(false);
-    error.textContent = message;
+    showError(message);
     input.setAttribute('aria-invalid', 'true');
-    form.classList.remove('shake');
-    void form.offsetWidth;
-    form.classList.add('shake');
+    fields().forEach(field => field.classList.add('is-invalid'));
 
     const target = userInput.value.trim() ? input : userInput;
     target.focus();
@@ -173,9 +162,11 @@ footer{margin-top:16px;font-size:.78rem;color:#A59DBA;text-align:center}
   }
 
   function clearError() {
-    error.textContent = '';
+    error.classList.remove('is-visible');
+    errorText.textContent = '';
     input.removeAttribute('aria-invalid');
     userInput.removeAttribute('aria-invalid');
+    fields().forEach(field => field.classList.remove('is-invalid'));
   }
 
   input.addEventListener('input', clearError);
@@ -184,8 +175,8 @@ footer{margin-top:16px;font-size:.78rem;color:#A59DBA;text-align:center}
   toggle.addEventListener('click', () => {
     const show = input.type === 'password';
     input.type = show ? 'text' : 'password';
-    toggle.textContent = show ? 'إخفاء' : 'إظهار';
-    toggle.setAttribute('aria-pressed', show);
+    toggle.setAttribute('aria-pressed', String(show));
+    toggle.setAttribute('aria-label', show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور');
   });
 
   form.addEventListener('submit', async e => {
