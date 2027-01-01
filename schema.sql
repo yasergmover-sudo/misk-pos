@@ -167,6 +167,8 @@ CREATE TABLE IF NOT EXISTS sales (
   remaining REAL NOT NULL DEFAULT 0,
   payment_method TEXT NOT NULL DEFAULT 'cash'
     CHECK (payment_method IN ('cash', 'card')),
+  payment_status TEXT NOT NULL DEFAULT 'paid'
+    CHECK (payment_status IN ('paid', 'partial')),
   invoice_type TEXT NOT NULL DEFAULT 'sale'
     CHECK (invoice_type IN ('sale', 'return')),
   invoice_no INTEGER
@@ -227,6 +229,9 @@ CREATE TABLE IF NOT EXISTS expenses (
   category TEXT NOT NULL,
   amount REAL NOT NULL CHECK (amount > 0),
   note TEXT NOT NULL DEFAULT '',
+  payment_method TEXT NOT NULL DEFAULT 'cash'
+    CHECK (payment_method IN ('cash', 'transfer')),
+  recorded_by TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 
@@ -235,6 +240,9 @@ ON expenses(created_at);
 
 CREATE INDEX IF NOT EXISTS idx_expenses_category
 ON expenses(category);
+
+CREATE INDEX IF NOT EXISTS idx_expenses_payment_method
+ON expenses(payment_method);
 
 CREATE TABLE IF NOT EXISTS expense_categories (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -579,3 +587,91 @@ CREATE TABLE IF NOT EXISTS role_permissions (
 );
 INSERT OR IGNORE INTO role_permissions (role, permission, allowed) VALUES ('manager', 'blends.manage', 1);
 INSERT OR IGNORE INTO role_permissions (role, permission, allowed) VALUES ('cashier', 'blends.manage', 0);
+
+CREATE TABLE IF NOT EXISTS roles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  is_system INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+INSERT OR IGNORE INTO roles (name, is_system) VALUES ('manager', 1), ('cashier', 0), ('warehouse', 0);
+CREATE TABLE IF NOT EXISTS role_grants (
+  role_id INTEGER NOT NULL REFERENCES roles(id),
+  permission TEXT NOT NULL,
+  allowed INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (role_id, permission)
+);
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed)
+SELECT r.id, p.permission, 1 FROM roles r CROSS JOIN (
+  SELECT 'sales' AS permission UNION ALL SELECT 'returns' UNION ALL SELECT 'line_price'
+  UNION ALL SELECT 'line_discount' UNION ALL SELECT 'blends.manage' UNION ALL SELECT 'stock'
+  UNION ALL SELECT 'stock_cost' UNION ALL SELECT 'suppliers' UNION ALL SELECT 'customers'
+  UNION ALL SELECT 'expenses' UNION ALL SELECT 'reports' UNION ALL SELECT 'users' UNION ALL SELECT 'settings'
+) p WHERE r.name = 'manager';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed)
+SELECT r.id, p.permission, 1 FROM roles r CROSS JOIN (
+  SELECT 'sales' AS permission UNION ALL SELECT 'returns' UNION ALL SELECT 'customers'
+) p WHERE r.name = 'cashier';
+INSERT OR IGNORE INTO role_grants (role_id, permission, allowed)
+SELECT r.id, p.permission, 1 FROM roles r CROSS JOIN (
+  SELECT 'stock' AS permission UNION ALL SELECT 'suppliers'
+) p WHERE r.name = 'warehouse';
+CREATE TABLE IF NOT EXISTS user_roles (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  role_id INTEGER NOT NULL REFERENCES roles(id),
+  assigned_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS supplier_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  supplier_id INTEGER NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  method TEXT NOT NULL DEFAULT 'cash'
+    CHECK (method IN ('cash', 'transfer')),
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '',
+  FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments (supplier_id, created_at);
+
+-- 029 — الإشعارات
+-- جدول notifications + فهارس + مفاتيح الإعدادات (10 أنواع).
+-- مفيش DROP TABLE ولا إعادة بناء. INSERT OR IGNORE آمن لو اتشغل مرتين.
+-- settings.updated_at إجباري، ومفاتيح notif نص عادي '1'/'0' (مش JSON).
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  type TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'info'
+    CHECK (severity IN ('info', 'warn', 'danger')),
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  entity_kind TEXT NOT NULL DEFAULT '',
+  entity_id TEXT NOT NULL DEFAULT '',
+  audience TEXT NOT NULL DEFAULT 'all'
+    CHECK (audience IN ('manager', 'all')),
+  dedupe_key TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  read_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_read_at
+  ON notifications(read_at);
+CREATE INDEX IF NOT EXISTS idx_notifications_created_at
+  ON notifications(created_at);
+CREATE INDEX IF NOT EXISTS idx_notifications_type
+  ON notifications(type);
+
+INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES
+  ('notif.low_stock', '1', strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('notif.expiring', '1', strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('notif.customer_debt', '1', strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('notif.shift_long', '1', strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('notif.drawer_diff', '1', strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('notif.supplier_due', '0', strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('notif.big_expense', '0', strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('notif.big_return', '0', strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('notif.dead_stock', '0', strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('notif.backup_stale', '0', strftime('%Y-%m-%dT%H:%M:%fZ','now'));

@@ -22,14 +22,23 @@ class Statement {
   _stmt() {
     return this.db.prepare(this.sql);
   }
+  _trace(t0) {
+    if (!process.env.MISK_SQL_TRACE) return;
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    console.error(`[sql] ${ms.toFixed(1)}ms ${this.sql.replace(/\s+/g, ' ').trim().slice(0, 110)}`);
+  }
   async all() {
+    const t0 = process.hrtime.bigint();
     const stmt = this._stmt();
     const rows = stmt.all(...this.params).map(normalizeRow);
+    this._trace(t0);
     return { results: rows, success: true, meta: { changes: 0, last_row_id: 0 } };
   }
   async first(column) {
+    const t0 = process.hrtime.bigint();
     const stmt = this._stmt();
     const row = normalizeRow(stmt.get(...this.params));
+    this._trace(t0);
     if (!row) return null;
     if (column) return row[column] === undefined ? null : row[column];
     return row;

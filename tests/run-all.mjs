@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
-const SCRIPTS = ['t8b','t8c','t9','t9c','t9d','t9e','t9f','t9g','t10','t10b','t10c','t11','t12','t16','t17','t18','t18b','t19'];
+const SCRIPTS = ['t8b','t8c','t9','t9c','t9d','t9e','t9f','t9g','t10','t10b','t10c','t11','t12','t16','t17','t18','t18b','t19','t20','t20b','t21'];
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const worker = process.env.W || './server/worker.js';
 

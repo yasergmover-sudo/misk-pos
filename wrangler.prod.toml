@@ -7,7 +7,11 @@ workers_dev = true
 directory = "./public"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/img/*"]
+# كل الطلبات بتعدي على الـworker الأول: من غير كده كلاودفلير بيقدم الملفات
+# الثابتة بنفسه، فالـworker ما بيشوفهاش ولا يقدر يحط عليها هيدرز الأمان أو
+# قواعد الكاش. (اتأكد على الحي: /login كان بيرجع cache-control من عند كلاودفلير
+# ومن غير أي هيدر أمان، بينما /api/state كان سليم.)
+run_worker_first = true
 
 [[d1_databases]]
 binding = "DB"

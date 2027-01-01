@@ -11683,14 +11683,28 @@ async function getReport(url, env) {
 
 /* رؤوس أمان على كل رد. مفيش CSP كامل: الصفحات فيها scripts/styles inline،
    وسياسة ضيقة كانت هتكسر الشاشات. اللي هنا بيحمي من اللي مش محتاج CSP. */
-function withSecurityHeaders(response) {
+/* كل هيدرز الأمان والكاش بتتحط في مكان واحد على أي رد خارج من الـworker —
+   API أو ملف ثابت أو خطأ. قبل كده كانت بتتحط في فرع الـAPI بس، والملفات
+   الثابتة كانت بتخرج من غيرها (أو بتخرج من كلاودفلير قبل ما الـworker يشوفها). */
+function withSecurityHeaders(response, request) {
   const headers = new Headers(response.headers);
+  const url = new URL(request.url);
 
   headers.set("x-content-type-options", "nosniff");
   headers.set("x-frame-options", "DENY");
   headers.set("referrer-policy", "strict-origin-when-cross-origin");
   headers.set("permissions-policy", "camera=(), microphone=(), geolocation=()");
   headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+
+  /* الـAPI ما بيتكاش. الملفات اللي عليها ?v= بتتغير مع كل نشر فتنفع immutable.
+     أي حاجة تانية (HTML والشل) تتحقق كل مرة عشان ASSET_VERSION الجديد يوصل. */
+  if (url.pathname.startsWith("/api/")) {
+    headers.set("cache-control", "no-store");
+  } else if (url.searchParams.has("v")) {
+    headers.set("cache-control", "public, max-age=31536000, immutable");
+  } else {
+    headers.set("cache-control", "no-cache");
+  }
 
   return new Response(response.body, {
     status: response.status,
@@ -11699,11 +11713,10 @@ function withSecurityHeaders(response) {
   });
 }
 
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
+async function routeRequest(request, env) {
+  const url = new URL(request.url);
 
-    if (url.pathname.startsWith("/img/")) {
+  if (url.pathname.startsWith("/img/")) {
       try {
         return await serveProductImage(request, env, url);
       } catch {
@@ -11713,7 +11726,7 @@ export default {
 
     if (url.pathname.startsWith("/api/")) {
       try {
-        return withSecurityHeaders(await handleApi(request, env));
+        return await handleApi(request, env);
       } catch (error) {
         /* التفاصيل بتتكتب في error_log، والرد بيرجّع رقم الخطأ بس —
            نص SQLite فيه أسماء جداول وأعمدة ومش المفروض يوصل للمستخدم */
@@ -11726,27 +11739,17 @@ export default {
       }
     }
 
-    try {
-      const response = await env.ASSETS.fetch(request);
-      const headers = new Headers(response.headers);
+  try {
+    return await env.ASSETS.fetch(request);
+  } catch {
+    return new Response("Not Found", { status: 404 });
+  }
+}
 
-      /* الملفات اللي عليها ?v= بتتغير مع كل نشر، فتنفع تتكاش طويل.
-         الـHTML لأ — لازم يوصله ASSET_VERSION الجديد. */
-      if (url.pathname.startsWith("/api/")) {
-        headers.set("cache-control", "no-store");
-      } else if (url.searchParams.has("v")) {
-        headers.set("cache-control", "public, max-age=31536000, immutable");
-      } else {
-        headers.set("cache-control", "no-cache");
-      }
+export default {
+  async fetch(request, env) {
+    const response = await routeRequest(request, env);
 
-      return withSecurityHeaders(new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers
-      }));
-    } catch {
-      return withSecurityHeaders(new Response("Not Found", { status: 404 }));
-    }
+    return withSecurityHeaders(response, request);
   }
 };
