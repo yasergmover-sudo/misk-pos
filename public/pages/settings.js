@@ -1538,10 +1538,16 @@ async function resetBrandLogo() {
     }
 
     if (window.MiskBranding && typeof window.MiskBranding.refresh === 'function') {
-      window.MiskBranding.refresh();
+      /* بنستنى الريفريش يخلص، وإلا المعاينة بتقرا الحالة القديمة
+         وتفضل على رابط اللوجو المرفوع (اللي بقى 404) */
+      await window.MiskBranding.refresh();
     }
 
     refreshBrandPreview();
+
+    const previewImage = activeContainer?.querySelector('[data-brand-preview-img]');
+    if (previewImage) previewImage.src = BRAND_DEFAULT_LOGO;
+
     setBrandStatus('رجع اللوجو الأصلي.', false);
   } catch {
     setBrandStatus('تعذّر الاتصال بالسيرفر.', true);

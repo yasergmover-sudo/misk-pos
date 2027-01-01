@@ -38,6 +38,40 @@
     overflow: visible !important;
   }
 
+  /* الشل شبكة عمودين (rail + المحتوى). السايدبار بيتخفي لكن عموده بيفضل
+     محجوز، فالمحتوى بيتزق بره الورقة والـPDF يطلع فاضي. بنحوّل الشل لبلوك
+     عادي وقت طباعة الكشف بس — مفيش `body *` هنا، كل قاعدة بتسمّي عنصرها. */
+  /* #app كمان لازم يبقى بلوك صريح: من غيره محرّك الطباعة بيطلع صفحة فاضية
+     تمامًا (اتقاس: PDF 1160 بايت / صفر حرف) رغم إن الكشف ظاهر على الشاشة. */
+  body:has(.statement-print) #app {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  body:has(.statement-print) .app-shell {
+    display: block !important;
+    grid-template-columns: 1fr !important;
+  }
+
+  body:has(.statement-print) .main-area {
+    display: block !important;
+    grid-column: auto !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body:has(.statement-print) .customers-page,
+  body:has(.statement-print) .purchases-page {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
   /* كل حاجة حوالين الكشف: تتشال من التخطيط بالكامل */
   body:has(.statement-print) .sidebar,
   body:has(.statement-print) .topbar,

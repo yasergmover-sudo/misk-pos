@@ -89,23 +89,49 @@
     (document.head || document.documentElement).appendChild(node);
   }
 
+  /* اللوجو المدمج بيتحفظ أول مرة لكل عنصر، عشان لما صاحب المحل
+     يرجع للأصلي الصورة ترجع فورًا بدل ما تفضل على رابط ميت لحد الريلود. */
+  function builtIn(element, attribute, key) {
+    if (!element.dataset[key]) {
+      element.dataset[key] = element.getAttribute(attribute) || '';
+    }
+
+    return element.dataset[key];
+  }
+
   function apply(root) {
     var scope = root || document;
+    var images = scope.querySelectorAll('img[data-brand-logo]');
 
-    if (state.url) {
-      var images = scope.querySelectorAll('img[data-brand-logo]');
+    for (var i = 0; i < images.length; i += 1) {
+      /* بنسجّل الأصل قبل أي تبديل — لو سجّلناه وقت وجود لوجو مرفوع
+         كان هيسجّل رابط اللوجو المرفوع نفسه */
+      var def = builtIn(images[i], 'src', 'brandDefaultSrc');
+      var want = state.url || def;
 
-      for (var i = 0; i < images.length; i += 1) {
-        if (images[i].getAttribute('src') !== state.url) {
-          images[i].setAttribute('src', state.url);
-        }
+      if (want && images[i].getAttribute('src') !== want) {
+        images[i].setAttribute('src', want);
+      }
+    }
+
+    var icons = scope.querySelectorAll('link[data-brand-icon]');
+
+    for (var j = 0; j < icons.length; j += 1) {
+      var defIcon = builtIn(icons[j], 'href', 'brandDefaultHref');
+      var wantIcon = state.url || defIcon;
+
+      if (wantIcon && icons[j].getAttribute('href') !== wantIcon) {
+        icons[j].setAttribute('href', wantIcon);
       }
 
-      var icons = scope.querySelectorAll('link[data-brand-icon]');
+      if (state.url) {
+        icons[j].removeAttribute('type');
+      } else {
+        var type = builtIn(icons[j], 'type', 'brandDefaultType');
 
-      for (var j = 0; j < icons.length; j += 1) {
-        if (icons[j].getAttribute('href') !== state.url) {
-          icons[j].setAttribute('href', state.url);
+        if (type) {
+          icons[j].setAttribute('type', type);
+        } else {
           icons[j].removeAttribute('type');
         }
       }
@@ -140,7 +166,7 @@
   };
 
   function load() {
-    fetch('/api/branding', {
+    return fetch('/api/branding', {
       headers: { Accept: 'application/json' },
       credentials: 'same-origin',
       cache: 'no-store'
