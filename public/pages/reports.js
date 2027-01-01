@@ -20,7 +20,7 @@ function monthLabelAr(value) {
   const match = /^(\d{4})-(\d{2})$/.exec(String(value || ''));
   if (!match) return String(value || '');
   const month = AR_MONTHS[Number(match[2]) - 1] || '';
-  const toAr = v => String(v).replace(/[0-9]/g, d => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+  const toAr = v => String(v);
   return `${month} ${toAr(match[1])}`;
 }
 
@@ -52,7 +52,7 @@ function cash(value) {
   return `<bdi class="reports-num" dir="ltr">${money(value)}</bdi>`;
 }
 
-const toArDigits = v => String(v).replace(/[0-9]/g, d => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+const toArDigits = v => String(v);
 
 function formatDay(value) {
   if (!value) return '—';
@@ -139,7 +139,7 @@ function renderBarChart(rows) {
   const max = Math.max(1, ...rows.map(row => Number(row.s) || 0));
 
   return `
-    <div class="reports-chart" role="img" aria-label="مبيعات آخر ١٤ يوم">
+    <div class="reports-chart" role="img" aria-label="مبيعات آخر 14 يوم">
       ${rows.map(row => {
         const sales = Number(row.s) || 0;
         const height = Math.max(3, (sales / max) * 100);
@@ -195,7 +195,7 @@ function renderMonthlyTable(data) {
 
   return renderTable({
     title: 'ملخص المبيعات شهر بشهر',
-    headers: ['الشهر', 'المبيعات', 'التكلفة', 'المصاريف', 'الصافي'],
+    headers: ['الشهر', 'المبيعات', 'التكلفة', 'المصاريف', 'صافي بعد المصروفات'],
     rows,
     empty: 'لا توجد بيانات شهرية.'
   });
@@ -212,8 +212,8 @@ function renderCategoryTable(data) {
   `);
 
   return renderTable({
-    title: 'الربح حسب القسم',
-    headers: ['القسم', 'المبيعات', 'الصافي', 'الوحدات'],
+    title: 'ربح إجمالي حسب القسم',
+    headers: ['القسم', 'المبيعات', 'ربح إجمالي', 'الوحدات'],
     rows,
     empty: 'لا توجد بيانات أقسام لهذا الشهر.'
   });
@@ -363,15 +363,15 @@ function render() {
       ${errorMessage ? `<div class="reports-inline-error">${escapeHTML(errorMessage)}</div>` : ''}
 
       <section class="reports-kpis" aria-label="ملخص الشهر">
-        ${renderKPI('مبيعات الشهر', monthTotals.s)}
-        ${renderKPI('صافي الشهر', monthTotals.net)}
+        ${renderKPI('مبيعات الشهر (بدون ضريبة)', monthTotals.s)}
+        ${renderKPI('صافي الشهر بعد المصروفات', monthTotals.net)}
         ${renderKPI('تكلفة الشهر', monthTotals.c)}
         ${renderKPI('مصاريف الشهر', monthTotals.e)}
       </section>
 
       <section class="reports-section reports-chart-section">
         <div class="reports-section-head">
-          <h2>المبيعات خلال آخر ١٤ يوم</h2>
+          <h2>المبيعات خلال آخر 14 يوم</h2>
           <span class="reports-section-note">القيم حسب الأيام</span>
         </div>
         ${renderBarChart(dailyRows)}

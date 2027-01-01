@@ -373,7 +373,7 @@ function renderProductTables(rows, currency, split) {
             <th>الصنف</th>
             <th>الكمية</th>
             <th>المبيعات</th>
-            <th>الربح</th>
+            <th>ربح إجمالي</th>
           </tr>
         </thead>
         <tbody>
@@ -385,7 +385,7 @@ function renderProductTables(rows, currency, split) {
                 <td class="dash-products-name" data-label="الصنف">${escapeHtml(row.name)}</td>
                 <td data-label="الكمية"><bdi dir="ltr">${formatNumber(row.qty)}</bdi></td>
                 <td data-label="المبيعات"><bdi dir="ltr">${formatMoney(row.revenue, currency)}</bdi></td>
-                <td data-label="الربح"><bdi dir="ltr">${formatMoney(profit, currency)}</bdi><span class="dash-products-margin"><bdi dir="ltr">${digits(String(margin))}%</bdi></span></td>
+                <td data-label="ربح إجمالي"><bdi dir="ltr">${formatMoney(profit, currency)}</bdi><span class="dash-products-margin"><bdi dir="ltr">${digits(String(margin))}%</bdi></span></td>
               </tr>
             `;
           }).join('')}
@@ -448,7 +448,9 @@ function renderDashboard(container, state) {
   /* الرقم المعروض لازم يطابق /api/reports (المبيعات ناقص المرتجعات) */
   const todayGross = todayNetFromReport != null
     ? todayNetFromReport
-    : sumTodaySales(sales);
+    : (state.totals?.today?.sales != null
+      ? numeric(state.totals.today.sales)
+      : sumTodaySales(sales));
 
   const shopName = settings.shop_name || 'ملخص المحل';
 
@@ -464,16 +466,16 @@ function renderDashboard(container, state) {
 
       <section class="dash-kpis" aria-label="المؤشرات الرئيسية">
         ${isManager() ? renderKpi({
-          label: 'ربح النهارده',
+          label: 'صافي النهارده بعد المصروفات',
           value: formatHeadline(todayNet, currency),
-          note: 'إجمالي اليوم − التكلفة − المصروفات',
+          note: 'ربح إجمالي اليوم − مصروفات اليوم',
           icon: 'money',
           modifier: 'is-primary'
         }) : ''}
         ${renderKpi({
           label: 'مبيعات الشهر',
           value: formatHeadline(monthGross, currency),
-          note: 'إجمالي مبيعات الشهر',
+          note: 'إجمالي مبيعات الشهر بدون ضريبة',
           icon: 'chart'
         })}
         ${isManager() ? renderKpi({
@@ -542,7 +544,7 @@ function renderDashboard(container, state) {
         <section class="dash-panel">
           <div class="dash-panel-heading">
             <div>
-              <h2>آخر مبيعات النهارده <span class="dash-count">${formatNumber(sales.filter(sale => !sale.cancelled_at).length)}</span></h2>
+              <h2>آخر مبيعات النهارده <span class="dash-count">${formatNumber(state?.totals?.today?.count ?? sales.filter(sale => !sale.cancelled_at).length)}</span></h2>
               <p>أحدث العمليات المسجلة</p>
             </div>
           </div>
