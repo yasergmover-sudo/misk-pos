@@ -785,3 +785,23 @@ dialog[data-shift-dialog] p {
 [data-shift-expected].is-negative {
   color: #b42318;
 }
+
+/* ===== [لوحة] علامة «ملغي» في آخر مبيعات النهارده ===== */
+.dash-sale-total.is-cancelled {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted, #6d6584);
+  text-decoration: line-through;
+}
+
+.dash-sale-cancelled {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #c0392b1a;
+  color: #c0392b;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+}

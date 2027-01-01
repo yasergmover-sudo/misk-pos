@@ -88,7 +88,10 @@ function dayLabel(value) {
 }
 
 function sumTodaySales(sales) {
-  return sales.reduce((sum, sale) => sum + numeric(sale.total), 0);
+  return sales.reduce((sum, sale) => {
+    if (sale.cancelled_at) return sum;
+    return sum + numeric(sale.total);
+  }, 0);
 }
 
 function inventoryCost(products) {
@@ -112,6 +115,12 @@ function renderKpi({ label, value, note, icon, modifier = '' }) {
 }
 
 let reportSeries = [];
+
+let todayNetFromReport = null;
+
+let autoRefreshing = false;
+let autoRefreshTimer = null;
+let autoRefreshHandler = null;
 let rangeProducts = [];
 let rangeTop = [];
 let rangeBottom = [];
@@ -248,8 +257,9 @@ function renderSales(sales, currency) {
             <strong>فاتورة #${digits(invoiceNo.get(sale) || "001")}</strong>
             <time>${formatTime(sale.at)}</time>
           </div>
-          <strong class="dash-sale-total money">
+          <strong class="dash-sale-total money${sale.cancelled_at ? ' is-cancelled' : ''}">
             ${formatMoney(sale.total, currency)}
+            ${sale.cancelled_at ? '<span class="dash-sale-cancelled">ملغي</span>' : ''}
           </strong>
         </div>
       `).join('')}
@@ -389,6 +399,9 @@ async function loadRangeReport(range) {
 
     return {
       byDay: Array.isArray(payload.by_day) ? payload.by_day : [],
+      todayTotals: payload.today_totals && typeof payload.today_totals === 'object'
+        ? { s: numeric(payload.today_totals.s), net: numeric(payload.today_totals.net) }
+        : null,
       top: Array.isArray(payload.top_products) ? payload.top_products : null,
       bottom: Array.isArray(payload.bottom_products) ? payload.bottom_products : null
     };
@@ -417,7 +430,10 @@ function renderDashboard(container, state) {
   const zeroStockCount = products.filter(
     product => numeric(product.stock_qty) <= 0
   ).length;
-  const todayGross = sumTodaySales(sales);
+  /* الرقم المعروض لازم يطابق /api/reports (المبيعات ناقص المرتجعات) */
+  const todayGross = todayNetFromReport != null
+    ? todayNetFromReport
+    : sumTodaySales(sales);
 
   const shopName = settings.shop_name || 'ملخص المحل';
 
@@ -511,7 +527,7 @@ function renderDashboard(container, state) {
         <section class="dash-panel">
           <div class="dash-panel-heading">
             <div>
-              <h2>آخر مبيعات النهارده <span class="dash-count">${formatNumber(sales.length)}</span></h2>
+              <h2>آخر مبيعات النهارده <span class="dash-count">${formatNumber(sales.filter(sale => !sale.cancelled_at).length)}</span></h2>
               <p>أحدث العمليات المسجلة</p>
             </div>
           </div>
@@ -965,8 +981,59 @@ function bindShiftEvents(container) {
   }, true);
 }
 
+/* التحديث التلقائي: كل ٦٠ ثانية وهو ظاهر بس، وما يقطعش أي شغل مفتوح */
+function dashboardBusy() {
+  if (document.visibilityState !== 'visible') return true;
+
+  if (document.querySelector('dialog[open]')) return true;
+
+  const active = document.activeElement;
+
+  if (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) return true;
+
+  return false;
+}
+
+function stopAutoRefresh() {
+  if (autoRefreshTimer) {
+    clearInterval(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
+
+  if (autoRefreshHandler) {
+    document.removeEventListener('visibilitychange', autoRefreshHandler);
+    autoRefreshHandler = null;
+  }
+}
+
+function startAutoRefresh(container) {
+  stopAutoRefresh();
+
+  autoRefreshTimer = setInterval(() => {
+    if (dashboardBusy()) return;
+
+    if (mountedContainer !== container) return;
+
+    autoRefreshing = true;
+    mount(container, null).finally(() => { autoRefreshing = false; });
+  }, 60000);
+
+  autoRefreshHandler = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (dashboardBusy()) return;
+    if (mountedContainer !== container) return;
+
+    autoRefreshing = true;
+    mount(container, null).finally(() => { autoRefreshing = false; });
+  };
+
+  document.addEventListener('visibilitychange', autoRefreshHandler);
+}
+
 export async function mount(container, state) {
   mountedContainer = container;
+
+  startAutoRefresh(container);
 
   if (requestController) {
     requestController.abort();
@@ -974,11 +1041,13 @@ export async function mount(container, state) {
 
   requestController = new AbortController();
 
-  container.innerHTML = `
-    <div class="dash-loading" role="status" aria-live="polite">
-      جاري تحميل بيانات الدفتر...
-    </div>
-  `;
+  if (!autoRefreshing) {
+    container.innerHTML = `
+      <div class="dash-loading" role="status" aria-live="polite">
+        جاري تحميل بيانات الدفتر...
+      </div>
+    `;
+  }
 
   if (container.dataset.rangeBound !== 'true') {
     container.dataset.rangeBound = 'true';
@@ -1000,6 +1069,11 @@ export async function mount(container, state) {
 
       if (report) {
         reportSeries = report.byDay;
+
+        if (report.todayTotals && typeof report.todayTotals.s === 'number') {
+          todayNetFromReport = report.todayTotals.s;
+        }
+
         const shape = row => ({
           name: row.name || '—',
           qty: numeric(row.qty),
@@ -1038,11 +1112,16 @@ export async function mount(container, state) {
   }
 
   try {
-    if (activeRange !== 'today') {
+    {
       const report = await loadRangeReport(activeRange);
 
       if (report) {
         reportSeries = report.byDay;
+
+        if (report.todayTotals && typeof report.todayTotals.s === 'number') {
+          todayNetFromReport = report.todayTotals.s;
+        }
+
         const shape = row => ({
           name: row.name || '—',
           qty: numeric(row.qty),
@@ -1132,6 +1211,8 @@ export async function mount(container, state) {
 }
 
 export function unmount() {
+  stopAutoRefresh();
+
   if (requestController) {
     requestController.abort();
     requestController = null;

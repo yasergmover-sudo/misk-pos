@@ -42,7 +42,7 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '37';
+const ASSET_VERSION = '39';
 
 const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 
@@ -358,9 +358,52 @@ async function loadNotifications() {
       items: Array.isArray(body.items) ? body.items : [],
       unread: Number(body.unread_count || 0)
     };
-    if (typeof renderShell === 'function') renderShell();
+    updateNotifUI();
   } catch {
     // صامت
+  }
+}
+
+/* تحديث جرس الإشعارات في مكانه — من غير إعادة رسم الشل.
+   إعادة رسم الشل بتشيل الصفحة المفتوحة (فورم، نافذة، تمرير، كتابة). */
+function updateNotifUI() {
+  const bell = root?.querySelector('[data-topbar-bell]');
+
+  if (bell) {
+    const count = Number(notifications.unread) || 0;
+    let badge = bell.querySelector('.topbar-bell-count');
+
+    if (count > 0) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'topbar-bell-count';
+        bell.appendChild(badge);
+      }
+
+      badge.innerHTML = `<bdi dir="ltr">${escapeHtml(String(count))}</bdi>`;
+    } else if (badge) {
+      badge.remove();
+    }
+
+    bell.setAttribute('aria-expanded', notifPanelOpen ? 'true' : 'false');
+  }
+
+  const actions = root?.querySelector('.topbar-actions');
+
+  if (!actions) return;
+
+  const current = actions.querySelector('[data-notif-panel]');
+  const html = renderNotificationsPanel();
+
+  if (!html) {
+    if (current) current.remove();
+    return;
+  }
+
+  if (current) {
+    current.outerHTML = html;
+  } else {
+    actions.insertAdjacentHTML('beforeend', html);
   }
 }
 
@@ -499,13 +542,13 @@ async function markNotificationsRead(ids) {
 
 function toggleNotifPanel() {
   notifPanelOpen = !notifPanelOpen;
-  if (typeof renderShell === 'function') renderShell();
+  updateNotifUI();
 }
 
 function closeNotifPanel() {
   if (!notifPanelOpen) return;
   notifPanelOpen = false;
-  if (typeof renderShell === 'function') renderShell();
+  updateNotifUI();
 }
 
 /* مستمعات لوحة الإشعارات — تُسجّل مرة واحدة */

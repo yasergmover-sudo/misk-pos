@@ -2489,9 +2489,9 @@ async function getState(env, currentUserOrRole) {
     `).all(),
 
     env.DB.prepare(`
-      SELECT id, created_at, total, cost, profit
+      SELECT id, created_at, total, cost, profit, cancelled_at, cancel_reason
       FROM sales
-      WHERE created_at >= ? AND created_at < ? AND cancelled_at IS NULL
+      WHERE created_at >= ? AND created_at < ?
       ORDER BY created_at DESC, id DESC
     `).bind(todayRange.from, todayRange.until).all(),
 
@@ -2638,6 +2638,8 @@ async function getState(env, currentUserOrRole) {
     total: n(sale.total),
     cost: n(sale.cost),
     profit: n(sale.profit),
+    cancelled_at: sale.cancelled_at || null,
+    cancel_reason: sale.cancel_reason || '',
     items: itemsBySale.get(sale.id) || [],
     items_text: (itemsBySale.get(sale.id) || []).map(item => item.name).join("، ")
   }));
@@ -10460,7 +10462,7 @@ async function buildReport(env, selectedMonth, rangeMode) {
     env.DB.prepare(`
       SELECT id, created_at, total, cost, profit
       FROM sales
-      WHERE created_at >= ? AND created_at < ?
+      WHERE created_at >= ? AND created_at < ? AND cancelled_at IS NULL
       ORDER BY created_at ASC
     `).bind(range.from, range.until).all(),
 
@@ -10504,7 +10506,7 @@ async function buildReport(env, selectedMonth, rangeMode) {
         COALESCE(SUM(cost), 0) AS c,
         COUNT(*) AS count
       FROM sales
-      WHERE created_at >= ? AND created_at < ?
+      WHERE created_at >= ? AND created_at < ? AND cancelled_at IS NULL
     `).bind(todayRange.from, todayRange.until).first(),
 
     env.DB.prepare(`
@@ -10751,6 +10753,7 @@ async function buildReport(env, selectedMonth, rangeMode) {
     WHERE s.invoice_type = 'sale'
       AND s.created_at >= ?
       AND s.created_at < ?
+      AND s.cancelled_at IS NULL
   `).bind(monthRange.from, monthRange.until).first();
 
   const monthUnitsAgg = await env.DB.prepare(`
@@ -10759,6 +10762,7 @@ async function buildReport(env, selectedMonth, rangeMode) {
     FROM sale_items si
     JOIN sales s ON s.id = si.sale_id
     WHERE s.invoice_type = 'sale'
+      AND s.cancelled_at IS NULL
       AND s.created_at >= ?
       AND s.created_at < ?
   `).bind(monthRange.from, monthRange.until).first();
