@@ -42,7 +42,7 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '43';
+const ASSET_VERSION = '45';
 
 const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 
@@ -258,10 +258,6 @@ function sidebarHtml(active) {
     <aside class="sidebar" aria-label="القائمة الرئيسية">
       <div class="brand">
         <img class="brand-logo" data-brand-logo src="/brand/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
-        <div class="brand-copy">
-          <span data-brand-name>${escapeHtml(shopLabel())}</span>
-          <span class="brand-tagline" data-brand-tagline hidden></span>
-        </div>
       </div>
 
       <p class="nav-caption">القائمة الرئيسية</p>
@@ -332,6 +328,7 @@ async function loadCurrentShift() {
 
 async function refreshTopbarState() {
   await Promise.all([loadMe(), loadCurrentShift()]);
+
   await loadNotifications();
   startNotificationsPolling();
   if (typeof renderShell === 'function') {
