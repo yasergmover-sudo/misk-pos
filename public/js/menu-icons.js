@@ -14,8 +14,11 @@ export const MENU = [
 ];
 
 /** أيقونة قسم كـ<img>. الحجم على شبكة ٤: ٢٦ داخل بلاطة ٣٤، و٢٢ داخل بلاطة ٢٩ على الموبايل. */
+/* التقارير بتاخد أيقونة لوحة التحكم (رسم بياني) بدل ما نكرر نفس الصورة */
+const MENU_ALIASES = { reports: 'dashboard' };
+
 export function menuIcon(key, size = 26) {
-  const item = MENU.find(entry => entry.key === key);
+  const item = MENU.find(entry => entry.key === (MENU_ALIASES[key] || key));
   if (!item) return '';
   return `<img class="menu-icon" src="${item.src}" width="${size}" height="${size}" alt="" aria-hidden="true" loading="eager" decoding="async">`;
 }

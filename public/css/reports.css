@@ -467,34 +467,26 @@
     visibility: hidden;
   }
 
-  .reports-table,
-  .reports-table tbody,
-  .reports-table tr,
+  /* الموبايل: الجدول بيفضل جدول ويتمرر أفقيًا جوه الكارت.
+     تحويل الصفوف لكروت كان بيكسر الأرقام (العمود بيتقص). */
+  .reports-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .reports-table {
+    min-width: 460px;
+    font-size: 11px;
+  }
+
+  .reports-table th,
   .reports-table td {
-    display: block;
-    width: 100%;
+    padding: 9px 8px;
+    white-space: nowrap;
   }
 
-  .reports-table thead {
-    display: none;
-  }
-
-  .reports-table tr {
-    margin-bottom: 10px;
-    padding: 12px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
-
-  .reports-table td {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 5px 0;
-    border: 0;
-    font-size: 13px;
+  .reports-table td::before {
+    content: none;
   }
 }
 

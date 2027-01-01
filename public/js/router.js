@@ -10,12 +10,13 @@ const ALL_ROUTES = Object.freeze([
   { id: 'customers', icon: 'users', label: 'العملاء' },
   { id: 'suppliers', icon: 'truck', label: 'الموردون' },
   { id: 'expenses', icon: 'wallet', label: 'المصروفات اليومية' },
+  { id: 'reports', icon: 'chart-column', label: 'التقارير' },
   { id: 'settings', icon: 'settings', label: 'الإعدادات' }
 ]);
 
 export const ROUTES = ALL_ROUTES;
 
-const MANAGER_ONLY_ROUTES = new Set(['suppliers']);
+const MANAGER_ONLY_ROUTES = new Set(['suppliers', 'reports']);
 
 /* الصلاحية اللي بتفتح كل صفحة — المدير بيدخل كل حاجة */
 const ROUTE_PERMISSIONS = Object.freeze({
@@ -26,6 +27,7 @@ const ROUTE_PERMISSIONS = Object.freeze({
   customers: ['customers'],
   suppliers: ['suppliers'],
   expenses: ['expenses'],
+  reports: [],
   settings: ['settings']
 });
 
@@ -44,8 +46,7 @@ export function canAccessRoute(id) {
 const LEGACY_ROUTES = Object.freeze({
   products: 'stock',
   purchases: 'suppliers',
-  returns: 'invoices',
-  reports: 'dashboard'
+  returns: 'invoices'
 });
 
 const routeIds = new Set(ALL_ROUTES.map(route => route.id));

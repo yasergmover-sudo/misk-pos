@@ -158,6 +158,17 @@ function renderBarChart(rows) {
   `;
 }
 
+/* كل خلية بتاخد اسمها من رأس العمود، عشان على الموبايل الجدول يتحول لكروت
+   وكل رقم يبان جنبه اسمه بدل ما القيمة تفضل لوحدها */
+function labelCells(rowHtml, headers) {
+  let index = 0;
+
+  return String(rowHtml).replace(/<td(?=[\s>])/g, () => {
+    const label = headers[index++] ?? '';
+    return `<td data-label="${escapeHTML(label)}"`;
+  });
+}
+
 function renderTable({ title, headers, rows, empty, className = '' }) {
   return `
     <section class="reports-section ${className}">
@@ -172,7 +183,7 @@ function renderTable({ title, headers, rows, empty, className = '' }) {
                 <thead>
                   <tr>${headers.map(header => `<th>${escapeHTML(header)}</th>`).join('')}</tr>
                 </thead>
-                <tbody>${rows.join('')}</tbody>
+                <tbody>${rows.map(row => labelCells(row, headers)).join('')}</tbody>
               </table>
             </div>
           `
@@ -224,7 +235,7 @@ function renderTopItemsTable(data) {
     <tr>
       <td>${escapeHTML(row.name || '—')}</td>
       <td>${num(row.qty)}</td>
-      <td>${cash(row.c)}</td>
+      <td>${cash(row.cost)}</td>
     </tr>
   `);
 
