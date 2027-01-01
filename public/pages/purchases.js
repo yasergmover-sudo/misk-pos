@@ -62,14 +62,26 @@ function draftTotal() {
   return draft.reduce((total, line) => total + line.qty * line.unit_cost, 0);
 }
 
+function preselectedSupplier() {
+  try {
+    const id = sessionStorage.getItem('misk:purchase-supplier') || '';
+    sessionStorage.removeItem('misk:purchase-supplier');
+    return id;
+  } catch {
+    return '';
+  }
+}
+
 function renderSuppliersOptions() {
   if (!suppliers.length) {
     return '<option value="">مفيش موردين — ضيف مورد جديد</option>';
   }
 
+  const preselected = preselectedSupplier();
+
   return `
     <option value="">اختر المورد</option>
-    ${suppliers.map(item => `<option value="${item.id}">${escapeHtml(item.name)}</option>`).join('')}
+    ${suppliers.map(item => `<option value="${item.id}" ${String(preselected) === String(item.id) ? 'selected' : ''}>${escapeHtml(item.name)}</option>`).join('')}
   `;
 }
 

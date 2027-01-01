@@ -2,7 +2,7 @@
 
 import { parseNum } from '/js/number-input.js';
 import { applyTheme, getTheme, THEMES } from '../js/theme.js';
-import { isManager } from '../js/role.js';
+import { isManager, roleLabel } from '../js/role.js';
 import { digits } from '../js/money.js';
 
 'use strict';
@@ -519,14 +519,8 @@ function getUserErrorMessage(code, status) {
   return 'حصل خطأ أثناء تنفيذ العملية. حاول تاني.';
 }
 
-function roleLabel(role) {
-  const name = String(role || '').trim();
-
-  if (!name) return 'بدون رتبة';
-  if (name === 'manager') return 'مدير';
-  if (name === 'cashier') return 'كاشير';
-
-  return name;
+function roleLabelText(role) {
+  return roleLabel(role) || 'بدون رتبة';
 }
 
 function isUserActive(user) {
@@ -623,7 +617,7 @@ function renderUsersList() {
             <strong><bdi dir="ltr">${escapeHtml(user.username)}</bdi></strong>
 
             <span class="settings-field-hint">
-              ${escapeHtml(roleLabel(user.role))}
+              ${escapeHtml(roleLabelText(user.role))}
               ${!active ? '<span class="badge">غير نشط</span>' : ''}
             </span>
 

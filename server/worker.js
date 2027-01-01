@@ -3268,7 +3268,42 @@ async function currencyValue(env) {
   }
 }
 
-async function getSupplier(env, id) {
+/* مورد: صلاحية suppliers أو مدير — والمدير دايمًا مسموح */
+async function canManageSuppliers(env, currentUser) {
+  if (!currentUser) return false;
+  if (currentUser.role === "manager") return true;
+  return hasPermission(env, currentUser, "suppliers");
+}
+
+/* تليفون المورد: أرقام ومسافات و+ وشرطة، من 7 لـ15 رقم */
+function normalizeSupplierPhone(value) {
+  const raw = String(value ?? "").trim().slice(0, 40);
+
+  if (!raw) return { ok: true, phone: "" };
+
+  if (!/^[+]?[\d\s-]+$/.test(raw)) return { ok: false };
+
+  const digits = raw.replace(/\D/g, "");
+
+  if (digits.length < 7 || digits.length > 15) return { ok: false };
+
+  return { ok: true, phone: raw };
+}
+
+/* نفس الاسم بنفس التليفون ممنوع — لكن نفس الاسم بتليفون مختلف مسموح */
+async function supplierDuplicate(env, name, phone, exceptId) {
+  const row = await env.DB.prepare(`
+    SELECT id FROM suppliers
+    WHERE name = ? COLLATE NOCASE
+      AND phone = ?
+      AND (? IS NULL OR id != ?)
+    LIMIT 1
+  `).bind(name, phone, exceptId ?? null, exceptId ?? null).first();
+
+  return !!row;
+}
+
+async function getSupplier(env, id, options = {}) {
   const supplierId = Number(id);
 
   if (!Number.isInteger(supplierId) || supplierId <= 0) {
@@ -3291,21 +3326,58 @@ async function getSupplier(env, id) {
 
   if (!supplier) return errorResponse("not_found", 404);
 
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(String(options.from || ""))
+    ? String(options.from)
+    : null;
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(String(options.to || ""))
+    ? String(options.to)
+    : null;
+
   const purchasesResult = await env.DB.prepare(`
     SELECT
       p.id, p.number, p.purchase_date, p.total, p.paid, p.remaining,
       p.payment_method, p.status
     FROM purchases p
     WHERE p.supplier_id = ? AND p.status <> 'canceled'
+      AND (? IS NULL OR date(p.purchase_date) >= date(?))
+      AND (? IS NULL OR date(p.purchase_date) <= date(?))
     ORDER BY p.purchase_date ASC, p.id ASC
-  `).bind(supplierId).all();
+  `).bind(supplierId, from, from, to, to).all();
 
   const paymentsResult = await env.DB.prepare(`
     SELECT id, amount, method, note, created_at, created_by
     FROM supplier_payments
     WHERE supplier_id = ?
+      AND (? IS NULL OR date(created_at) >= date(?))
+      AND (? IS NULL OR date(created_at) <= date(?))
     ORDER BY created_at DESC, id DESC
-  `).bind(supplierId).all();
+  `).bind(supplierId, from, from, to, to).all();
+
+  /* الرصيد الجاري: بنمشي على الحركات بالترتيب الزمني ونحسب رصيد بعد كل حركة */
+  const ledger = [
+    ...rows(purchasesResult).map(item => ({
+      at: String(item.purchase_date || ""),
+      kind: "purchase",
+      ref: item.number,
+      debit: n(item.total),
+      /* المدفوع على الفاتورة مش بنحسبه هنا — الدفعات بتيجي كسطور لوحدها،
+         وإلا الفلوس كانت بتتحسب مرتين والرصيد الجاري يطلع سالب */
+      credit: 0
+    })),
+    ...rows(paymentsResult).map(item => ({
+      at: String(item.created_at || ""),
+      kind: "payment",
+      ref: "",
+      debit: 0,
+      credit: n(item.amount)
+    }))
+  ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+
+  let running = 0;
+  const ledgerRows = ledger.map(item => {
+    running = money2(running + item.debit - item.credit);
+    return { ...item, balance: running };
+  });
 
   return json({
     currency: await currencyValue(env),
@@ -3337,11 +3409,14 @@ async function getSupplier(env, id) {
       note: item.note,
       created_at: item.created_at,
       created_by: item.created_by
-    }))
+    })),
+    from,
+    to,
+    ledger: ledgerRows
   });
 }
 
-async function updateSupplier(request, env, id) {
+async function updateSupplier(request, env, id, currentUser) {
   const supplierId = Number(id);
 
   if (!Number.isInteger(supplierId) || supplierId <= 0) {
@@ -3358,15 +3433,23 @@ async function updateSupplier(request, env, id) {
     return errorResponse("invalid_name", 400);
   }
 
-  const phone = String(body.phone ?? "").trim().slice(0, 40);
+  const phoneCheck = normalizeSupplierPhone(body.phone);
+
+  if (!phoneCheck.ok) return errorResponse("invalid_phone", 400);
+
+  const phone = phoneCheck.phone;
   const note = String(body.note ?? "").trim().slice(0, 300);
   const now = new Date().toISOString();
 
   const existing = await env.DB.prepare(
-    "SELECT id FROM suppliers WHERE id = ?"
+    "SELECT id, name, phone, note FROM suppliers WHERE id = ?"
   ).bind(supplierId).first();
 
   if (!existing) return errorResponse("not_found", 404);
+
+  if (await supplierDuplicate(env, name, phone, supplierId)) {
+    return errorResponse("duplicate_supplier", 409);
+  }
 
   await env.DB.prepare(`
     UPDATE suppliers
@@ -3374,10 +3457,23 @@ async function updateSupplier(request, env, id) {
     WHERE id = ?
   `).bind(name, phone, note, now, supplierId).run();
 
+  await writeAudit(env, currentUser, {
+    action: 'supplier.update',
+    entity: 'supplier',
+    entityId: supplierId,
+    details: {
+      changes: [
+        { key: 'name', from: existing.name, to: name },
+        { key: 'phone', from: existing.phone, to: phone },
+        { key: 'note', from: existing.note, to: note }
+      ].filter(change => String(change.from) !== String(change.to))
+    }
+  });
+
   return json({ ok: true, supplier: { id: supplierId, name, phone, note } });
 }
 
-async function deleteSupplier(env, id) {
+async function deleteSupplier(env, id, currentUser) {
   const supplierId = Number(id);
 
   if (!Number.isInteger(supplierId) || supplierId <= 0) {
@@ -3385,7 +3481,7 @@ async function deleteSupplier(env, id) {
   }
 
   const existing = await env.DB.prepare(
-    "SELECT id FROM suppliers WHERE id = ?"
+    "SELECT id, name, phone FROM suppliers WHERE id = ?"
   ).bind(supplierId).first();
 
   if (!existing) return errorResponse("not_found", 404);
@@ -3397,6 +3493,13 @@ async function deleteSupplier(env, id) {
   if (n(used?.c) > 0) return errorResponse("supplier_in_use", 409);
 
   await env.DB.prepare("DELETE FROM suppliers WHERE id = ?").bind(supplierId).run();
+
+  await writeAudit(env, currentUser, {
+    action: 'supplier.delete',
+    entity: 'supplier',
+    entityId: supplierId,
+    details: { name: existing.name, phone: existing.phone }
+  });
 
   return json({ ok: true });
 }
@@ -3479,8 +3582,19 @@ async function paySupplier(request, env, currentUser, id) {
   const now = new Date().toISOString();
   const createdBy = String(currentUser?.username ?? "").trim().slice(0, 120);
 
+  /* حركة الدرج بتتحسب هنا قبل أي كتابة، عشان لو مفيش وردية مفيش حاجة تتكتب */
+  let shiftId = null;
+
+  if (method === "cash") {
+    const openShift = await env.DB.prepare(
+      "SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1"
+    ).first();
+
+    shiftId = openShift?.id ?? null;
+  }
+
   let left = amount;
-  const updates = [];
+  const statements = [];
 
   for (const purchase of openPurchases) {
     if (left <= 0) break;
@@ -3490,7 +3604,7 @@ async function paySupplier(request, env, currentUser, id) {
     const newRemaining = money2(remaining - apply);
     const newPaid = money2(n(purchase.paid) + apply);
 
-    updates.push(
+    statements.push(
       env.DB.prepare(`
         UPDATE purchases
         SET remaining = ?, paid = ?, updated_at = ?
@@ -3501,33 +3615,65 @@ async function paySupplier(request, env, currentUser, id) {
     left = money2(left - apply);
   }
 
-  const paymentResult = await env.DB.prepare(`
-    INSERT INTO supplier_payments (supplier_id, amount, method, note, created_at, created_by)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).bind(supplierId, amount, method, note, now, createdBy).run();
+  const nextIdRow = await env.DB.prepare(
+    "SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM supplier_payments"
+  ).first();
 
-  const paymentId = Number(paymentResult.meta?.last_row_id || 0);
+  const paymentId = Number(nextIdRow?.next_id || 1);
 
-  await env.DB.batch(updates);
+  /* كل حاجة في batch واحدة: الدفعة + أرصدة الفواتير + حركة الدرج.
+     لو أي واحدة فشلت، D1 بيرجع الكل (rollback) ومفيش نص عملية. */
+  const batchStatements = [
+    env.DB.prepare(`
+      INSERT INTO supplier_payments (id, supplier_id, amount, method, note, created_at, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).bind(paymentId, supplierId, amount, method, note, now, createdBy),
+    ...statements
+  ];
 
   if (method === "cash") {
-    const movement = await recordDrawerMovement(
-      env,
-      "cash_out",
-      amount,
-      "دفعة مورد: " + (supplier.name || ""),
-      "supplier_payment:" + paymentId,
-      currentUser?.id ?? null
+    batchStatements.push(
+      env.DB.prepare(`
+        INSERT INTO drawer_movements (
+          shift_id, kind, amount, reason, reference, user_id, created_at
+        ) VALUES (?, 'cash_out', ?, ?, ?, ?, ?)
+      `).bind(
+        shiftId,
+        money2(amount),
+        "دفعة مورد: " + (supplier.name || ""),
+        "supplier_payment:" + paymentId,
+        currentUser?.id ?? null,
+        now
+      )
     );
+  }
 
-    if (!movement.ok) {
-      return errorResponse("shift_required", 400);
-    }
+  try {
+    await env.DB.batch(batchStatements);
+  } catch (error) {
+    console.error("Misk: supplier payment failed.", error);
+    return errorResponse("payment_failed", 500);
   }
 
   const balanceResult = await env.DB.prepare(
     "SELECT COALESCE(SUM(remaining), 0) AS balance FROM purchases WHERE supplier_id = ? AND status <> 'canceled'"
   ).bind(supplierId).first();
+
+  await writeAudit(env, currentUser, {
+    action: 'supplier.payment',
+    entity: 'supplier',
+    entityId: supplierId,
+    details: {
+      amount,
+      method,
+      note,
+      payment_id: paymentId,
+      applied_to: openPurchases
+        .filter(item => n(item.remaining) > 0)
+        .map(item => item.id),
+      balance_after: n(balanceResult?.balance)
+    }
+  });
 
   return json({
     ok: true,
@@ -3554,10 +3700,27 @@ async function listSuppliers(request, env, currentUser) {
     ORDER BY s.name COLLATE NOCASE ASC
   `).all();
 
+  const supplierRows = rows(result);
+
+  const totalOutstanding = money2(
+    supplierRows.reduce((sum, row) => sum + n(row.balance), 0)
+  );
+
+  const topBalance = supplierRows.reduce(
+    (max, row) => Math.max(max, n(row.balance)),
+    0
+  );
+
   return json({
     currency: await currencyValue(env),
-    can_edit: currentUser?.role === "manager",
-    suppliers: rows(result).map(row => ({
+    can_edit: await canManageSuppliers(env, currentUser),
+    totals: {
+      count: supplierRows.length,
+      outstanding: totalOutstanding,
+      top_balance: money2(topBalance),
+      with_balance: supplierRows.filter(row => n(row.balance) > 0).length
+    },
+    suppliers: supplierRows.map(row => ({
       id: row.id,
       name: row.name,
       phone: row.phone,
@@ -3571,7 +3734,7 @@ async function listSuppliers(request, env, currentUser) {
   });
 }
 
-async function createSupplier(request, env) {
+async function createSupplier(request, env, currentUser) {
   const body = await readJson(request);
 
   if (!body) return errorResponse("invalid_request", 400);
@@ -3582,19 +3745,36 @@ async function createSupplier(request, env) {
     return errorResponse("invalid_name", 400);
   }
 
-  const phone = String(body.phone ?? "").trim().slice(0, 40);
+  const phoneCheck = normalizeSupplierPhone(body.phone);
+
+  if (!phoneCheck.ok) return errorResponse("invalid_phone", 400);
+
+  const phone = phoneCheck.phone;
   const note = String(body.note ?? "").trim().slice(0, 300);
   const now = new Date().toISOString();
+
+  if (await supplierDuplicate(env, name, phone, null)) {
+    return errorResponse("duplicate_supplier", 409);
+  }
 
   const result = await env.DB.prepare(`
     INSERT INTO suppliers (name, phone, note, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?)
   `).bind(name, phone, note, now, now).run();
 
+  const newId = Number(result.meta?.last_row_id || 0);
+
+  await writeAudit(env, currentUser, {
+    action: 'supplier.create',
+    entity: 'supplier',
+    entityId: newId,
+    details: { name, phone, note }
+  });
+
   return json({
     ok: true,
     supplier: {
-      id: Number(result.meta?.last_row_id || 0),
+      id: newId,
       name,
       phone,
       note
@@ -8864,35 +9044,42 @@ if (
   }
 
   if (pathname === "/api/suppliers" && method === "POST") {
-    if (currentUser.role !== "manager") {
+    if (!(await canManageSuppliers(env, currentUser))) {
       return errorResponse("forbidden", 403);
     }
 
-    return createSupplier(request, env);
+    return createSupplier(request, env, currentUser);
   }
 
   if (/^\/api\/suppliers\/\d+$/.test(pathname) && method === "GET") {
-    return getSupplier(env, pathname.split("/").pop());
+    if (!(await canManageSuppliers(env, currentUser))) {
+      return errorResponse("forbidden", 403);
+    }
+
+    return getSupplier(env, pathname.split("/").pop(), {
+      from: url.searchParams.get("from"),
+      to: url.searchParams.get("to")
+    });
   }
 
   if (/^\/api\/suppliers\/\d+$/.test(pathname) && method === "PUT") {
-    if (currentUser.role !== "manager") {
+    if (!(await canManageSuppliers(env, currentUser))) {
       return errorResponse("forbidden", 403);
     }
 
-    return updateSupplier(request, env, pathname.split("/").pop());
+    return updateSupplier(request, env, pathname.split("/").pop(), currentUser);
   }
 
   if (/^\/api\/suppliers\/\d+$/.test(pathname) && method === "DELETE") {
-    if (currentUser.role !== "manager") {
+    if (!(await canManageSuppliers(env, currentUser))) {
       return errorResponse("forbidden", 403);
     }
 
-    return deleteSupplier(env, pathname.split("/").pop());
+    return deleteSupplier(env, pathname.split("/").pop(), currentUser);
   }
 
   if (/^\/api\/suppliers\/\d+\/pay$/.test(pathname) && method === "POST") {
-    if (currentUser.role !== "manager") {
+    if (!(await canManageSuppliers(env, currentUser))) {
       return errorResponse("forbidden", 403);
     }
 

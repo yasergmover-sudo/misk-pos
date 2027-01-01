@@ -1,7 +1,7 @@
 'use strict';
 
 import { initTheme } from './theme.js';
-import { loadRole } from './role.js';
+import { loadRole, roleLabel } from './role.js';
 import { menuIcon } from './menu-icons.js';
 
 import {
@@ -779,13 +779,7 @@ let selectedAccountUsername = '';
 let accountModalPreviousFocus = null;
 
 function accountRoleLabel(role) {
-  const name = String(role || '').trim();
-
-  if (!name) return '';
-  if (name === 'manager') return 'مدير';
-  if (name === 'cashier') return 'كاشير';
-
-  return name;
+  return roleLabel(role);
 }
 
 function accountRoleClass(role) {

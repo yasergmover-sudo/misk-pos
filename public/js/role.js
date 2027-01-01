@@ -58,6 +58,23 @@ export function getRole() {
   return currentUser?.role ?? null;
 }
 
+/* الرتب الأساسية بالعربي — أي رتبة مخصصة تظهر باسمها زي ما المستخدم كتبها */
+const ROLE_LABELS = {
+  manager: 'مدير',
+  cashier: 'كاشير',
+  warehouse: 'أمين مخزن',
+  sales: 'مبيعات',
+  accountant: 'محاسب'
+};
+
+export function roleLabel(role) {
+  const name = String(role || '').trim();
+
+  if (!name) return '';
+
+  return ROLE_LABELS[name.toLowerCase()] || name;
+}
+
 export function isManager() {
   return getRole() === "manager";
 }

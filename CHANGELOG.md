@@ -32,3 +32,10 @@
 - الملفات: `server/migrations/040-expense-categories-active.sql`, `server/worker.js`, `public/pages/expenses.js`, `public/pages/settings.js`, `public/js/app.js`, `public/js/role.js`, `public/css/expenses.css`, `public/login.html`, `public/change-password.html`.
 - اتصلح: `POST /api/expenses` كان من غير تحقق صلاحية (اتأكد حي: 403 لكاشير بصلاحية البيع بس)، `GET /api/suppliers` و`GET /api/customers` كانوا بيرجعوا بيانات وأرصدة لأي مستخدم، إنشاء مستخدم كان بيقبل manager/cashier بس، و`wh1` كان بيظهر «كاشير» وهو warehouse.
 - اتجرب على مسك ٢: migration 040، الثمانية صفحات والخمس تابات بصفر أخطاء كونسول، إضافة/تعديل/حذف مصروف (25 → 40 → محذوف)، فلترة بالتاريخ (٢ مصروفات بإجمالي ٣٠٠)، تاريخ مستقبلي 400، تصنيف وهمي 400، كاشير sales-only 403 على المصروفات والموردين والعملاء من غير أرصدة، وwh1 شايف صفحتين بس.
+
+## 2027-01-01 — suppliers + role labels + negative drawer (3 packages, one deploy chain)
+- **الموردين** (`server/worker.js`, `public/pages/suppliers.js`, `public/pages/purchases.js`, `public/css/suppliers.css`): كشف الحساب بقى محتاج `manager` أو صلاحية `suppliers` (كان مفتوح لأي مستخدم)، كل عمليات الموردين على الصلاحية مش الدور، الدفعة بقت batch واحدة مع FIFO وحركة درج، كشف الحساب فيه رصيد جاري وفلتر تاريخ، تحقق تليفون ومنع تكرار، وسجل مراجعة بـ`supplier.payment` بالتفاصيل.
+- **أسماء الرتب** (`public/js/role.js`, `public/js/app.js`, `public/pages/settings.js`): manager → مدير، cashier → كاشير، warehouse → أمين مخزن، sales → مبيعات، accountant → محاسب، والرتب المخصصة باسمها.
+- **الدرج السالب** (`public/pages/dashboard.js`, `public/css/dashboard.css`): النقدية المتوقعة بتتعرض بقيمتها الحقيقية السالبة مع تنبيه عربي (أقوى فوق ٥٠ ج.م)، ونفس الحاجة جوه مودال إقفال الوردية.
+- اتجرب على مسك ٢ (`8dee86b1` ← `8ecfc952` ← `87f4183e`): مورد + فاتورتين آجل ٦٠٠/٤٠٠ + دفعة ٧٠٠ → الرصيد ٣٠٠، الأولى ٦٠٠/٠، التانية ١٠٠/٣٠٠، حركة درج `cash_out 700`، وسجل مراجعة `supplier.payment` بـ`applied_to [12,13]` و`balance_after 300`. الثمانية صفحات والخمس تابات بصفر أخطاء كونسول. موبايل ٣٩٠: آخر كارت بيقف ٥٨px فوق التاب بار.
+- ما اتجربش: الطباعة الفعلية من كشف الحساب (الزرار موجود لكن الفتح الآلي للكشف ما نجحش والـPDF طلع فاضي).

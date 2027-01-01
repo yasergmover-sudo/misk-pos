@@ -21,6 +21,27 @@ function escapeHtml(value) {
   );
 }
 
+/* الدرج السالب مش بيتخبى — بنعرضه بالحمرة مع تنبيه، وأوضح لو الفرق كبير */
+function drawerAlert(expected) {
+  const value = numeric(expected);
+
+  if (!(value < 0)) return null;
+
+  const shortfall = Math.abs(value);
+
+  if (shortfall > 50) {
+    return {
+      level: 'is-strong',
+      text: `الدرج ناقص ${formatMoney(shortfall, currentCurrency)} عن المتوقع — راجع مصاريف ومرتجعات الوردية قبل الإقفال.`
+    };
+  }
+
+  return {
+    level: 'is-soft',
+    text: 'الدرج أقل من المتوقع — راجع مصاريف ومرتجعات الوردية.'
+  };
+}
+
 function numeric(value) {
   const result = Number(value);
   return Number.isFinite(result) ? result : 0;
@@ -546,6 +567,7 @@ function renderShiftCard(shiftState) {
         <p>النقدية المتوقعة:
           <strong data-shift-expected>—</strong>
         </p>
+        <p data-shift-expected-alert class="dash-drawer-alert" role="alert" hidden></p>
         <label>
           <span>النقدية المعدودة</span>
           <input name="counted_cash" type="number"
@@ -581,6 +603,7 @@ function renderShiftCard(shiftState) {
   }
 
   const expected = numeric(shiftState.expected_cash);
+  const drawerWarning = drawerAlert(expected);
 
   return `
     <section class="dash-panel dash-shift-panel" data-shift-card
@@ -594,11 +617,16 @@ function renderShiftCard(shiftState) {
         <span class="dash-count">${formatNumber(movements.length)} حركة</span>
       </div>
 
-      <div class="dash-shift-balance">
+      <div class="dash-shift-balance ${expected < 0 ? 'is-negative' : ''}">
         <span class="dash-kpi-label">النقدية المتوقعة</span>
-        <strong class="dash-shift-amount display-number">
+        <strong class="dash-shift-amount display-number ${expected < 0 ? 'is-negative' : ''}">
           ${formatMoney(expected, currentCurrency)}
         </strong>
+        ${drawerWarning ? `
+          <p class="dash-drawer-alert ${drawerWarning.level}" role="alert">
+            ${escapeHtml(drawerWarning.text)}
+          </p>
+        ` : ''}
       </div>
 
       <div class="dash-shift-actions">
@@ -899,6 +927,19 @@ function bindShiftEvents(container) {
       const expectedNode = dialog?.querySelector('[data-shift-expected]');
 
       if (expectedNode) expectedNode.textContent = expectedText;
+
+      const alertNode = dialog?.querySelector('[data-shift-expected-alert]');
+      const alertInfo = drawerAlert(numeric(expectedRaw));
+
+      if (alertNode) {
+        alertNode.hidden = !alertInfo;
+        alertNode.textContent = alertInfo ? alertInfo.text : '';
+        alertNode.className = `dash-drawer-alert ${alertInfo ? alertInfo.level : ''}`.trim();
+      }
+
+      if (expectedNode) {
+        expectedNode.classList.toggle('is-negative', numeric(expectedRaw) < 0);
+      }
       if (dialog) {
         const countInput = dialog.querySelector('[name="counted_cash"]');
         if (countInput) countInput.value = '';

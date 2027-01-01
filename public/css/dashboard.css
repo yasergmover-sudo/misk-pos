@@ -750,3 +750,38 @@ dialog[data-shift-dialog] p {
   font-size: 12px;
   color: var(--text-muted);
 }
+
+/* الدرج السالب: الرقم بيظهر بالحمرة مع تنبيه واضح */
+.dash-shift-amount.is-negative {
+  color: #b42318;
+}
+
+.dash-shift-balance.is-negative .dash-kpi-label {
+  color: #b42318;
+}
+
+.dash-drawer-alert {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.dash-drawer-alert.is-soft {
+  background: rgba(180, 35, 24, 0.08);
+  color: #8f1d13;
+  border: 1px solid rgba(180, 35, 24, 0.25);
+}
+
+.dash-drawer-alert.is-strong {
+  background: rgba(180, 35, 24, 0.16);
+  color: #7a150d;
+  border: 2px solid #b42318;
+  font-weight: 700;
+}
+
+/* نفس الحمرة جوه مودال الإقفال */
+[data-shift-expected].is-negative {
+  color: #b42318;
+}

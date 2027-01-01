@@ -68,3 +68,141 @@
     padding: 0 2px;
   }
 }
+
+/* ===== كروت الملخص · البحث · كشف الحساب · مودال الحذف ===== */
+.sup-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.sup-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line, #eee9f6);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+}
+
+.sup-summary-card > span {
+  font-size: 12px;
+  color: var(--muted, #6d6584);
+}
+
+.sup-summary-card > strong {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.sup-summary-card > small {
+  font-size: 11px;
+  color: var(--muted, #6d6584);
+}
+
+.sup-toolbar {
+  margin: 8px 0 10px;
+}
+
+.sup-toolbar input {
+  width: 100%;
+  max-width: 360px;
+  border: 1px solid var(--line, #eee9f6);
+  border-radius: 12px;
+  padding: 8px 12px;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+}
+
+.sup-statement-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sup-statement-tools {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sup-date {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.sup-date input {
+  border: 1px solid var(--line, #eee9f6);
+  border-radius: 10px;
+  padding: 6px 8px;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+}
+
+.sup-ledger td.num,
+.sup-ledger th:nth-child(n+4) {
+  text-align: end;
+}
+
+.purchases-action-danger {
+  background: #b42318;
+  border-color: #b42318;
+  color: #fff;
+}
+
+.sup-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 16, 28, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 60;
+}
+
+.sup-modal {
+  width: min(420px, 100%);
+  background: var(--surface, #fff);
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 20px 50px rgba(20, 16, 28, 0.25);
+}
+
+.sup-modal h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.sup-modal p {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.sup-modal-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-start;
+}
+
+@media print {
+  .sidebar,
+  .topbar,
+  .bottom-nav,
+  .sup-summary,
+  .sup-toolbar,
+  .purchases-action,
+  .sup-statement-tools {
+    display: none !important;
+  }
+}
