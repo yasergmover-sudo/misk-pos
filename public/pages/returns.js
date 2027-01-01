@@ -20,6 +20,7 @@ let advancedDate = '';
 let selectedSaleId = '';
 let selectedSaleItems = [];
 let quantities = new Map();
+let damagedLines = new Set();
 let busy = false;
 
 const RETURN_REASONS = [
@@ -393,6 +394,7 @@ function renderReturnItems() {
             <th>المتاح</th>
             <th>السعر</th>
             <th>الكمية المرتجعة</th>
+            <th>تالف</th>
           </tr>
         </thead>
         <tbody>
@@ -417,6 +419,15 @@ function renderReturnItems() {
                     placeholder="0"
                     aria-label="الكمية المرتجعة من ${escapeHtml(item.name)}"
                     ${available <= 0 ? 'disabled' : ''}>
+                </td>
+                <td data-label="تالف">
+                  <label class="ir-damaged">
+                    <input type="checkbox"
+                      data-return-damaged="${escapeHtml(item.id)}"
+                      ${damagedLines.has(Number(item.id)) ? 'checked' : ''}
+                      ${available <= 0 ? 'disabled' : ''}>
+                    <span>مش راجع للمخزون</span>
+                  </label>
                 </td>
               </tr>
             `;
@@ -818,7 +829,8 @@ async function submitReturn(container) {
     if (qty > 0) {
       items.push({
         sale_item_id: Number(id),
-        qty
+        qty,
+        damaged: damagedLines.has(Number(id))
       });
     }
   }
@@ -871,6 +883,7 @@ async function submitReturn(container) {
     }
 
     quantities = new Map();
+    damagedLines = new Set();
     selectedSaleItems = [];
 
     await loadData(container, false);
@@ -1077,6 +1090,15 @@ async function loadData(container, showLoading = true) {
 
     if (saleSelect) {
       await loadSaleItems(saleSelect.value, container);
+      return;
+    }
+
+    const damagedInput = event.target.closest('[data-return-damaged]');
+
+    if (damagedInput) {
+      const id = Number(damagedInput.dataset.returnDamaged);
+      if (damagedInput.checked) damagedLines.add(id);
+      else damagedLines.delete(id);
       return;
     }
 

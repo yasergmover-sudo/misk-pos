@@ -1642,6 +1642,18 @@ async function syncNotifications(env) {
 
   // 1) low_stock
   if (await notifEnabled(env, 'low_stock')) {
+    /* التنبيه القديم بيتشال لما الرصيد يرجع فوق الحد الأدنى —
+       من غير كده الإشعار بيفضل مفتوح للأبد بيقول رصيد قديم */
+    await env.DB.prepare(`
+      DELETE FROM notifications
+      WHERE type = 'low_stock'
+        AND entity_id IN (
+          SELECT CAST(id AS TEXT) FROM products
+          WHERE active = 1
+            AND (min_qty <= 0 OR stock_qty > min_qty)
+        )
+    `).run();
+
     const result = await env.DB.prepare(`
       SELECT id, name, stock_qty, min_qty
       FROM products
@@ -1657,7 +1669,7 @@ async function syncNotifications(env) {
         'رصيد قرب يخلص',
         `${p.name} — المتاح ${n(p.stock_qty)} والحد الأدنى ${n(p.min_qty)}`,
         String(p.id),
-        `low_stock:${p.id}:${today}`,
+        `low_stock:${p.id}`,
         nowIso
       ).run();
     }
@@ -2926,6 +2938,24 @@ async function saveState(request, env, currentUser) {
     }
   }
 
+  /* التكلفة الحالية للأصناف الموجودة — عشان نعرف التكلفة اتغيرت ولا لأ */
+  const existingCostMap = new Map();
+
+  if (existingProducts.length) {
+    const ids = existingProducts.map(item => Number(item.id));
+    const costRows = await env.DB.prepare(`
+      SELECT
+        p.id, p.cost_per_unit, p.avg_cost,
+        (SELECT COUNT(*) FROM stock_movements m WHERE m.product_id = p.id) AS movements
+      FROM products p
+      WHERE p.id IN (${ids.map(() => "?").join(",")})
+    `).bind(...ids).all();
+
+    for (const row of rows(costRows)) {
+      existingCostMap.set(Number(row.id), row);
+    }
+  }
+
   for (const product of newProducts) {
     const result = await env.DB.prepare(`
       INSERT INTO products (
@@ -3020,16 +3050,9 @@ async function saveState(request, env, currentUser) {
           unit = excluded.unit,
           stock_qty = products.stock_qty,
           cost_per_unit = excluded.cost_per_unit,
-          avg_cost = CASE
-            WHEN excluded.cost_per_unit IS NOT products.cost_per_unit
-              THEN excluded.cost_per_unit
-            ELSE products.avg_cost
-          END,
-          last_cost = CASE
-            WHEN excluded.cost_per_unit IS NOT products.cost_per_unit
-              THEN excluded.cost_per_unit
-            ELSE products.last_cost
-          END,
+          /* المتوسط وآخر تكلفة محسوبين من تاريخ الحركات — مش بيتكتبوا من شاشة المنتجات */
+          avg_cost = products.avg_cost,
+          last_cost = products.last_cost,
           sale_price = excluded.sale_price,
           wholesale_price = excluded.wholesale_price,
           size_ml = excluded.size_ml,
@@ -3075,6 +3098,32 @@ async function saveState(request, env, currentUser) {
         now
       )
     );
+
+    /* تغيّر التكلفة على صنف ليه تاريخ حركات: نسجّل الحركة، والمتوسط ما يتلمسش */
+    const beforeCost = existingCostMap.get(Number(product.id));
+    const oldCost = beforeCost ? n(beforeCost.cost_per_unit) : null;
+
+    if (
+      beforeCost &&
+      Math.abs(oldCost - n(product.costPerUnit)) > 1e-9 &&
+      (n(beforeCost.movements) > 0 || n(beforeCost.avg_cost) > 0)
+    ) {
+      statements.push(
+        env.DB.prepare(`
+          INSERT INTO stock_movements (
+            product_id, movement_type, qty, unit_cost,
+            reference_id, note, created_at, user_id
+          )
+          VALUES (?, 'cost_adjustment', 0, ?, NULL, ?, ?, ?)
+        `).bind(
+          Number(product.id),
+          n(product.costPerUnit),
+          `تعديل تكلفة الصنف من شاشة المنتجات: ${oldCost} → ${n(product.costPerUnit)}`,
+          now,
+          currentUser?.id ?? null
+        )
+      );
+    }
   }
 
   let settingsAudit = [];
@@ -5672,7 +5721,9 @@ async function createReturn(request, env, currentUser) {
       unit_kind: item.unit_kind || "base",
       price: unitPrice,
       cost: lineCost,
-      shareOfNetLine
+      shareOfNetLine,
+      /* البند التالف بيرجع للعميل بس مش بيرجع للرف */
+      damaged: raw.damaged === true
     });
 
     grossTotal = money2(grossTotal + shareOfNetLine);
@@ -5811,7 +5862,7 @@ async function createReturn(request, env, currentUser) {
           unit_kind, factor, base_qty,
           created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(
         returnId,
         Number(line.item.id),
@@ -5821,12 +5872,35 @@ async function createReturn(request, env, currentUser) {
         line.qty,
         line.price,
         line.cost,
+        line.damaged ? 0 : 1,
         line.unit_kind,
         line.factor,
         line.baseQty,
         now
       )
     );
+
+    if (line.damaged) {
+      /* التالف: مفيش زيادة في المخزون، بس سطر في السجل يوضح إنه مش رجع للرف */
+      statements.push(
+        env.DB.prepare(`
+          INSERT INTO stock_movements (
+            product_id, movement_type, qty, unit_cost,
+            reference_id, note, created_at, user_id
+          )
+          VALUES (?, 'adjustment', 0, ?, ?, ?, ?, ?)
+        `).bind(
+          line.item.product_id,
+          n(line.item.cost),
+          returnId,
+          `تالف — مرتجع: ${line.qty} (مش رجعت للمخزون)`,
+          now,
+          currentUser?.id ?? null
+        )
+      );
+
+      continue;
+    }
 
     const restockQty = line.item.type === "item" ? line.baseQty : line.qty;
 
@@ -6014,7 +6088,8 @@ async function createReturn(request, env, currentUser) {
         name: line.item.name,
         qty: line.qty,
         price: line.price,
-        cost: line.cost
+        cost: line.cost,
+        damaged: Boolean(line.damaged)
       }))
     }
   });

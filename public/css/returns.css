@@ -450,3 +450,19 @@
     line-height: 1.7;
   }
 }
+
+/* ===== بند تالف في المرتجع ===== */
+.ir-damaged {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted, #6d6584);
+  white-space: nowrap;
+}
+
+.ir-damaged input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary, #75551b);
+}
