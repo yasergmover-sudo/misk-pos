@@ -9691,7 +9691,30 @@ function brandLogoLooksValid(mime, bytes) {
 function svgIsSafe(bytes) {
   const body = new TextDecoder().decode(bytes).toLowerCase();
 
-  return !/<script|<foreignobject|javascript:|onload=|onerror=|onclick=/.test(body);
+  /* SVG بيترندر كصفحة لو اتفتح مباشرة — بنرفض أي حاجة تقدر تنفّذ أو تحمّل من بره */
+  const blocked = [
+    '<script',
+    '<foreignobject',
+    '<iframe',
+    '<embed',
+    '<object',
+    '<style',
+    '<set',
+    '<animate',
+    '<a ',
+    '<use',
+    'javascript:',
+    'data:text/html',
+    'xlink:href',
+    '@import',
+    'onload=',
+    'onerror=',
+    'onclick=',
+    'onmouseover=',
+    'onbegin='
+  ];
+
+  return !blocked.some(token => body.includes(token));
 }
 
 const BRAND_TEXT_KEYS = {
@@ -9885,15 +9908,20 @@ async function serveBrandingLogo(request, env) {
     });
   }
 
-  return new Response(new Uint8Array(row.bytes), {
-    status: 200,
-    headers: {
-      'content-type': row.mime,
-      'cache-control': 'public, max-age=31536000, immutable',
-      etag,
-      'x-content-type-options': 'nosniff'
-    }
-  });
+  const headers = {
+    'content-type': row.mime,
+    'cache-control': 'public, max-age=31536000, immutable',
+    etag,
+    'x-content-type-options': 'nosniff'
+  };
+
+  /* SVG ممكن يتفتح كصفحة في نفس الأصل — CSP بيقفل أي سكربت أو تحميل خارجي */
+  if (row.mime === 'image/svg+xml') {
+    headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
+    headers['content-disposition'] = 'inline; filename="logo.svg"';
+  }
+
+  return new Response(new Uint8Array(row.bytes), { status: 200, headers });
 }
 
 async function uploadBrandingLogo(request, env) {

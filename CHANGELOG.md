@@ -1,3 +1,12 @@
+## 2027-01-01 — تحصين رفع اللوجو: منع XSS من SVG + CSP (بدون ميجريشن)
+- الثغرة: اللوجو بيتقدّم من نفس أصل البرنامج بـ`image/svg+xml`، فأي SVG فيه سكربت كان بيتنفّذ في نفس الأصل على حساب المدير. الفلتر القديم كان بيمنع ٥ أنماط بس.
+- ما اتغير: قائمة رفض أوسع لـSVG (`<script`, `<foreignobject`, `<iframe`, `<embed`, `<object`, `<style`, `<set`, `<animate`, `<a `, `<use`, `javascript:`, `data:text/html`, `xlink:href`, `@import`, `onload=`, `onerror=`, `onclick=`, `onmouseover=`, `onbegin=`)، و`GET /api/branding/logo` بقى يبعت لـSVG هيدرين: `content-security-policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` و`content-disposition: inline; filename="logo.svg"`. الملف الوحيد: `server/worker.js`. مفيش تغيير في الأصول ولا ميجريشن.
+- اتجرب على الحي (مسك ٢ · النسخة `7e7f6ab9-c837-410d-96de-a48e367a1fed`): ٤ ملفات SVG هجومية (`<script>`, `<style>@import`, `onload=`, `<a xlink:href="javascript:">`) → **كلهم 415** «ملف SVG فيه كود غير مسموح.» والجدول فضل `custom:false` (مفيش كتابة جزئية). SVG سليم (أيقونة بدون style/use) → **200**، والملف المخدوم مطابق بايت ببايت (md5 `f1046567…`) وفيه `content-security-policy` و`content-disposition` و`x-content-type-options: nosniff`.
+- PNG وWebP لسه بيتقبلوا: PNG `200` واللوجو ظهر في السايدبار والتوب‌بار والـfavicon (٥ لينكات) وشاشة الدخول وصفحة تغيير الباسورد والإيصال؛ WebP `200` بهيدر `content-type: image/webp` بدون CSP (صح، CSP للـSVG بس) والإيصال طبع اللوجو.
+- إيصال ٨٠mm باللوجو: صفحة واحدة 227.04×841.92. الانحدار (١٠٢٤ و٣٩٠): الإعدادات · البيع · الفواتير · المخزون · اللوحة — صفر أخطاء كونسول وصفر سكرول أفقي.
+- بعد التجربة: `DELETE /api/branding/logo` → `custom:false` ورجع اللوجو الافتراضي.
+- ملاحظة للمالك: القائمة بترفض `<style>` و`<use>` و`<a `، فبعض لوجوهات SVG الجاهزة (اللي فيها ستايل داخلي أو symbols) هتترفض — الحل تصديرها PNG.
+
 ## 2027-01-01 — هيدر السايدبار: اللوجو لوحده (ASSET_VERSION 45)
 - ما اتغير: هيدر السايدبار بقى اللوجو بس — اتشال `<div class="brand-copy">` (اسم المحل + السطر) من `app.js`، والـCSS بقى `.sidebar .brand` متمركز و`.brand-logo` بـ`max-height: 46px` و`object-fit: contain`، وقاعدة للموبايل تحت ٩٠٠px بـ`max-height: 34px` للوجو التوب‌بار. `ASSET_VERSION` بقى 45. مفيش ميجريشن ومفيش تغيير في الووركر.
 - الملفات: `public/js/app.js`, `public/css/misk-ui.css`, `public/index.html`.
