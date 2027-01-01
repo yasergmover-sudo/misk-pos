@@ -124,17 +124,7 @@ let autoRefreshHandler = null;
 let rangeProducts = [];
 let rangeTop = [];
 let rangeBottom = [];
-
-async function loadSeries() {
-  try {
-    const response = await fetch('/api/reports', { headers: { Accept: 'application/json' } });
-    if (!response.ok) return [];
-    const payload = await response.json();
-    return Array.isArray(payload.by_day) ? payload.by_day : [];
-  } catch {
-    return [];
-  }
-}
+let prefetchedReport = null;
 
 function renderChart(days, series, todaySales, currency) {
   const map = new Map();
@@ -172,20 +162,25 @@ function renderChart(days, series, todaySales, currency) {
     `;
   }
 
+  /* تسمية كل عمود بتتقص لما الأعمدة تبقى كتير — بنسمّي كل خطوة بس */
+  const labelStep = days.length > 8 ? Math.ceil(days.length / 8) : 1;
+
   return `
     <div class="sales-chart" role="img"
       aria-label="مبيعات آخر ${digits(days.length)} يومًا">
-      <div class="sales-chart-bars">
-        ${days.map(day => {
+      <div class="sales-chart-bars" style="--chart-cols:${days.length}">
+        ${days.map((day, index) => {
           const value = map.get(day) || 0;
           const height = Math.round((value / peak) * 100);
           const isToday = day === days[days.length - 1];
+          const nearEnd = days.length - 1 - index;
+          const showLabel = isToday || (index % labelStep === 0 && nearEnd >= labelStep);
           return `
             <div class="sales-chart-column ${isToday ? 'is-today' : ''}">
               <div class="sales-chart-track">
                 ${value > 0 ? `<span class="sales-chart-bar" style="height:${height}%"></span>` : ''}
               </div>
-              <span class="sales-chart-label">${escapeHtml(dayLabel(day))}</span>
+              <span class="sales-chart-label">${showLabel ? escapeHtml(dayLabel(day)) : ''}</span>
             </div>
           `;
         }).join('')}
@@ -357,7 +352,6 @@ function renderProductTables(rows, currency, split) {
             <th>الكمية</th>
             <th>المبيعات</th>
             <th>الربح</th>
-            <th>الهامش</th>
           </tr>
         </thead>
         <tbody>
@@ -366,11 +360,10 @@ function renderProductTables(rows, currency, split) {
             const margin = row.revenue > 0 ? Math.round((profit / row.revenue) * 100) : 0;
             return `
               <tr>
-                <td class="dash-products-name">${escapeHtml(row.name)}</td>
-                <td><bdi dir="ltr">${formatNumber(row.qty)}</bdi></td>
-                <td><bdi dir="ltr">${formatMoney(row.revenue, currency)}</bdi></td>
-                <td><bdi dir="ltr">${formatMoney(profit, currency)}</bdi></td>
-                <td><bdi dir="ltr">${digits(String(margin))}%</bdi></td>
+                <td class="dash-products-name" data-label="الصنف">${escapeHtml(row.name)}</td>
+                <td data-label="الكمية"><bdi dir="ltr">${formatNumber(row.qty)}</bdi></td>
+                <td data-label="المبيعات"><bdi dir="ltr">${formatMoney(row.revenue, currency)}</bdi></td>
+                <td data-label="الربح"><bdi dir="ltr">${formatMoney(profit, currency)}</bdi><span class="dash-products-margin"><bdi dir="ltr">${digits(String(margin))}%</bdi></span></td>
               </tr>
             `;
           }).join('')}
@@ -1065,26 +1058,8 @@ export async function mount(container, state) {
       rangeTop = [];
       rangeBottom = [];
 
-      const report = await loadRangeReport(next);
-
-      if (report) {
-        reportSeries = report.byDay;
-
-        if (report.todayTotals && typeof report.todayTotals.s === 'number') {
-          todayNetFromReport = report.todayTotals.s;
-        }
-
-        const shape = row => ({
-          name: row.name || '—',
-          qty: numeric(row.qty),
-          revenue: numeric(row.revenue),
-          cost: numeric(row.cost)
-        });
-
-        rangeTop = (report.top || []).filter(row => numeric(row.qty) > 0).map(shape);
-        rangeBottom = (report.bottom || []).filter(row => numeric(row.qty) > 0).map(shape);
-        rangeProducts = [...rangeTop, ...rangeBottom];
-      }
+      /* التقرير بيتسحب مرة واحدة وهنا، وmount بياخده بدل ما يطلبه تاني */
+      prefetchedReport = await loadRangeReport(next);
 
       container.dataset.rangeBound = 'false';
       mount(container, null);
@@ -1113,7 +1088,8 @@ export async function mount(container, state) {
 
   try {
     {
-      const report = await loadRangeReport(activeRange);
+      const report = prefetchedReport || await loadRangeReport(activeRange);
+      prefetchedReport = null;
 
       if (report) {
         reportSeries = report.byDay;
@@ -1159,13 +1135,8 @@ export async function mount(container, state) {
       throw new Error('استجابة /api/state غير صالحة.');
     }
 
-    /* الشارت والوردية بيتحملوا مع بعض بدل ما يستنوا بعض */
-    const [seriesResult, shiftResult] = await Promise.all([
-      loadSeries().catch(() => []),
-      fetchCurrentShift().catch(() => null)
-    ]);
-
-    reportSeries = seriesResult;
+    /* بيانات الشارت بقت من نفس نداء /api/reports اللي فوق — مفيش نداء تاني */
+    const shiftResult = await fetchCurrentShift().catch(() => null);
 
     if (mountedContainer !== container || requestController.signal.aborted) {
       return;

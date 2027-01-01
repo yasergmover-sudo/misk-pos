@@ -908,7 +908,8 @@ table tbody tr {
 .sales-chart-bars {
   min-height: 130px;
   gap: 8px;
-  padding: 4px 4px 8px;
+  /* حشو جانبي عشان تسمية أول/آخر عمود ما تتقصّش على حدود الكارت */
+  padding: 4px 16px 8px;
 }
 
 .sales-chart-track {
@@ -1528,8 +1529,9 @@ table tbody tr {
 }
 
 .dash-products-table {
-  overflow-x: auto;
+  min-width: 0;
   max-width: 100%;
+  overflow: visible;
 }
 
 .dash-products-table h3 {
@@ -1541,23 +1543,43 @@ table tbody tr {
 
 .dash-products-table table {
   width: 100%;
+  max-width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 12.5px;
 }
 
 .dash-products-table th {
-  padding: 6px 8px;
+  padding: 6px 6px !important;
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 700;
   text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
 }
 
 .dash-products-table td {
-  padding: 6px 8px;
+  padding: 6px 6px !important;
   border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* عرض الأعمدة: اسم الصنف بياخد الباقي، الأرقام بتتقسم بالتساوي */
+.dash-products-table th:nth-child(1) { width: 27%; }
+.dash-products-table th:nth-child(2) { width: 15%; }
+.dash-products-table th:nth-child(3) { width: 25%; }
+.dash-products-table th:nth-child(4) { width: 33%; }
+
+.dash-products-margin {
+  margin-inline-start: 5px;
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
 .dash-products-table tr:last-child td {
@@ -1565,10 +1587,77 @@ table tbody tr {
 }
 
 .dash-products-name {
-  max-width: 180px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ٣٩٠: الجدول بيتحول لصفوف مفتوحة — الصنف في سطر والأرقام تحته */
+@media (max-width: 520px) {
+  .dash-products-table table,
+  .dash-products-table tbody,
+  .dash-products-table tr,
+  .dash-products-table td {
+    display: block;
+    width: auto;
+  }
+
+  .dash-products-table thead {
+    display: none;
+  }
+
+  .dash-products-table table {
+    table-layout: auto;
+    font-size: 13px;
+  }
+
+  .dash-products-table tr {
+    display: grid;
+    height: auto !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px 8px;
+    padding: 9px 2px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .dash-products-table td:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+
+  .dash-products-table tr:last-child {
+    border-bottom: 0;
+  }
+
+  .dash-products-table td {
+    padding: 0 !important;
+    border: 0;
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .dash-products-table td.dash-products-name {
+    grid-column: 1 / -1;
+    margin-bottom: 2px;
+    font-weight: 700;
+  }
+
+  .dash-products-table td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .dash-products-table td.dash-products-name::before {
+    content: none;
+  }
+
+  .dash-products-margin {
+    margin-inline-start: 4px;
+    font-size: 10px;
+  }
 }
 
 @media (max-width: 900px) {
