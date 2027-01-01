@@ -1,3 +1,13 @@
+## 2027-01-01 — supplier payment at purchase + receipt paid/remaining
+- ما اتغير: `createPurchase` بقى يكتب صف في `supplier_payments` لما `paid > 0` ومعاه مورد في نفس الـbatch (فاتورة + مخزون + حركة + درج + دفعة)، والإيصال بقى بيوري «المدفوع» و«المتبقي» (المتبقي بيختفي لما الفاتورة تبقى مدفوعة بالكامل).
+- الملفات: `server/worker.js`, `public/js/invoice.js`, `public/css/invoice.css`, `public/js/app.js` (ASSET_VERSION 34), `public/index.html` (`app.js?v=34` — بقوا متساويين).
+- اتجرب على الحي: شراء ١٨٠ مدفوع ١٠٠ كاش → صف `supplier_payments` ١٠٠ (ملاحظته فيها رقم الفاتورة، `created_by admin`) وحركة درج `cash_out 100` واحدة بس والفاتورة `paid 100 / remaining 80`؛ الكشف بقى فيه سطر الفاتورة وسطر الدفعة والرصيد نزل ١٠٠ بالظبط؛ دفعة ٥٠ كمان من شاشة الموردين → سطر تالت والرصيد نزل ٥٠ كمان (مفيش عدّ مزدوج)؛ إيصال فاتورة ٣٢٠ مدفوعة ٠ → «المدفوع 0.00» و«المتبقي 320.00»؛ إيصال فاتورة مدفوعة بالكامل → «المدفوع» بس من غير «متبقي».
+
+## 2027-01-01 — polish: mobile return button + invoices table on 1024
+- ما اتغير: فوتر المرتجع على الموبايل بقى `grid-template-columns: 1fr` فالزرار بعرض الفوتر، وجدول الفواتير بين ٦٠١ و١٤٠٠ بقى يلف بدل السكرول الأفقي وعمود «إجراءات» ظاهر كامل. ASSET_VERSION 35 و`index.html` بيطلب `app.js?v=35`.
+- الملفات: `public/css/returns.css`, `public/js/app.js`, `public/index.html`.
+- اتجرب على الحي: ٣٩٠ الفوتر ٣٢٨ والزرار ٣٢٨ (`grid-template-columns: 328px`) وصف البند ٢٧٧px؛ ١٠٢٤ `tableWidth 717 = wrapWidth 717 = scrollWidth` وعمود «إجراءات» فيه «عرض مرتجع»؛ ١٤٠٠ `1044 = 1044`؛ الطباعة (إيصال · إيصال مرتجع · كشف عميل · كشف مورد) صفحة واحدة لكل واحد؛ ٨ صفحات + ٥ تابات بصفر أخطاء كونسول.
+
 ## 2027-01-01 — stock 3: movements filters, filtered totals, 1024 layout
 - ما اتغير: فلاتر النوع/الصنف/من-إلى تاريخ في تاب «سجل الحركة»، إجماليات محسوبة على نتيجة الفلتر (وارد/منصرف/عدد)، زرار «مسح الفلتر» بيتعطل لما مفيش فلتر، وجدول الحركة بقى `min-width: 0` مع عمود «التفاصيل» بيلف بدل ما يتقص. كمان ضم ٢٧ سطر حفظ مكان السكرول في `stock.js` (كانت محلية مش منشورة).
 - الملفات: `public/pages/stock.js`, `public/css/stock.css`, `public/js/app.js` (ASSET_VERSION 33), `public/index.html` (`app.js?v=34`).

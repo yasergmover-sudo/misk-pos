@@ -466,3 +466,110 @@
   height: 16px;
   accent-color: var(--primary, #75551b);
 }
+
+/* ===== موبايل: جدول بنود المرتجع جوه الصفحة (مش المودال) ===== */
+@media (max-width: 600px) {
+  .ir-page .ir-return-panel .ir-lines thead {
+    display: none;
+  }
+
+  .ir-page .ir-return-panel .ir-lines tbody tr {
+    display: block;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 12px !important;
+    border: 1px solid var(--border, #ddd);
+    border-radius: 10px;
+    margin-bottom: 8px;
+  }
+
+  .ir-page .ir-return-panel .ir-lines tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 6px 0 !important;
+    border: 0;
+    line-height: 1.5;
+    overflow: visible !important;
+  }
+
+  .ir-page .ir-return-panel .ir-lines tbody td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--muted, #6d6584);
+    white-space: nowrap;
+  }
+
+  .ir-page .ir-return-panel .ir-lines tbody td[data-label="الكمية المرتجعة"] input {
+    width: 96px;
+  }
+
+  .ir-page .ir-return-footer {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    justify-items: stretch;
+  }
+
+  .ir-page .ir-return-footer p {
+    white-space: normal;
+  }
+
+  .ir-page .ir-return-footer button {
+    width: 100%;
+  }
+}
+
+/* ===== [تلميع] جدول الفواتير على ١٠٢٤: من غير سكرول أفقي ===== */
+@media (min-width: 601px) and (max-width: 1400px) {
+  .ir-page .ir-table {
+    white-space: normal;
+  }
+
+  .ir-page .ir-table th,
+  .ir-page .ir-table td {
+    padding: 10px 6px;
+    font-size: 12px;
+  }
+
+  .ir-page .ir-table td.ir-number,
+  .ir-page .ir-table td[data-label="التاريخ"],
+  .ir-page .ir-table td[data-label="الإجمالي"],
+  .ir-page .ir-table td[data-label="المدفوع"],
+  .ir-page .ir-table td[data-label="الرقم"] {
+    white-space: nowrap;
+  }
+
+  .ir-page .ir-table td[data-label="طريقة الدفع"] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ir-page .ir-table td[data-label="النوع"] {
+    white-space: nowrap;
+  }
+
+  .ir-page .ir-table td[data-label="الحالة"] {
+    white-space: nowrap;
+  }
+
+  .ir-page .ir-table td[data-label="العميل"] {
+    max-width: 110px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ir-page .ir-table td[data-label="إجراءات"] button {
+    padding: 6px 8px;
+    font-size: 11.5px;
+  }
+
+  .ir-page .ir-table td[data-label="إجراءات"] {
+    white-space: normal;
+  }
+}

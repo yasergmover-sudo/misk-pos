@@ -5122,6 +5122,25 @@ async function createPurchase(request, env, currentUser) {
       `).bind(now, purchaseId)
     );
 
+    /* الدفعة المدفوعة وقت الشراء بتتسجل كدفعة مورد في نفس الـbatch:
+       كشف المورد بيبني الدائن من supplier_payments بس، فمن غير الصف ده
+       الرصيد الجاري في الكشف ما كانش يطابق الرصيد النهائي. */
+    if (paid > 0 && Number.isInteger(supplierId) && supplierId > 0) {
+      statements.push(
+        env.DB.prepare(`
+          INSERT INTO supplier_payments (supplier_id, amount, method, note, created_at, created_by)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).bind(
+          supplierId,
+          paid,
+          paymentMethod === "cash" ? "cash" : "transfer",
+          "دفعة على فاتورة الشراء " + number,
+          now,
+          String(currentUser?.username ?? currentUser?.name ?? "")
+        )
+      );
+    }
+
     if (paymentMethod === "cash" && paid > 0) {
       const openShift = await env.DB.prepare(`
         SELECT id FROM shifts WHERE status = 'open' ORDER BY opened_at DESC LIMIT 1

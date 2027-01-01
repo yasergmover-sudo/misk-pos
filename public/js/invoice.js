@@ -170,6 +170,23 @@ export async function openInvoice(saleId, {
           return rows.join('');
         })()}
         <div class="invoice-total-row"><span>الإجمالي</span><strong>${money((Number(sale.tax_rate) || 0) > 0 ? (Number(sale.total) || 0) + (Number(sale.tax_amount) || 0) : sale.total, currency)}</strong></div>
+        ${(() => {
+          if (!Number.isFinite(Number(sale.paid))) return '';
+
+          const paidAmount = Number(sale.paid) || 0;
+          const remainingAmount = Number(sale.remaining) || 0;
+
+          if (remainingAmount > 0.005) {
+            return `
+              <div class="invoice-paid-row"><span>المدفوع</span><strong>${money(paidAmount, currency)}</strong></div>
+              <div class="invoice-paid-row invoice-remaining-row"><span>المتبقي</span><strong>${money(remainingAmount, currency)}</strong></div>
+            `;
+          }
+
+          return `
+            <div class="invoice-paid-row"><span>المدفوع</span><strong>${money(paidAmount, currency)}</strong></div>
+          `;
+        })()}
       </footer>
 
       ${saleReturns.length ? `

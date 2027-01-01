@@ -363,3 +363,22 @@ dialog.invoice-dialog::backdrop {
   justify-content: space-between;
   gap: 8px;
 }
+
+/* ===== [ستوك ٣] الإيصال: المدفوع والمتبقي ===== */
+.invoice-paid-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  font-size: 13px;
+  color: var(--text-muted, #6d6584);
+}
+
+.invoice-paid-row strong {
+  font-size: 14px;
+  color: var(--text, inherit);
+}
+
+.invoice-remaining-row strong {
+  color: #c0392b;
+}
