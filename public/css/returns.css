@@ -573,3 +573,75 @@
     white-space: normal;
   }
 }
+
+/* ===== [إلغاء فاتورة] صندوق الإلغاء جوه مودال الفاتورة ===== */
+.ir-cancel-box {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px dashed #c0392b;
+  border-radius: 10px;
+  background: #c0392b0a;
+}
+
+.ir-cancel-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #c0392b;
+}
+
+.ir-cancel-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ir-cancel-row input {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.ir-cancel-button {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #c0392b;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ir-cancel-button:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.ir-cancel-note {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #c0392b14;
+  color: #c0392b;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .ir-cancel-row {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .ir-cancel-button {
+    width: 100%;
+  }
+}

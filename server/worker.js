@@ -1138,12 +1138,26 @@ async function createUser(request, env, currentUser) {
     return errorResponse("username_taken", 409);
   }
 
+  /* الرتب المسموحة في users.role هي manager/cashier بس.
+     أي رتبة تانية (زي warehouse) بترجع 400 واضح بدل ما تتحول صامت لكاشير. */
+  if (!["manager", "cashier"].includes(role)) {
+    return json({
+      error: "invalid_role",
+      allowed: ["manager", "cashier"],
+      message: "الرتبة دي مش مدعومة. المتاح: مدير أو كاشير."
+    }, 400);
+  }
+
   const roleRecord = await env.DB.prepare(`
     SELECT id FROM roles WHERE name = ? LIMIT 1
   `).bind(role).first();
 
   if (!roleRecord) {
-    return errorResponse("invalid_role", 400);
+    return json({
+      error: "invalid_role",
+      allowed: ["manager", "cashier"],
+      message: "الرتبة دي مش مدعومة. المتاح: مدير أو كاشير."
+    }, 400);
   }
 
   const passwordHash = await hashPassword(password);
@@ -1163,7 +1177,7 @@ async function createUser(request, env, currentUser) {
     `).bind(
       username,
       passwordHash,
-      role === 'manager' ? 'manager' : 'cashier',
+      role,
       now
     );
 
@@ -2477,7 +2491,7 @@ async function getState(env, currentUserOrRole) {
     env.DB.prepare(`
       SELECT id, created_at, total, cost, profit
       FROM sales
-      WHERE created_at >= ? AND created_at < ?
+      WHERE created_at >= ? AND created_at < ? AND cancelled_at IS NULL
       ORDER BY created_at DESC, id DESC
     `).bind(todayRange.from, todayRange.until).all(),
 
@@ -2493,7 +2507,7 @@ async function getState(env, currentUserOrRole) {
         COALESCE(SUM(total), 0) AS sales,
         COALESCE(SUM(cost), 0) AS cost
       FROM sales
-      WHERE created_at >= ? AND created_at < ?
+      WHERE created_at >= ? AND created_at < ? AND cancelled_at IS NULL
     `).bind(todayRange.from, todayRange.until).first(),
 
     env.DB.prepare(`
@@ -2501,7 +2515,7 @@ async function getState(env, currentUserOrRole) {
         COALESCE(SUM(total), 0) AS sales,
         COALESCE(SUM(cost), 0) AS cost
       FROM sales
-      WHERE created_at >= ? AND created_at < ?
+      WHERE created_at >= ? AND created_at < ? AND cancelled_at IS NULL
     `).bind(monthRange.from, monthRange.until).first(),
 
     env.DB.prepare(`
@@ -2550,7 +2564,7 @@ async function getState(env, currentUserOrRole) {
         COALESCE(SUM(remaining), 0) AS outstanding,
         COUNT(DISTINCT CASE WHEN remaining > 0 THEN customer_id END) AS debtors
       FROM sales
-      WHERE customer_id IS NOT NULL
+      WHERE customer_id IS NOT NULL AND cancelled_at IS NULL
     `).first(),
 
     env.DB.prepare(`
@@ -4029,7 +4043,7 @@ async function recalcCustomerBalance(env, customerId) {
   await env.DB.prepare(`
     UPDATE customers
     SET balance = COALESCE((
-      SELECT SUM(remaining) FROM sales WHERE customer_id = ?
+      SELECT SUM(remaining) FROM sales WHERE customer_id = ? AND cancelled_at IS NULL AND cancelled_at IS NULL AND cancelled_at IS NULL
     ), 0),
     updated_at = ?
     WHERE id = ?
@@ -5653,6 +5667,227 @@ function saleItemNet(item) {
   return money2(n(item.price) * n(item.qty));
 }
 
+/* ============================================================
+   cancelSale — إلغاء فاتورة بيع (مدير فقط، بسبب إلزامي)
+   الفاتورة ما بتتحذفش: بتتعلّم cancelled، والمخزون والدرج
+   ورصيد العميل بيرجعوا في نفس الـbatch.
+   ============================================================ */
+async function cancelSale(request, env, currentUser, saleId) {
+  if (currentUser?.role !== "manager") {
+    return errorResponse("forbidden", 403);
+  }
+
+  if (!(await hasPermission(env, currentUser, "sales"))) {
+    return errorResponse("forbidden", 403);
+  }
+
+  const body = (await readJson(request)) || {};
+  const reason = String(body.reason ?? "").trim();
+
+  if (reason.length < 3) {
+    return json({
+      error: "reason_required",
+      message: "اكتب سبب الإلغاء (٣ حروف على الأقل)."
+    }, 400);
+  }
+
+  const sale = await env.DB.prepare(`
+    SELECT id, invoice_no, total, paid, remaining, customer_id,
+           payment_method, cancelled_at
+    FROM sales
+    WHERE id = ?
+    LIMIT 1
+  `).bind(saleId).first();
+
+  if (!sale) return errorResponse("not_found", 404);
+
+  // إلغاء مرتين = نفس النتيجة من غير أي كتابة جديدة
+  if (sale.cancelled_at) {
+    return json({ ok: true, already_cancelled: true, sale: { id: sale.id } });
+  }
+
+  const returnsRow = await env.DB.prepare(`
+    SELECT COUNT(*) AS n
+    FROM return_items ri
+    JOIN returns r ON r.id = ri.return_id
+    WHERE r.sale_id = ?
+  `).bind(saleId).first();
+
+  if (Number(returnsRow?.n || 0) > 0) {
+    return json({
+      error: "has_returns",
+      message: "فيها مرتجع — اعمل مرتجع بدل الإلغاء."
+    }, 409);
+  }
+
+  const itemsResult = await env.DB.prepare(`
+    SELECT product_id, type, qty, base_qty, bottle_id, oils,
+           alcohol_g, alcohol_id, bag_qty, bag_id
+    FROM sale_items
+    WHERE sale_id = ?
+  `).bind(saleId).all();
+
+  const now = new Date().toISOString();
+  const invoiceLabel = sale.invoice_no ? ("#" + String(sale.invoice_no).padStart(3, "0")) : "";
+
+  const paidAmount = n(sale.paid);
+  const cashBack = sale.payment_method === "cash" && paidAmount > 0;
+
+  let openShift = null;
+
+  if (cashBack) {
+    openShift = await env.DB.prepare(`
+      SELECT id FROM shifts WHERE status = 'open' ORDER BY opened_at DESC LIMIT 1
+    `).first();
+
+    if (!openShift) {
+      return json({
+        error: "shift_required",
+        message: "مفيش وردية مفتوحة — افتح وردية الأول عشان الكاش يرجع للدرج."
+      }, 409);
+    }
+  }
+
+  const statements = [];
+
+  statements.push(
+    env.DB.prepare(`
+      UPDATE sales
+      SET cancelled_at = ?, cancelled_by = ?, cancel_reason = ?, remaining = 0
+      WHERE id = ? AND cancelled_at IS NULL
+    `).bind(now, currentUser?.id ?? null, reason, saleId)
+  );
+
+  const restock = new Map();
+
+  function addRestock(productId, amount) {
+    const id = Number(productId);
+    const qty = n(amount);
+
+    if (!Number.isInteger(id) || id <= 0 || !(qty > 0)) return;
+
+    restock.set(id, money2((restock.get(id) || 0) + qty));
+  }
+
+  for (const item of rows(itemsResult)) {
+    if (item.type === "item") {
+      addRestock(item.product_id, item.base_qty || item.qty);
+      continue;
+    }
+
+    addRestock(item.bottle_id, item.qty);
+
+    let oils = [];
+
+    try {
+      oils = JSON.parse(item.oils || "[]");
+    } catch {
+      oils = [];
+    }
+
+    for (const oil of oils) {
+      addRestock(oil.product_id, n(oil.grams) * n(item.qty));
+    }
+
+    if (n(item.alcohol_g) > 0) {
+      addRestock(item.alcohol_id, n(item.alcohol_g) * n(item.qty));
+    }
+
+    if (n(item.bag_qty) > 0) {
+      addRestock(item.bag_id, n(item.bag_qty) * n(item.qty));
+    }
+  }
+
+  for (const [productId, qty] of restock) {
+    const product = await env.DB.prepare(
+      "SELECT id, name, avg_cost, cost_per_unit FROM products WHERE id = ? LIMIT 1"
+    ).bind(productId).first();
+
+    if (!product) continue;
+
+    statements.push(
+      env.DB.prepare(`
+        UPDATE products
+        SET stock_qty = stock_qty + ?, updated_at = ?
+        WHERE id = ?
+      `).bind(qty, now, productId)
+    );
+
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO stock_movements (
+          product_id, movement_type, qty, unit_cost,
+          reference_id, note, created_at, user_id
+        )
+        VALUES (?, 'adjustment', ?, ?, ?, ?, ?, ?)
+      `).bind(
+        productId,
+        qty,
+        n(product.avg_cost) || n(product.cost_per_unit),
+        saleId,
+        "إلغاء فاتورة " + invoiceLabel,
+        now,
+        currentUser?.id ?? null
+      )
+    );
+  }
+
+  if (cashBack && openShift) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO drawer_movements (
+          shift_id, kind, amount, reason, reference, user_id, created_at
+        )
+        VALUES (?, 'cash_in', ?, ?, ?, ?, ?)
+      `).bind(
+        openShift.id,
+        paidAmount,
+        "إلغاء فاتورة " + invoiceLabel,
+        "sale_cancel:" + saleId,
+        currentUser?.id ?? null,
+        now
+      )
+    );
+  }
+
+  if (sale.customer_id != null) {
+    statements.push(
+      env.DB.prepare("DELETE FROM customer_payments WHERE sale_id = ?").bind(saleId)
+    );
+  }
+
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    console.error("Misk: cancel sale failed.", error);
+    return errorResponse("cancel_failed", 500);
+  }
+
+  if (sale.customer_id != null) {
+    await recalcCustomerBalance(env, sale.customer_id);
+  }
+
+  await writeAudit(env, currentUser, {
+    action: "sale.cancel",
+    entity: "sale",
+    entityId: saleId,
+    details: {
+      invoice_no: sale.invoice_no ?? null,
+      reason,
+      paid: paidAmount,
+      cash_back: cashBack,
+      customer_id: sale.customer_id ?? null,
+      restocked: [...restock.entries()].map(([product_id, qty]) => ({ product_id, qty }))
+    }
+  });
+
+  return json({
+    ok: true,
+    sale: { id: saleId, cancelled_at: now, reason, cash_back: cashBack ? paidAmount : 0 }
+  });
+}
+
+
 async function createReturn(request, env, currentUser) {
   const body = await readJson(request);
 
@@ -6749,6 +6984,21 @@ async function createSale(request, env, currentUser) {
 
   const paymentStatus = remaining > 0 ? "partial" : "paid";
 
+  /* الكاش بس هو اللي بيلمس الدرج: مفيش وردية مفتوحة = الفلوس بتقع برة أي درج.
+     البطاقة والآجل ما بيلمسوش الدرج فمسموحين من غير وردية. */
+  const cashIntoDrawer = paymentMethod === "cash" && paid > 0;
+
+  const openShift = await env.DB.prepare(`
+    SELECT id FROM shifts WHERE status = 'open' ORDER BY opened_at DESC LIMIT 1
+  `).first();
+
+  if (cashIntoDrawer && !openShift) {
+    return json({
+      error: "shift_required",
+      message: "مفيش وردية مفتوحة — افتح وردية الأول."
+    }, 409);
+  }
+
   const statements = [
     env.DB.prepare(`
       INSERT INTO sales (
@@ -6757,11 +7007,11 @@ async function createSale(request, env, currentUser) {
         cost, profit, discount, override,
         customer_id, paid, remaining,
         payment_method, payment_status, invoice_type, invoice_no,
-        tax_rate, tax_amount
+        tax_rate, tax_amount, shift_id
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
         (SELECT COALESCE(MAX(invoice_no), 0) + 1 FROM sales),
-        ?, ?)
+        ?, ?, ?)
     `).bind(
       saleId,
       now,
@@ -6779,7 +7029,8 @@ async function createSale(request, env, currentUser) {
       paymentStatus,
       invoiceType,
       tax.enabled ? tax.rate : 0,
-      taxAmount
+      taxAmount,
+      openShift ? openShift.id : null
     )
   ];
 
@@ -7660,6 +7911,7 @@ async function getCurrentShift(request, env) {
     FROM sales
     WHERE payment_method = 'cash'
       AND invoice_type = 'sale'
+      AND cancelled_at IS NULL
       AND created_at >= ?
       AND created_at <= ?
   `).bind(
@@ -9888,6 +10140,12 @@ if (
 
   if (pathname === "/api/state" && method === "POST") {
     return saveState(request, env, currentUser);
+  }
+
+  const saleCancelMatch = pathname.match(/^\/api\/sales\/([A-Za-z0-9-]+)\/cancel$/);
+
+  if (saleCancelMatch && method === "POST") {
+    return cancelSale(request, env, currentUser, saleCancelMatch[1]);
   }
 
   const saleMatch = pathname.match(/^\/api\/sales\/([A-Za-z0-9-]+)$/);

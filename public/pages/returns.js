@@ -656,6 +656,16 @@ async function showInvoice(saleId, container) {
     const sale = body.sale;
     const items = Array.isArray(body.items) ? body.items : [];
 
+    let isManager = false;
+
+    try {
+      const meResponse = await fetch('/api/me', { headers: { Accept: 'application/json' } });
+      const me = meResponse.ok ? await meResponse.json() : null;
+      isManager = (me?.user || me)?.role === 'manager';
+    } catch {
+      isManager = false;
+    }
+
     /* الإجمالي اللي على العميل = الصافي + الضريبة (زي الإيصال بالظبط) */
     const saleTaxAmount = Number(sale.tax_amount) || 0;
     const saleGross = (Number(sale.total) || 0) + saleTaxAmount;
@@ -787,6 +797,25 @@ async function showInvoice(saleId, container) {
             <button type="button" data-print-invoice="${escapeHtml(sale.id)}"
               data-invoice-number="${escapeHtml(invoiceNo)}">🖨️ طباعة الإيصال</button>
           </div>
+
+          ${isManager && !sale.cancelled_at ? `
+            <div class="ir-cancel-box">
+              <label class="ir-cancel-label" for="ir-cancel-reason">إلغاء الفاتورة (مدير)</label>
+              <div class="ir-cancel-row">
+                <input id="ir-cancel-reason" type="text" maxlength="120"
+                  data-cancel-reason placeholder="سبب الإلغاء — مطلوب">
+                <button type="button" class="ir-cancel-button"
+                  data-cancel-sale="${escapeHtml(sale.id)}">إلغاء الفاتورة</button>
+              </div>
+              <p class="ir-message" data-cancel-message role="alert"></p>
+            </div>
+          ` : ''}
+
+          ${sale.cancelled_at ? `
+            <p class="ir-cancel-note">
+              فاتورة ملغية${sale.cancel_reason ? ` — السبب: ${escapeHtml(sale.cancel_reason)}` : ''}
+            </p>
+          ` : ''}
         </section>
       </div>
     `;
@@ -1055,6 +1084,59 @@ async function loadData(container, showLoading = true) {
 
     if (event.target.closest('[data-submit-return]')) {
       await submitReturn(container);
+      return;
+    }
+
+    const cancelButton = event.target.closest('[data-cancel-sale]');
+
+    if (cancelButton) {
+      const box = cancelButton.closest('.ir-cancel-box');
+      const reasonInput = box?.querySelector('[data-cancel-reason]');
+      const messageEl = box?.querySelector('[data-cancel-message]');
+      const reason = String(reasonInput?.value || '').trim();
+
+      const setMessage = (text, kind) => {
+        if (!messageEl) return;
+        messageEl.textContent = text;
+        messageEl.dataset.kind = kind || '';
+      };
+
+      if (reason.length < 3) {
+        setMessage('اكتب سبب الإلغاء (٣ حروف على الأقل).', 'error');
+        reasonInput?.focus();
+        return;
+      }
+
+      cancelButton.disabled = true;
+      setMessage('جاري الإلغاء...', '');
+
+      try {
+        const response = await fetch(
+          `/api/sales/${encodeURIComponent(cancelButton.dataset.cancelSale)}/cancel`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ reason })
+          }
+        );
+
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+          setMessage(result.message || result.error || 'تعذر إلغاء الفاتورة.', 'error');
+          cancelButton.disabled = false;
+          return;
+        }
+
+        setMessage('اتلغت الفاتورة ورجع المخزون والكاش.', 'success');
+        await new Promise(resolve => setTimeout(resolve, 900));
+        container.querySelector('[data-close-modal]')?.click();
+        await loadData(container);
+      } catch {
+        setMessage('تعذر إلغاء الفاتورة.', 'error');
+        cancelButton.disabled = false;
+      }
+
       return;
     }
 
