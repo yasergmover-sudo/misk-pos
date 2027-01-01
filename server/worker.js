@@ -4486,6 +4486,10 @@ async function getCustomer(env, id, options = {}) {
   }
 
   for (const payment of rows(paymentsResult)) {
+    /* تخصيص المرتجع على فاتورة تانية مش سطر جديد في الكشف:
+       سطر «مرتجع» نفسه هو اللي خفّض الرصيد، ولو سجلناه تاني الفلوس بتتحسب مرتين */
+    if (String(payment.note || "").startsWith("تخصيص مرتجع")) continue;
+
     ledger.push({
       at: String(payment.created_at || ""),
       kind: "payment",
@@ -5705,7 +5709,45 @@ async function createReturn(request, env, currentUser) {
   const saleGross = money2(saleTotal + n(sale.tax_amount));
   const newSaleTotal = money2(Math.max(0, saleGross - returnedGrossBefore - returnGross));
   const netPaid = money2(salePaid - refundedSoFar);
-  const refundAmount = money2(Math.max(0, Math.min(netPaid, netPaid - newSaleTotal)));
+
+  /* المدفوع الزيادة على الفاتورة دي */
+  const overpaidOnSale = money2(Math.max(0, netPaid - newSaleTotal));
+
+  /* القاعدة: المرتجع بيتخصم من دين العميل الأول.
+     الكاش بيخرج بس لو فضل زيادة بعد ما كل ديون العميل التانية اتغطت. */
+  let allocateTotal = 0;
+  const allocations = [];
+
+  if (overpaidOnSale > 0 && sale.customer_id) {
+    const othersResult = await env.DB.prepare(`
+      SELECT id, paid, remaining
+      FROM sales
+      WHERE customer_id = ? AND id <> ? AND remaining > 0
+      ORDER BY created_at ASC, id ASC
+    `).bind(sale.customer_id, saleId).all();
+
+    let left = overpaidOnSale;
+
+    for (const other of rows(othersResult)) {
+      if (left <= 0) break;
+
+      const take = money2(Math.min(left, n(other.remaining)));
+      if (take <= 0) continue;
+
+      allocations.push({
+        id: other.id,
+        take,
+        paid: n(other.paid),
+        remaining: n(other.remaining)
+      });
+
+      left = money2(left - take);
+    }
+
+    allocateTotal = money2(overpaidOnSale - left);
+  }
+
+  const refundAmount = money2(Math.max(0, overpaidOnSale - allocateTotal));
   const remaining = money2(Math.max(0, newSaleTotal - netPaid));
 
   // refunds.method مقيدة بـ('cash','transfer') في الـschema: الكارت = غير نقدي.
@@ -5730,6 +5772,12 @@ async function createReturn(request, env, currentUser) {
 
   const returnId = randomHex(16);
   const now = new Date().toISOString();
+
+  const nextPaymentRow = await env.DB.prepare(
+    "SELECT COALESCE(MAX(id), 0) AS next_id FROM customer_payments"
+  ).first();
+
+  let nextPaymentId = Number(nextPaymentRow?.next_id || 0) + 1;
 
   const statements = [
     env.DB.prepare(`
@@ -5885,6 +5933,37 @@ async function createReturn(request, env, currentUser) {
       WHERE id = ?
     `).bind(remaining, saleId)
   );
+
+  /* الزيادة اللي اتخصمت من فواتير تانية: دفعة على كل فاتورة — بنفس الـbatch */
+  for (const allocation of allocations) {
+    statements.push(
+      env.DB.prepare(`
+        UPDATE sales
+        SET paid = ?, remaining = ?
+        WHERE id = ?
+      `).bind(
+        money2(allocation.paid + allocation.take),
+        money2(allocation.remaining - allocation.take),
+        allocation.id
+      )
+    );
+
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO customer_payments (
+          id, customer_id, sale_id, amount, method, note, created_at
+        )
+        VALUES (?, ?, ?, ?, 'cash', ?, ?)
+      `).bind(
+        nextPaymentId++,
+        sale.customer_id,
+        allocation.id,
+        allocation.take,
+        "تخصيص مرتجع على فاتورة",
+        now
+      )
+    );
+  }
 
   /* رصيد العميل جوه نفس الـbatch — مفيش حساب بره */
   if (sale.customer_id) {

@@ -360,6 +360,7 @@ const LEDGER_LABELS = {
   sale_paid: 'مدفوع مع الفاتورة',
   payment: 'دفعة',
   return: 'مرتجع',
+  return_alloc: 'مرتجع مخصوم من فاتورة',
   refund_paid: 'استرداد نقدي'
 };
 
