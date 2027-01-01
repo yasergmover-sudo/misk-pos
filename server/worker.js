@@ -9707,17 +9707,20 @@ const BRAND_TEXT_KEYS = {
 
 const BRAND_DEFAULT_NAME = 'مسك للعطور';
 
+/* الحقل → عمود settings. أي حقل جديد بيتضاف هنا وبس، والحفظ والمسح بيقروا منها. */
+const BRAND_COLUMNS = {
+  shop_name: 'shop_name',
+  shop_tagline: 'shop_tagline',
+  primary_color: 'primary_color',
+  address: 'shop_address',
+  phone: 'shop_phone',
+  commercial_register: 'commercial_register',
+  tax_number: 'tax_number',
+  receipt_footer: 'receipt_footer'
+};
+
 async function readBrandFields(env) {
-  const keys = [
-    'shop_name',
-    'shop_tagline',
-    'primary_color',
-    'shop_address',
-    'shop_phone',
-    'commercial_register',
-    'tax_number',
-    'receipt_footer'
-  ];
+  const keys = Object.values(BRAND_COLUMNS);
 
   const placeholders = keys.map(() => '?').join(',');
 
@@ -9802,21 +9805,10 @@ async function saveBrandTheme(request, env) {
     incoming[key] = value;
   }
 
-  const columnFor = {
-    shop_name: 'shop_name',
-    shop_tagline: 'shop_tagline',
-    primary_color: 'primary_color',
-    address: 'shop_address',
-    phone: 'shop_phone',
-    commercial_register: 'commercial_register',
-    tax_number: 'tax_number',
-    receipt_footer: 'receipt_footer'
-  };
-
   const nowIso = new Date().toISOString();
 
   for (const [key, value] of Object.entries(incoming)) {
-    const column = columnFor[key];
+    const column = BRAND_COLUMNS[key];
 
     if (!value) {
       await env.DB.prepare('DELETE FROM settings WHERE key = ?').bind(column).run();
@@ -9843,13 +9835,8 @@ async function resetBrandTheme(request, env) {
     return errorResponse('forbidden', 403);
   }
 
-  const keys = [
-    'shop_tagline',
-    'primary_color',
-    'commercial_register',
-    'tax_number',
-    'receipt_footer'
-  ];
+  /* كل الأعمدة اللي التبويب بيحفظها، ما عدا الاسم (بيرجع لقيمته الافتراضية تحت) */
+  const keys = Object.values(BRAND_COLUMNS).filter(column => column !== BRAND_COLUMNS.shop_name);
 
   const placeholders = keys.map(() => '?').join(',');
 
