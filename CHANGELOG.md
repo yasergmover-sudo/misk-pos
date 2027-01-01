@@ -1,3 +1,10 @@
+## 2027-01-01 — إعادة بناء error_log (ميجريشن 047) + migrations_dir رجع في wrangler.prod.toml
+- الميجريشن ٠٤٤ كانت `CREATE TABLE IF NOT EXISTS` والجدول موجود بشكل قديم (`id INTEGER, ts, method, path, message, stack`)، فما عملتش حاجة والأعمدة الجديدة ما اتضافتش — والنتيجة إن أي ٥٠٠ كان بيرجع `error_id` من غير ما يتسجل في أي مكان.
+- الميجريشن ٠٤٧ بتعيد بناء الجدول: تنشئ `error_log_rebuilt` بالشكل الجديد، تنقل الأعمدة المشتركة، تمسح القديم، تعيد التسمية، وتعيد إنشاء `idx_error_log_created_at`.
+- `wrangler.prod.toml` رجع فيه `migrations_dir = "server/migrations"` **مع** `[observability] enabled = true`.
+- اتطبق على مسك ٢: الأعمدة بعد ٠٤٧ = `id, created_at, level, message, stack, method, path, user_id, context`، والفهرس موجود.
+- **إثبات:** دروبت `idx_sales_created_at` مؤقتًا وندهت `/api/report?month=2027-01` → **500 `{"error":"server_error","error_id":"f9d12743532c1dad"}`** بدون أي نص SQL، و**الصف موجود في `error_log`** بنفس الـid (`level=error`, `method=GET`, `path=/api/report`, الرسالة `D1_ERROR: no such index: idx_sales_created_at`)، وبعد رجوع الفهرس الـendpoint رجع ٢٠٠.
+
 ## 2027-01-01 — شاشة التقارير بقت توصل + عمود التكلفة في الأكثر مبيعًا (ASSET_VERSION 56)
 - الراوتر كان بيحوّل `#/reports` للوحة التحكم، فمحدش يقدر يفتح شاشة التقارير. اتصلح في `public/js/router.js` و`public/js/menu-icons.js`.
 - عمود التكلفة في جدول «الأكثر مبيعًا» كان بيطلع 0.00 لكل صنف — اتصلح في `public/pages/reports.js` + `public/css/reports.css`.
