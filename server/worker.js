@@ -9694,24 +9694,177 @@ function svgIsSafe(bytes) {
   return !/<script|<foreignobject|javascript:|onload=|onerror=|onclick=/.test(body);
 }
 
+const BRAND_TEXT_KEYS = {
+  shop_name: 60,
+  shop_tagline: 80,
+  primary_color: 7,
+  address: 160,
+  phone: 40,
+  commercial_register: 40,
+  tax_number: 40,
+  receipt_footer: 160
+};
+
+const BRAND_DEFAULT_NAME = 'مسك للعطور';
+
+async function readBrandFields(env) {
+  const keys = [
+    'shop_name',
+    'shop_tagline',
+    'primary_color',
+    'shop_address',
+    'shop_phone',
+    'commercial_register',
+    'tax_number',
+    'receipt_footer'
+  ];
+
+  const placeholders = keys.map(() => '?').join(',');
+
+  const result = await env.DB.prepare(
+    `SELECT key, value FROM settings WHERE key IN (${placeholders})`
+  ).bind(...keys).all();
+
+  const map = new Map();
+
+  for (const row of rows(result)) {
+    let value = row.value;
+
+    try {
+      value = JSON.parse(value);
+    } catch {
+      /* القيمة نص خام */
+    }
+
+    map.set(row.key, String(value == null ? '' : value));
+  }
+
+  return {
+    shop_name: map.get('shop_name') || '',
+    shop_tagline: map.get('shop_tagline') || '',
+    primary_color: map.get('primary_color') || '',
+    address: map.get('shop_address') || '',
+    phone: map.get('shop_phone') || '',
+    commercial_register: map.get('commercial_register') || '',
+    tax_number: map.get('tax_number') || '',
+    receipt_footer: map.get('receipt_footer') || ''
+  };
+}
+
 async function getBrandingMeta(env) {
   const row = await env.DB.prepare(
     'SELECT mime, rev, updated_at FROM branding WHERE id = 1 LIMIT 1'
   ).first();
 
-  if (!row) {
-    return json(
-      { custom: false, rev: null, mime: null, updated_at: null },
-      200,
-      { 'cache-control': 'no-store' }
-    );
+  const brand = await readBrandFields(env);
+
+  const payload = {
+    custom: Boolean(row),
+    rev: row ? row.rev : null,
+    mime: row ? row.mime : null,
+    updated_at: row ? row.updated_at : null,
+    brand
+  };
+
+  return json(payload, 200, { 'cache-control': 'no-store' });
+}
+
+/* حفظ بيانات العلامة (الاسم، السطر، اللون، بيانات الإيصال) */
+async function saveBrandTheme(request, env) {
+  const manager = await requireManager(request, env);
+
+  if (!manager) {
+    return errorResponse('forbidden', 403);
   }
 
-  return json(
-    { custom: true, rev: row.rev, mime: row.mime, updated_at: row.updated_at },
-    200,
-    { 'cache-control': 'no-store' }
-  );
+  const body = await readJson(request);
+
+  if (!body || typeof body !== 'object') {
+    return errorResponse('invalid_request', 400);
+  }
+
+  const incoming = {};
+
+  for (const [key, limit] of Object.entries(BRAND_TEXT_KEYS)) {
+    if (!(key in body)) continue;
+
+    const raw = body[key];
+    const value = typeof raw === 'string' ? raw.trim() : '';
+
+    if (value.length > limit) {
+      return errorResponse(`قيمة ${key} أطول من المسموح.`, 400);
+    }
+
+    if (key === 'primary_color' && value && !/^#[0-9a-fA-F]{6}$/.test(value)) {
+      return errorResponse('اللون لازم يكون بصيغة #RRGGBB.', 400);
+    }
+
+    incoming[key] = value;
+  }
+
+  const columnFor = {
+    shop_name: 'shop_name',
+    shop_tagline: 'shop_tagline',
+    primary_color: 'primary_color',
+    address: 'shop_address',
+    phone: 'shop_phone',
+    commercial_register: 'commercial_register',
+    tax_number: 'tax_number',
+    receipt_footer: 'receipt_footer'
+  };
+
+  const nowIso = new Date().toISOString();
+
+  for (const [key, value] of Object.entries(incoming)) {
+    const column = columnFor[key];
+
+    if (!value) {
+      await env.DB.prepare('DELETE FROM settings WHERE key = ?').bind(column).run();
+      continue;
+    }
+
+    const stored = key === 'primary_color' ? value.toLowerCase() : value;
+
+    await env.DB.prepare(`
+      INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    `).bind(column, stored, nowIso).run();
+  }
+
+  const brand = await readBrandFields(env);
+
+  return json({ ok: true, brand });
+}
+
+async function resetBrandTheme(request, env) {
+  const manager = await requireManager(request, env);
+
+  if (!manager) {
+    return errorResponse('forbidden', 403);
+  }
+
+  const keys = [
+    'shop_tagline',
+    'primary_color',
+    'commercial_register',
+    'tax_number',
+    'receipt_footer'
+  ];
+
+  const placeholders = keys.map(() => '?').join(',');
+
+  await env.DB.prepare(
+    `DELETE FROM settings WHERE key IN (${placeholders})`
+  ).bind(...keys).run();
+
+  await env.DB.prepare(`
+    INSERT INTO settings (key, value, updated_at) VALUES ('shop_name', ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+  `).bind(BRAND_DEFAULT_NAME, new Date().toISOString()).run();
+
+  const brand = await readBrandFields(env);
+
+  return json({ ok: true, brand });
 }
 
 async function serveBrandingLogo(request, env) {
@@ -9889,6 +10042,16 @@ async function handleApi(request, env) {
 // POST /api/branding/logo — رفع لوجو (مدير)
 if (pathname === "/api/branding/logo" && method === "POST") {
   return uploadBrandingLogo(request, env);
+}
+
+// POST /api/branding/theme — حفظ الاسم واللون وبيانات الإيصال (مدير)
+if (pathname === "/api/branding/theme" && method === "POST") {
+  return saveBrandTheme(request, env);
+}
+
+// DELETE /api/branding/theme — رجوع للقيم الافتراضية (مدير)
+if (pathname === "/api/branding/theme" && method === "DELETE") {
+  return resetBrandTheme(request, env);
 }
 
 // DELETE /api/branding/logo — رجوع للوجو الأصلي (مدير)

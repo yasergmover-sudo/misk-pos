@@ -42,7 +42,7 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '41';
+const ASSET_VERSION = '43';
 
 const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 
@@ -259,7 +259,8 @@ function sidebarHtml(active) {
       <div class="brand">
         <img class="brand-logo" data-brand-logo src="/brand/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
         <div class="brand-copy">
-          <span>${escapeHtml(shopLabel())}</span>
+          <span data-brand-name>${escapeHtml(shopLabel())}</span>
+          <span class="brand-tagline" data-brand-tagline hidden></span>
         </div>
       </div>
 

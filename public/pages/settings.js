@@ -1419,6 +1419,18 @@ function renderBackup() {
 const BRAND_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
 const BRAND_MAX_BYTES = 1024 * 1024;
 const BRAND_DEFAULT_LOGO = '/brand/misk-lockup-horizontal-gold.png';
+const BRAND_DEFAULTS = {
+  shop_name: 'مسك للعطور',
+  shop_tagline: '',
+  primary_color: '',
+  phone: '',
+  address: '',
+  commercial_register: '',
+  tax_number: '',
+  receipt_footer: ''
+};
+
+let brandDraft = null;
 
 function brandCurrentLogo() {
   const branding = window.MiskBranding;
@@ -1569,8 +1581,204 @@ function renderBranding() {
           <p class="settings-brand-status" data-brand-status role="status"></p>
         </div>
       </div>
+
+      ${renderBrandIdentityFields()}
     </section>
   `;
+}
+
+function brandDraftValue(key) {
+  const draft = brandDraft || {};
+  const brand = (window.MiskBranding && window.MiskBranding.brand) || {};
+  const fallback = BRAND_DEFAULTS[key] || '';
+
+  if (draft[key] !== undefined && draft[key] !== null) return String(draft[key]);
+  if (brand[key] !== undefined && brand[key] !== null) return String(brand[key]);
+
+  return fallback;
+}
+
+function renderBrandField(key, label, placeholder, extra = '') {
+  return `
+    <label class="settings-brand-field">
+      <span>${label}</span>
+      <input type="text" data-brand-field="${key}" value="${escapeHtml(brandDraftValue(key))}"
+        placeholder="${escapeHtml(placeholder || '')}" ${extra}>
+    </label>
+  `;
+}
+
+function renderBrandIdentityFields() {
+  const color = brandDraftValue('primary_color') || '#8A6A2F';
+
+  return `
+    <div class="settings-brand-identity">
+      <h3 class="settings-brand-subtitle">اسم المحل واللون وبيانات الإيصال</h3>
+
+      <div class="settings-brand-fields">
+        ${renderBrandField('shop_name', 'اسم المحل', 'مسك للعطور')}
+        ${renderBrandField('shop_tagline', 'سطر تحت الاسم (اختياري)', 'عطور شرقية أصيلة')}
+
+        <label class="settings-brand-field settings-brand-color">
+          <span>اللون الأساسي</span>
+          <span class="settings-brand-color-row">
+            <input type="color" data-brand-color value="${escapeHtml(color)}" aria-label="منتقي اللون">
+            <input type="text" data-brand-field="primary_color" value="${escapeHtml(brandDraftValue('primary_color'))}"
+              placeholder="#8A6A2F" maxlength="7" dir="ltr">
+          </span>
+        </label>
+
+        ${renderBrandField('phone', 'هاتف المحل (اختياري)', '01xxxxxxxxx', 'inputmode="tel"')}
+        ${renderBrandField('address', 'العنوان (اختياري)', 'المعادي، القاهرة')}
+        ${renderBrandField('commercial_register', 'السجل التجاري (اختياري)', '123456')}
+        ${renderBrandField('tax_number', 'الرقم الضريبي (اختياري)', '123-456-789')}
+
+        <label class="settings-brand-field settings-brand-field-full">
+          <span>فوتر الإيصال (سطرين بالكتير)</span>
+          <textarea data-brand-field="receipt_footer" rows="2"
+            placeholder="شكرًا لزيارتكم — الاستبدال خلال ١٤ يوم">${escapeHtml(brandDraftValue('receipt_footer'))}</textarea>
+        </label>
+      </div>
+
+      <div class="settings-brand-actions">
+        <button type="button" class="settings-primary-button" data-action="brand-save">حفظ العلامة</button>
+        <button type="button" class="settings-secondary-button" data-action="brand-defaults">رجّع الافتراضي</button>
+      </div>
+
+      <div class="settings-brand-live" data-brand-live>
+        <p class="settings-brand-live-title" data-brand-live-title>${escapeHtml(brandDraftValue('shop_name') || BRAND_DEFAULTS.shop_name)}</p>
+        <p class="settings-brand-live-tagline" data-brand-live-tagline>${escapeHtml(brandDraftValue('shop_tagline'))}</p>
+        <span class="settings-brand-live-button" data-brand-live-button>زر أساسي — معاينة التباين</span>
+        <p class="settings-brand-live-meta" data-brand-live-meta></p>
+      </div>
+    </div>
+  `;
+}
+
+function brandContrastText(hex) {
+  if (window.MiskBranding && typeof window.MiskBranding.onColor === 'function') {
+    return window.MiskBranding.onColor(hex);
+  }
+
+  return '#FFFFFF';
+}
+
+function updateBrandLive() {
+  const live = activeContainer?.querySelector('[data-brand-live]');
+  if (!live) return;
+
+  const color = String(brandDraftValue('primary_color') || '').trim();
+  const valid = /^#[0-9a-fA-F]{6}$/.test(color);
+  const text = valid ? brandContrastText(color) : '#FFFFFF';
+
+  const title = live.querySelector('[data-brand-live-title]');
+  const tagline = live.querySelector('[data-brand-live-tagline]');
+  const button = live.querySelector('[data-brand-live-button]');
+  const meta = live.querySelector('[data-brand-live-meta]');
+
+  if (title) {
+    title.textContent = brandDraftValue('shop_name') || BRAND_DEFAULTS.shop_name;
+    if (valid) title.style.color = color;
+  }
+
+  if (tagline) {
+    const value = brandDraftValue('shop_tagline');
+    tagline.textContent = value;
+    tagline.hidden = !value;
+  }
+
+  if (button) {
+    button.style.background = valid ? color : 'var(--c1)';
+    button.style.color = text;
+  }
+
+  if (meta) {
+    const parts = [];
+    if (brandDraftValue('phone')) parts.push('هاتف');
+    if (brandDraftValue('address')) parts.push('عنوان');
+    if (brandDraftValue('commercial_register')) parts.push('سجل تجاري');
+    if (brandDraftValue('tax_number')) parts.push('رقم ضريبي');
+    if (brandDraftValue('receipt_footer')) parts.push('فوتر');
+    meta.textContent = parts.length ? 'هيظهر على الإيصال: ' + parts.join(' · ') : 'مفيش بيانات إضافية على الإيصال';
+  }
+
+  /* معاينة اللون على زراير الصفحة نفسها قبل الحفظ */
+  document.documentElement.style.setProperty('--brand-primary-preview', valid ? color : '');
+}
+
+async function saveBrandIdentity() {
+  const draft = {};
+
+  activeContainer?.querySelectorAll('[data-brand-field]').forEach(node => {
+    draft[node.dataset.brandField] = String(node.value || '').trim();
+  });
+
+  const color = String(draft.primary_color || '').trim();
+
+  if (color && !/^#[0-9a-fA-F]{6}$/.test(color)) {
+    setBrandStatus('اللون لازم يكون بصيغة #RRGGBB.', true);
+    return;
+  }
+
+  setBrandStatus('جاري الحفظ...', false);
+
+  try {
+    const response = await fetch('/api/branding/theme', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(draft)
+    });
+
+    const body = await response.json().catch(() => null);
+
+    if (!response.ok || !body || body.ok !== true) {
+      setBrandStatus((body && body.error) || 'تعذّر حفظ العلامة.', true);
+      return;
+    }
+
+    brandDraft = null;
+
+    if (window.MiskBranding && typeof window.MiskBranding.refresh === 'function') {
+      window.MiskBranding.refresh();
+    }
+
+    setBrandStatus('اتحفظ. الاسم واللون وبيانات الإيصال اتطبقوا.', false);
+  } catch {
+    setBrandStatus('تعذّر الاتصال بالسيرفر.', true);
+  }
+}
+
+async function resetBrandIdentity() {
+  setBrandStatus('جاري الرجوع للافتراضي...', false);
+
+  try {
+    const response = await fetch('/api/branding/theme', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+
+    const body = await response.json().catch(() => null);
+
+    if (!response.ok || !body || body.ok !== true) {
+      setBrandStatus((body && body.error) || 'تعذّر الرجوع للافتراضي.', true);
+      return;
+    }
+
+    brandDraft = { ...BRAND_DEFAULTS };
+
+    if (window.MiskBranding && typeof window.MiskBranding.refresh === 'function') {
+      window.MiskBranding.refresh();
+    }
+
+    const panel = activeContainer?.querySelector('#settings-panel-brand');
+    if (panel) panel.innerHTML = renderBranding();
+
+    setBrandStatus('رجع الاسم واللون والفوتر لقيم مسك الأصلية.', false);
+  } catch {
+    setBrandStatus('تعذّر الاتصال بالسيرفر.', true);
+  }
 }
 
 function renderTabs() {
@@ -1602,7 +1810,10 @@ function renderTabs() {
 
 function renderPanelContent(tabId) {
   if (tabId === 'store') return `${renderIdentity()}${renderReceipt()}`;
-  if (tabId === 'brand') return renderBranding();
+  if (tabId === 'brand') {
+    queueMicrotask(() => updateBrandLive());
+    return renderBranding();
+  }
   if (tabId === 'look') return `${renderAppearance()}${renderNotificationsSettings()}`;
   if (tabId === 'people') return `${renderUsersCard()}${renderRoles()}`;
   if (tabId === 'audit') return renderAuditLog();
@@ -2574,6 +2785,8 @@ export function mount(container, initialState) {
     }
 
     if (action === 'brand-reset') { resetBrandLogo(); return; }
+    if (action === 'brand-save') { saveBrandIdentity(); return; }
+    if (action === 'brand-defaults') { resetBrandIdentity(); return; }
 
     if (action === 'save') {
       saveChanges();
@@ -2585,6 +2798,20 @@ export function mount(container, initialState) {
 
     if (target.dataset.action === 'brand-file' && target.files && target.files[0]) {
       uploadBrandLogo(target.files[0]);
+      return;
+    }
+
+    if (target.dataset.brandColor) {
+      brandDraft = { ...(brandDraft || {}), primary_color: String(target.value || '') };
+      const text = activeContainer?.querySelector('[data-brand-field="primary_color"]');
+      if (text) text.value = target.value;
+      updateBrandLive();
+      return;
+    }
+
+    if (target.dataset.brandField) {
+      brandDraft = { ...(brandDraft || {}), [target.dataset.brandField]: String(target.value || '') };
+      updateBrandLive();
       return;
     }
 

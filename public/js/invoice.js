@@ -40,8 +40,18 @@ export async function openInvoice(saleId, {
   shopAddress = '',
   receiptTitle = '',
   receiptFooter = '',
+  tagline = '',
+  commercialRegister = '',
+  taxNumber = '',
   paperSize = ''
 } = {}) {
+  /* لو الشاشة ما مرّرتش بيانات العلامة، بنقراها من MiskBranding */
+  const brandInfo = (window.MiskBranding && window.MiskBranding.brand) || {};
+
+  tagline = tagline || String(brandInfo.shop_tagline || '');
+  commercialRegister = commercialRegister || String(brandInfo.commercial_register || '');
+  taxNumber = taxNumber || String(brandInfo.tax_number || '');
+
   let data;
 
   try {
@@ -101,8 +111,11 @@ export async function openInvoice(saleId, {
         <div>
           ${receiptTitle.trim() ? `<p class="invoice-title">${escapeHtml(receiptTitle.trim())}</p>` : ''}
           ${shopName.trim() ? `<h3>${escapeHtml(shopName.trim())}</h3>` : ''}
+          ${tagline.trim() ? `<p class="invoice-tagline">${escapeHtml(tagline.trim())}</p>` : ''}
           ${shopPhone.trim() ? `<p class="invoice-shop-line"><bdi dir="ltr">${escapeHtml(shopPhone.trim())}</bdi></p>` : ''}
           ${shopAddress.trim() ? `<p class="invoice-shop-line">${escapeHtml(shopAddress.trim())}</p>` : ''}
+          ${commercialRegister.trim() ? `<p class="invoice-shop-line invoice-shop-legal">السجل التجاري: <bdi dir="ltr">${escapeHtml(commercialRegister.trim())}</bdi></p>` : ''}
+          ${taxNumber.trim() ? `<p class="invoice-shop-line invoice-shop-legal">الرقم الضريبي: <bdi dir="ltr">${escapeHtml(taxNumber.trim())}</bdi></p>` : ''}
           <p>فاتورة #${escapeHtml(invoiceNo ? digits(invoiceNo) : '—')}</p>
         </div>
         <div class="invoice-meta">

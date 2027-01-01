@@ -507,3 +507,42 @@ dialog.invoice-dialog::backdrop {
     max-height: 34px;
   }
 }
+
+/* ── بيانات العلامة على الإيصال ── */
+.invoice-tagline {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.invoice-shop-legal {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+/* الفوتر الحر: سطرين بالكتير */
+.invoice-footer {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+
+@media print {
+  .invoice-dialog:has(.invoice-sheet) .invoice-tagline {
+    color: #444;
+  }
+
+  .invoice-dialog:has(.invoice-sheet) .invoice-shop-legal {
+    color: #444;
+  }
+
+  .invoice-dialog:has(.invoice-sheet) .invoice-footer {
+    display: block;
+    overflow: hidden;
+    max-height: 2.6em;
+    white-space: pre-line;
+  }
+}
