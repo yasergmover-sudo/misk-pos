@@ -2563,7 +2563,7 @@ async function getState(env, currentUserOrRole) {
        قبل كده كان بيرجع كل فواتير اليوم وبيلف عليها في JS (162KB عند 3000 فاتورة) */
     env.DB.prepare(`
       SELECT id, created_at, total, cost, profit, cancelled_at, cancel_reason, invoice_no
-      FROM sales
+      FROM sales INDEXED BY idx_sales_created_at
       WHERE created_at >= ? AND created_at < ?
       ORDER BY created_at DESC, id DESC
       LIMIT 200

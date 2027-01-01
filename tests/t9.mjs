@@ -6,7 +6,7 @@ import { hashPassword } from './lib.mjs';
 import path from 'node:path';
 const WORKER = process.env.W
   ? path.resolve(process.cwd(), process.env.W)
-  : new URL('./worker.js', import.meta.url).pathname;
+  : new URL('../server/worker.js', import.meta.url).pathname;
 const dbPath = process.env.DB || '/tmp/misk-t9.sqlite';
 try { fs.unlinkSync(dbPath); } catch {}
 const db = new D1(dbPath);
