@@ -29,6 +29,8 @@ let adjustmentIdempotencyKey = null;
 
 let movementsLoading = false;
 
+let movementFilters = { type: '', productId: '', from: '', to: '' };
+
 let currentState = null;
 
 let managerAccess = false;
@@ -561,20 +563,144 @@ function movementLabel(type) {
   return MOVEMENT_LABELS[type] || type || 'حركة';
 }
 
+function movementFiltersActive() {
+  return Boolean(
+    movementFilters.type ||
+      movementFilters.productId ||
+      movementFilters.from ||
+      movementFilters.to
+  );
+}
+
+function filteredMovements() {
+  const rows = movementsCache || [];
+  const from = movementFilters.from ? new Date(movementFilters.from + 'T00:00:00') : null;
+  const to = movementFilters.to ? new Date(movementFilters.to + 'T23:59:59') : null;
+
+  return rows.filter(row => {
+    if (movementFilters.type && row.type !== movementFilters.type) return false;
+
+    if (movementFilters.productId && String(row.productId) !== String(movementFilters.productId)) {
+      return false;
+    }
+
+    if (from || to) {
+      const at = row.at ? new Date(row.at) : null;
+      if (!at || Number.isNaN(at.getTime())) return false;
+      if (from && at < from) return false;
+      if (to && at > to) return false;
+    }
+
+    return true;
+  });
+}
+
+function movementsTotals(rows) {
+  let incoming = 0;
+  let outgoing = 0;
+
+  rows.forEach(row => {
+    const qty = Number(row.qty) || 0;
+    if (qty > 0) incoming += qty;
+    else if (qty < 0) outgoing += Math.abs(qty);
+  });
+
+  return {
+    incoming: Math.round(incoming * 100) / 100,
+    outgoing: Math.round(outgoing * 100) / 100
+  };
+}
+
+function renderMovementsFilters() {
+  const types = Object.keys(MOVEMENT_LABELS);
+
+  const typeOptions = [
+    '<option value="">كل الأنواع</option>',
+    ...types.map(type => `
+      <option value="${escapeHtml(type)}" ${movementFilters.type === type ? 'selected' : ''}>
+        ${escapeHtml(MOVEMENT_LABELS[type])}
+      </option>
+    `)
+  ].join('');
+
+  const productOptions = [
+    '<option value="">كل الأصناف</option>',
+    ...currentProducts.map(product => `
+      <option value="${escapeHtml(String(product.id))}" ${String(movementFilters.productId) === String(product.id) ? 'selected' : ''}>
+        ${escapeHtml(product.name || '')}
+      </option>
+    `)
+  ].join('');
+
+  return `
+    <div class="stock-movements-filters" data-movements-filters>
+      <label class="stock-movements-filter">
+        <span>النوع</span>
+        <select data-mov-filter="type">${typeOptions}</select>
+      </label>
+
+      <label class="stock-movements-filter">
+        <span>الصنف</span>
+        <select data-mov-filter="productId">${productOptions}</select>
+      </label>
+
+      <label class="stock-movements-filter">
+        <span>من تاريخ</span>
+        <input type="date" dir="ltr" data-mov-filter="from" value="${escapeHtml(movementFilters.from)}">
+      </label>
+
+      <label class="stock-movements-filter">
+        <span>إلى تاريخ</span>
+        <input type="date" dir="ltr" data-mov-filter="to" value="${escapeHtml(movementFilters.to)}">
+      </label>
+
+      <button type="button" class="stock-secondary stock-movements-reset" data-mov-reset ${movementFiltersActive() ? '' : 'disabled'}>
+        مسح الفلتر
+      </button>
+    </div>
+  `;
+}
+
 function renderMovementsPanel() {
   if (movementsLoading) {
     return '<p class="stock-panel-note">جاري تحميل الحركة...</p>';
   }
 
-  const rows = movementsCache || [];
+  const all = movementsCache || [];
 
-  if (!rows.length) {
+  if (!all.length) {
     return '<p class="stock-panel-note">مفيش حركة مسجلة على المخزن لسه.</p>';
   }
 
+  const rows = filteredMovements();
+  const totals = movementsTotals(rows);
+  const shown = rows.slice(0, 200);
+
+  const summary = `
+    <div class="stock-movements-summary">
+      <div class="stock-movements-total is-in">
+        <span>وارد</span>
+        <strong class="stock-numeric">${escapeHtml(formatNumber(totals.incoming))}</strong>
+      </div>
+      <div class="stock-movements-total is-out">
+        <span>منصرف</span>
+        <strong class="stock-numeric">${escapeHtml(formatNumber(totals.outgoing))}</strong>
+      </div>
+      <p class="stock-movements-count">
+        ${escapeHtml(formatNumber(rows.length))} حركة${movementFiltersActive() ? ' بعد الفلتر' : ''}
+      </p>
+    </div>
+  `;
+
+  if (!rows.length) {
+    return `${renderMovementsFilters()}${summary}<p class="stock-panel-note">مفيش حركة مطابقة للفلتر.</p>`;
+  }
+
   return `
+    ${renderMovementsFilters()}
+    ${summary}
     <div class="stock-table-scroll">
-      <table class="stock-table">
+      <table class="stock-table stock-movements-table">
         <thead>
           <tr>
             <th scope="col">الحركة</th>
@@ -585,21 +711,21 @@ function renderMovementsPanel() {
           </tr>
         </thead>
         <tbody>
-          ${rows.slice(0, 200).map(row => `
+          ${shown.map(row => `
             <tr>
-              <td>${escapeHtml(movementLabel(row.type))}</td>
-              <td>
+              <td class="col-mov-type">${escapeHtml(movementLabel(row.type))}</td>
+              <td class="col-mov-detail">
                 ${escapeHtml(row.productName)}
                 · ${escapeHtml(formatNumber(row.qty))}
                 ${escapeHtml(row.unit || '')}
               </td>
-              <td class="stock-numeric">${escapeHtml(formatDate(row.at))}</td>
-              <td class="stock-numeric">
+              <td class="stock-numeric col-mov-date">${escapeHtml(formatDate(row.at))}</td>
+              <td class="stock-numeric col-mov-expiry">
                 ${row.type === 'stock_in' && row.expiry_date
                   ? escapeHtml(row.expiry_date)
                   : '—'}
               </td>
-              <td>${escapeHtml(row.user_name || '—')}</td>
+              <td class="col-mov-user">${escapeHtml(row.user_name || '—')}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -607,7 +733,7 @@ function renderMovementsPanel() {
     </div>
 
     <div class="stock-mobile-list">
-      ${rows.slice(0, 200).map(row => `
+      ${shown.map(row => `
         <article class="stock-mobile-card">
           <div class="stock-mobile-card-head">
             <div class="stock-mobile-card-title">
@@ -648,6 +774,32 @@ function renderMovementsPanel() {
       `).join('')}
     </div>
   `;
+}
+
+function refreshMovementsPanel() {
+  const hosts = [];
+
+  if (mountedContainer) {
+    hosts.push(...mountedContainer.querySelectorAll('[data-stock-panel="movements"]'));
+  }
+
+  hosts.forEach(host => {
+    host.innerHTML = renderMovementsPanel();
+  });
+
+  if (currentTab === 'movements') {
+    syncMovementsFilterInputs();
+  }
+}
+
+function syncMovementsFilterInputs() {
+  if (!mountedContainer) return;
+
+  mountedContainer.querySelectorAll('[data-mov-filter]').forEach(input => {
+    const key = input.dataset.movFilter;
+    const value = movementFilters[key] || '';
+    if (input.value !== value) input.value = value;
+  });
 }
 
 function renderMovementRow(movement) {
@@ -1407,7 +1559,7 @@ function closeDrawer() {
   activeDrawer = null;
 
   if (previousFocus && document.contains(previousFocus)) {
-    previousFocus.focus();
+    previousFocus.focus({ preventScroll: true });
   }
 
   previousFocus = null;
@@ -1438,12 +1590,18 @@ async function openProductDetails(product, initialTab = 'details') {
   const list = host.querySelector('[data-stock-movements]');
   const form = host.querySelector('[data-stock-adjust-form]');
 
+  const keepScrollY = window.scrollY;
+
   requestAnimationFrame(() => {
     if (!drawer || !host.contains(drawer)) return;
 
     backdrop.classList.add('is-open');
     drawer.classList.add('is-open');
-    drawer.focus();
+    drawer.focus({ preventScroll: true });
+
+    if (window.scrollY !== keepScrollY) {
+      window.scrollTo({ top: keepScrollY, left: window.scrollX });
+    }
   });
 
   drawerRequest = new AbortController();
@@ -1539,7 +1697,18 @@ function selectStockRow(productId) {
 
   row.classList.add('is-selected');
   row.setAttribute('aria-selected', 'true');
-  row.scrollIntoView({ block: 'center' });
+
+  /* السكرول جوه جدول المخزون بس — الصفحة ما تتحركش لما السطر يتحدد */
+  const wrap = row.closest('[data-stock-scroll], .stock-table-wrap, .stock-table-scroll');
+
+  if (wrap && wrap !== document.scrollingElement) {
+    const wrapBox = wrap.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+
+    if (rowBox.top < wrapBox.top || rowBox.bottom > wrapBox.bottom) {
+      wrap.scrollTop += rowBox.top - wrapBox.top - (wrapBox.height - rowBox.height) / 2;
+    }
+  }
 }
 
 function updateAdjustPreview() {
@@ -1578,13 +1747,13 @@ function focusAdjustQty(attempt) {
   // وبعدها بنركّز، وبنأكد تاني بعد شوية لو حاجة أخدت التركيز.
   if (input) {
     requestAnimationFrame(() => {
-      input.focus();
+      input.focus({ preventScroll: true });
       if (typeof input.select === 'function') input.select();
       updateAdjustPreview();
 
       setTimeout(() => {
         if (document.activeElement !== input && input.isConnected) {
-          input.focus();
+          input.focus({ preventScroll: true });
           if (typeof input.select === 'function') input.select();
         }
       }, 180);
@@ -2177,6 +2346,12 @@ function attachEvents(container) {
   }
 
   const handleClick = event => {
+    if (event.target.closest('[data-mov-reset]')) {
+      movementFilters = { type: '', productId: '', from: '', to: '' };
+      refreshMovementsPanel();
+      return;
+    }
+
     const tab = event.target.closest('[data-stock-tab]');
 
     if (tab) {
@@ -2389,14 +2564,29 @@ function attachEvents(container) {
     }
   };
 
+  const handleMovementFilterChange = event => {
+    const input = event.target.closest('[data-mov-filter]');
+
+    if (!input) return;
+
+    const key = input.dataset.movFilter;
+
+    if (!(key in movementFilters)) return;
+
+    movementFilters = { ...movementFilters, [key]: input.value || '' };
+    refreshMovementsPanel();
+  };
+
   stockEventHandlers = {
     container,
     handleClick,
-    handleSubmit
+    handleSubmit,
+    handleMovementFilterChange
   };
 
   container.addEventListener('click', handleClick);
   container.addEventListener('submit', handleSubmit);
+  container.addEventListener('change', handleMovementFilterChange);
 
   document.addEventListener('pointerdown', handleDocumentPointerDown);
   document.addEventListener('keydown', handleDocumentKeyDown);
@@ -2411,6 +2601,10 @@ function detachEvents(container) {
 
     target.removeEventListener('click', handlers.handleClick);
     target.removeEventListener('submit', handlers.handleSubmit);
+
+    if (handlers.handleMovementFilterChange) {
+      target.removeEventListener('change', handlers.handleMovementFilterChange);
+    }
 
     stockEventHandlers = null;
   } else if (container) {

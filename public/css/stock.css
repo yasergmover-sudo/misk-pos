@@ -1436,3 +1436,122 @@
 .stock-page .stock-product-name {
   text-wrap: balance;
 }
+
+/* ===== [ستوك ٣] سجل الحركة: فلاتر + إجماليات + عرض الجدول على ١٠٢٤ ===== */
+.stock-movements-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.stock-movements-filter {
+  display: grid;
+  gap: 4px;
+  min-width: 140px;
+  flex: 1 1 140px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.stock-movements-filter select,
+.stock-movements-filter input {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.stock-movements-reset {
+  height: 38px;
+  flex: 0 0 auto;
+}
+
+.stock-movements-reset[disabled] {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.stock-movements-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.stock-movements-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.stock-movements-total strong {
+  font-size: 16px;
+  color: var(--text);
+}
+
+.stock-movements-total.is-in strong {
+  color: #16834b;
+}
+
+.stock-movements-total.is-out strong {
+  color: #c0392b;
+}
+
+.stock-movements-count {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* جدول الحركة بياخد عرضه من محتواه — مش محتاج 790px */
+.stock-table.stock-movements-table {
+  min-width: 0;
+  table-layout: auto;
+}
+
+.stock-movements-table th.col-mov-type,
+.stock-movements-table td.col-mov-type {
+  width: 92px;
+  white-space: nowrap;
+}
+
+.stock-movements-table td.col-mov-detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.stock-movements-table td.col-mov-date,
+.stock-movements-table td.col-mov-expiry {
+  white-space: nowrap;
+  width: 132px;
+}
+
+.stock-movements-table td.col-mov-user {
+  white-space: nowrap;
+  width: 96px;
+}
+
+@media (max-width: 600px) {
+  .stock-movements-filter {
+    min-width: 0;
+    flex: 1 1 calc(50% - 10px);
+  }
+
+  .stock-movements-reset {
+    width: 100%;
+  }
+}
