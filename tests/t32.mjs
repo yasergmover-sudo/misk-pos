@@ -30,6 +30,10 @@ check('فهرس sales.created_at', indexes('sales').includes('idx_sales_created_
 check('فهرس returns.created_at', indexes('returns').includes('idx_returns_created_at'));
 check('فهرس expenses.created_at', indexes('expenses').includes('idx_expenses_created_at'));
 check('فهرس sale_cancellations.sale_id', indexes('sale_cancellations').includes('idx_sale_cancellations_sale'));
+check('backup_snapshot_chunks موجود (نسخة الأمان الكاملة)', !!sqlOf('backup_snapshot_chunks'));
+check('backup_snapshots فيه kind/bytes/chunk_count',
+  ['kind', 'bytes', 'chunk_count'].every(c => cols('backup_snapshots').includes(c)),
+  cols('backup_snapshots').join(','));
 check('ميجريشنز مطبقة بعد 041', applied.length > 0, applied.join(','));
 
 const failed = checks.filter(c => !c.ok);

@@ -1461,6 +1461,186 @@ table tbody tr {
   }
 }
 
+/* اختيار الملف: عنصر المتصفح الأصلي بيتخبى وباناه بزر عربي، عشان مايبقاش
+   في نص إنجليزي في أخطر شاشة في البرنامج */
+.settings-file-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.settings-file-pick input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.settings-file-pick-button {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.settings-file-pick-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.settings-file-pick input[type="file"]:focus-visible + .settings-file-pick-button {
+  outline: 2px solid var(--accent, #8a6a2f);
+  outline-offset: 2px;
+}
+
+.settings-confirm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.settings-confirm-label {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.settings-danger-button {
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid #b4442f;
+  border-radius: 10px;
+  background: #b4442f;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.settings-danger-button:disabled {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* تحذير الاسترجاع: اللي بيتمسح لازم يتقرا قبل ما حد يكتب كلمة التأكيد */
+.settings-restore-warning {
+  margin: 8px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--warn-border, #f0c68a);
+  border-radius: 12px;
+  background: var(--warn-bg, #fff6e8);
+}
+
+.settings-restore-warning strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--warn-text, #8a5300);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.settings-restore-warning p {
+  margin: 0;
+  color: var(--warn-text, #8a5300);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+/* ── (١٤ب) نسخ الأمان ── */
+.settings-safety {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.settings-safety-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.settings-safety-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.settings-safety-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-alt, var(--surface));
+}
+
+.settings-safety-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.settings-safety-info strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.settings-safety-meta {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.settings-safety-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .settings-safety-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .settings-safety-actions {
+    justify-content: stretch;
+  }
+
+  .settings-safety-actions .settings-secondary-button {
+    flex: 1 1 0;
+  }
+}
+
 /* ── (١٥) لوحة التحكم: المدى الزمني · ملخص اليوم · جداول الأصناف ── */
 .dash-heading {
   display: flex;

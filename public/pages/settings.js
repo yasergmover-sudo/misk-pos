@@ -1361,17 +1361,46 @@ function renderBackup() {
 
         <div class="settings-restore">
           <strong class="settings-restore-title">استرجاع من ملف</strong>
-          <p class="settings-card-note">اكتب كلمة <b>استرجاع</b> واختار الملف. البرنامج بياخد نسخة من الوضع الحالي قبل أي كتابة.</p>
+
+          <div class="settings-restore-warning" role="note">
+            <strong>الاسترجاع بيستبدل كل حاجة</strong>
+            <p>الفواتير، العملاء، الدفعات، المشتريات، المصروفات، المخزون، الورديات، والإعدادات — كل ده بيبقى نسخة من الملف اللي هترجعه. أي شغل اتعمل بعد النسخة دي بيضيع.</p>
+          </div>
+
+          <p class="settings-card-note">اختار ملف النسخة، واكتب كلمة <b>استرجاع</b> في خانة التأكيد. البرنامج بياخد نسخة أمان كاملة من كل اللي موجود دلوقتي قبل ما يكتب أي حاجة، والنسخة دي بتفضل في القائمة اللي تحت.</p>
 
           <div class="settings-restore-row">
-            <input type="file" accept="application/json,.json" data-role="restore-file" aria-label="ملف النسخة">
-            <input type="text" data-role="restore-confirm" placeholder="استرجاع" aria-label="كلمة التأكيد" autocomplete="off">
-            <button class="settings-secondary-button" type="button" data-action="restore" disabled>
-              استرجاع
+            <label class="settings-file-pick">
+              <input type="file" accept="application/json,.json" data-role="restore-file" aria-label="ملف النسخة">
+              <span class="settings-file-pick-button" aria-hidden="true">اختار ملف النسخة</span>
+              <span class="settings-file-pick-name" data-role="restore-file-name">مفيش ملف مختار</span>
+            </label>
+
+            <label class="settings-confirm-field">
+              <span class="settings-confirm-label">كلمة التأكيد</span>
+              <input type="text" data-role="restore-confirm" placeholder="اكتب استرجاع" aria-label="كلمة التأكيد" autocomplete="off">
+            </label>
+
+            <button class="settings-danger-button" type="button" data-action="restore" disabled>
+              استرجاع من الملف
             </button>
           </div>
 
           <p class="settings-feedback" data-role="restore-feedback" aria-live="polite"></p>
+        </div>
+
+        <div class="settings-safety">
+          <div class="settings-safety-head">
+            <strong class="settings-restore-title">نسخ الأمان (آخر ٥)</strong>
+            <button class="settings-secondary-button" type="button" data-action="snapshot-refresh">
+              تحديث
+            </button>
+          </div>
+          <p class="settings-card-note">بتتحفظ لوحدها قبل كل استرجاع، وفيها كل بيانات المحل وقتها. لو استرجاع طلع غلط، ارجع من النسخة اللي قبله.</p>
+          <div class="settings-safety-list" data-safety-list>
+            <p class="settings-card-note">جارٍ التحميل...</p>
+          </div>
+          <p class="settings-feedback" data-role="safety-feedback" aria-live="polite"></p>
         </div>
       </section>
 
@@ -2050,9 +2079,10 @@ function switchTab(tabId, focus = false) {
     loadAuditLog();
   }
 
-  /* حالة الوردية في تبويب الأمان */
+  /* حالة الوردية ونسخ الأمان في تبويب الأمان */
   if (nextTab === 'safety' && managerMode) {
     loadSettingsShift();
+    loadSafetyCopies();
   }
 
   /* المستخدمون + الرتب */
@@ -2086,7 +2116,22 @@ const AUDIT_LABELS = {
   'user.create': 'مستخدم جديد',
   'user.update': 'تعديل مستخدم',
   'user.password': 'كلمة مرور',
-  'backup.restore': 'استرجاع نسخة'
+  'backup.restore': 'استرجاع نسخة',
+  'backup.export': 'تصدير نسخة',
+  'backup.recover': 'رجوع من نسخة أمان',
+  'auth.login': 'تسجيل دخول',
+  'product.create': 'صنف جديد',
+  'product.update': 'تعديل صنف',
+  'product.delete': 'حذف صنف',
+  'product.activate': 'تشغيل صنف',
+  'product.deactivate': 'إيقاف صنف',
+  'purchase.create': 'فاتورة شراء',
+  'purchase.receive': 'استلام مشتريات',
+  'purchase.cancel': 'إلغاء شراء',
+  'shift.open': 'فتح وردية',
+  'shift.close': 'إقفال وردية',
+  'drawer.movement': 'حركة درج',
+  'stock.adjust': 'تعديل رصيد'
 };
 
 function auditTimeLabel(value) {
@@ -2180,6 +2225,181 @@ async function loadAuditLog() {
   }
 }
 
+/* نسخ الأمان: اللي بتتحفظ لوحدها قبل كل استرجاع */
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+
+  if (value >= 1048576) return `${(value / 1048576).toFixed(1)} ميجا`;
+  if (value >= 1024) return `${Math.round(value / 1024)} كيلو`;
+
+  return `${value} بايت`;
+}
+
+async function loadSafetyCopies() {
+  const host = activeContainer?.querySelector('[data-safety-list]');
+  const feedback = activeContainer?.querySelector('[data-role="safety-feedback"]');
+
+  if (!host) return;
+
+  try {
+    const response = await fetch('/api/backup/snapshots', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      host.innerHTML = `<p class="settings-card-note">${response.status === 403 ? 'نسخ الأمان للمدير بس.' : 'تعذر تحميل نسخ الأمان.'}</p>`;
+      return;
+    }
+
+    const items = Array.isArray(data.items) ? data.items : [];
+
+    if (!items.length) {
+      host.innerHTML = '<p class="settings-card-note">مفيش نسخ أمان بعد — أول نسخة بتتحفظ قبل أول استرجاع.</p>';
+      if (feedback) feedback.textContent = '';
+      return;
+    }
+
+    host.innerHTML = items.map(item => `
+      <div class="settings-safety-row" data-snapshot="${escapeHtml(item.id)}">
+        <div class="settings-safety-info">
+          <strong><bdi dir="ltr">${escapeHtml(auditTimeLabel(item.at))}</bdi></strong>
+          <span class="settings-safety-meta">
+            ${escapeHtml(item.user_name || '—')} ·
+            ${item.kind === 'full'
+              ? `${arabicNumber(item.rows)} صف · ${arabicNumber(item.tables)} جدول`
+              : 'نسخة قديمة: إعدادات وأصناف بس'}
+            · ${formatBytes(item.bytes)}
+          </span>
+        </div>
+        <div class="settings-safety-actions">
+          <button class="settings-secondary-button" type="button"
+                  data-action="snapshot-recover" data-snapshot-id="${escapeHtml(item.id)}">
+            رجوع للنسخة دي
+          </button>
+          <button class="settings-secondary-button" type="button"
+                  data-action="snapshot-download" data-snapshot-id="${escapeHtml(item.id)}">
+            تنزيل
+          </button>
+        </div>
+      </div>
+    `).join('');
+
+    if (feedback) feedback.textContent = '';
+  } catch (error) {
+    host.innerHTML = '<p class="settings-card-note">تعذر تحميل نسخ الأمان.</p>';
+  }
+}
+
+async function recoverFromSnapshot(snapshotId) {
+  const confirmInput = activeContainer?.querySelector('[data-role="restore-confirm"]');
+  const feedback = activeContainer?.querySelector('[data-role="safety-feedback"]');
+
+  if (!snapshotId) return;
+
+  if (String(confirmInput?.value || '').trim() !== 'استرجاع') {
+    if (feedback) feedback.textContent = 'اكتب كلمة استرجاع في خانة الاسترجاع فوق الأول.';
+    confirmInput?.focus();
+    return;
+  }
+
+  if (feedback) feedback.textContent = 'جارٍ الرجوع من نسخة الأمان...';
+
+  try {
+    const response = await fetch(`/api/backup/snapshots/${encodeURIComponent(snapshotId)}/restore`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: 'استرجاع' })
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      const messages = {
+        confirm_required: 'كلمة التأكيد مش مطابقة.',
+        snapshot_corrupt: 'النسخة دي تالفة — جرّب نسخة أقدم.',
+        restore_failed: 'الرجوع فشل — القاعدة رجعت لحالتها قبل المحاولة.',
+        restore_too_large: 'النسخة دي أكبر من اللي البرنامج بيرجّعها في مرة واحدة. مفيش حاجة اتغيّرت. كلّم الدعم.',
+        not_found: 'النسخة مش موجودة.',
+        forbidden: 'الرجوع للمدير بس.'
+      };
+
+      if (feedback) feedback.textContent = messages[data.error] || 'تعذر الرجوع من النسخة.';
+      return;
+    }
+
+    if (feedback) {
+      feedback.textContent = data.partial
+        ? 'النسخة دي قديمة وفيها إعدادات وأصناف بس. جارٍ إعادة التحميل...'
+        : `رجعت ${arabicNumber(data.rows || 0)} صف من ${arabicNumber(data.tables || 0)} جدول. جارٍ إعادة التحميل...`;
+    }
+
+    window.setTimeout(() => window.location.reload(), 900);
+  } catch (error) {
+    if (feedback) feedback.textContent = 'تعذر الرجوع من النسخة.';
+  }
+}
+
+async function downloadSnapshotFile(snapshotId) {
+  const feedback = activeContainer?.querySelector('[data-role="safety-feedback"]');
+
+  if (!snapshotId) return;
+
+  if (feedback) feedback.textContent = 'جارٍ تجهيز النسخة...';
+
+  try {
+    const response = await fetch(`/api/backup/snapshots/${encodeURIComponent(snapshotId)}`, {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+
+    if (!response.ok) {
+      if (feedback) feedback.textContent = 'تعذر تنزيل النسخة.';
+      return;
+    }
+
+    const data = await response.json();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = `misk-safety-${String(snapshotId).slice(0, 8)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+
+    if (feedback) feedback.textContent = 'النسخة اتنزلت على جهازك.';
+  } catch (error) {
+    if (feedback) feedback.textContent = 'تعذر تنزيل النسخة.';
+  }
+}
+
+/* زرار الاسترجاع بيتفتح بس لما يكون في ملف مكتار وكلمة التأكيد مظبوطة.
+   قبل كده الزرار كان متعطّل دايمًا — يعني مسار الاسترجاع من ملف ما كانش
+   بيتنفّذ من الشاشة خالص. */
+function refreshRestoreGate() {
+  const fileInput = activeContainer?.querySelector('[data-role="restore-file"]');
+  const confirmInput = activeContainer?.querySelector('[data-role="restore-confirm"]');
+  const nameLabel = activeContainer?.querySelector('[data-role="restore-file-name"]');
+  const button = activeContainer?.querySelector('[data-action="restore"]');
+  const file = fileInput?.files?.[0] || null;
+
+  if (nameLabel) {
+    nameLabel.textContent = file ? file.name : 'مفيش ملف مختار';
+  }
+
+  if (!button) return;
+
+  const ready = Boolean(file) && String(confirmInput?.value || '').trim() === 'استرجاع';
+
+  button.disabled = !ready;
+}
+
 /* استرجاع من ملف — مدير · كلمة تأكيد · نسخة قبل الاسترجاع */
 async function restoreFromFile() {
   const fileInput = activeContainer?.querySelector('[data-role="restore-file"]');
@@ -2225,6 +2445,7 @@ async function restoreFromFile() {
         confirm_required: 'كلمة التأكيد مش مطابقة.',
         invalid_backup: 'الملف مش نسخة متوافقة أو ناقص — ما اتحفظش أي حاجة.',
         restore_failed: 'الاسترجاع فشل — الداتابيز رجعت لحالتها قبل المحاولة.',
+        restore_too_large: 'النسخة دي أكبر من اللي البرنامج بيرجّعها في مرة واحدة. مفيش حاجة اتغيّرت. كلّم الدعم.',
         forbidden: 'الاسترجاع للمدير بس.'
       };
 
@@ -2766,6 +2987,17 @@ async function loadState() {
     if (currentTab === 'people' && managerMode && !usersLoaded) {
       loadUsers();
     }
+
+    /* render() بيعيد بناء اللوحة، فبيشيل اللي اتحمّل قبل كده. أي تبويب
+       بيقرا من السيرفر لازم يتحمّل تاني بعد الرسم. */
+    if (currentTab === 'safety' && managerMode) {
+      loadSettingsShift();
+      loadSafetyCopies();
+    }
+
+    if (currentTab === 'audit' && managerMode) {
+      loadAuditLog();
+    }
   }
 }
 
@@ -2858,6 +3090,21 @@ export function mount(container, initialState) {
       return;
     }
 
+    if (action === 'snapshot-refresh') {
+      loadSafetyCopies();
+      return;
+    }
+
+    if (action === 'snapshot-recover') {
+      recoverFromSnapshot(button.dataset.snapshotId);
+      return;
+    }
+
+    if (action === 'snapshot-download') {
+      downloadSnapshotFile(button.dataset.snapshotId);
+      return;
+    }
+
     if (action === 'users-retry') {
       usersLoaded = false;
       loadUsers();
@@ -2916,6 +3163,11 @@ export function mount(container, initialState) {
     if (target.dataset.brandField) {
       brandDraft = { ...(brandDraft || {}), [target.dataset.brandField]: String(target.value || '') };
       updateBrandLive();
+      return;
+    }
+
+    if (target.dataset.role === 'restore-file' || target.dataset.role === 'restore-confirm') {
+      refreshRestoreGate();
       return;
     }
 
@@ -3006,6 +3258,19 @@ export function mount(container, initialState) {
     loadUsers();
     loadRoles();
   }
+
+  /* التبويب اللي بيتفتح على طول (من غير ضغط) لازم يحمّل بياناته هو كمان —
+     وإلا شاشة الوردية ونسخ الأمان بيفضلوا على «جارٍ التحميل». */
+  if (currentTab === 'safety' && managerMode) {
+    loadSettingsShift();
+    loadSafetyCopies();
+  }
+
+  if (currentTab === 'audit' && managerMode) {
+    loadAuditLog();
+  }
+
+  refreshRestoreGate();
 }
 
 export function unmount() {

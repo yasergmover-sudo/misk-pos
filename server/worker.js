@@ -831,12 +831,82 @@ const BACKUP_DELETE_ORDER = [
   'sales', 'shifts', 'expenses', 'product_images', 'products', 'categories',
   'customer_blends', 'customers', 'suppliers', 'notifications', 'audit_log',
   'role_permissions', 'role_grants', 'user_roles', 'users', 'roles',
-  'expense_categories', 'settings'
+  'expense_categories', 'settings',
+  /* اللوجو والاسم اللي صاحب المحل رافعهوم بنفسه — استرجاع على قاعدة جديدة
+     من غيرهم بيرجّع البرنامج لعلامة مش بتاعته. */
+  'branding'
 ];
 
 const BACKUP_TABLES = BACKUP_DELETE_ORDER.filter(name => name !== 'purchases_items_placeholder');
 
+/* سجل المراجعة بره نطاق الاسترجاع: الاسترجاع بيمسح ويكتب الجداول اللي في
+   القائمة، ولو audit_log كان فيها كان الاسترجاع بيمسح سجل نفسه. الاسترجاع
+   بيتسجل في السجل بعد ما يخلص، والسجل بيفضل زي ما هو. */
+const RESTORE_EXCLUDED_TABLES = new Set(['audit_log']);
+
+/* الجداول اللي الاسترجاع بيمسحها ويكتبها فعلاً — ودي بالظبط اللي لازم تكون
+   في نسخة الأمان قبل الاسترجاع. أي جدول هنا ونسيانه في النسخة = ضياع بيانات
+   مش راجع. */
+const RESTORE_TABLES = BACKUP_TABLES.filter(name => !RESTORE_EXCLUDED_TABLES.has(name));
+
 const BACKUP_SECRET_COLUMNS = { users: ['password_hash', 'must_change_password'] };
+
+/* جداول بتتمسح في الاسترجاع ومابتترجعش. مفاتيح منع التكرار: بعد الاسترجاع
+   الفاتورة اللي المفتاح بيشاور عليها مش موجودة، فلو المفتاح فضل بيرد
+   «الفاتورة دي اتسجلت» على فاتورة مش في القاعدة، الكاشير بياخد رد نجاح
+   والدرج ماخدش فلوس. */
+const RESTORE_CLEAR_TABLES = ['sale_requests'];
+
+/* سقف بيانات الاسترجاع. مقاس فعلياً: ٢٠ ألف فاتورة = ٥١ شريحة + ٣١ حذف =
+   ~٨٢ بيان. السقف ده بيسيب مساحة ٦ أضعاف، ولو نسخة عدّته بنرفض قبل ما
+   نبدأ بدل ما نبدأ استرجاع ويفشل في النص. */
+const MAX_RESTORE_STATEMENTS = 500;
+
+/* أعمدة BLOB في JSON بتتحول لكائن أرقام وترجع تلف — فبتتخزن base64 */
+const BACKUP_BLOB_COLUMNS = { product_images: ['bytes'], branding: ['bytes'] };
+const BLOB_MARK = '$b64';
+
+/* حجم الشريحة الواحدة من النسخة. حد D1 للصف الواحد ٢ ميجا (الحد الرسمي:
+   Maximum string, BLOB or table row size = 2,000,000 bytes)، فبنسيب مساحة
+   أمان كبيرة ونقصّ عند ٤٠٠ كيلو. */
+const SNAPSHOT_CHUNK_BYTES = 400000;
+
+const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function bytesToBase64(bytes) {
+  let out = '';
+  let i = 0;
+
+  for (; i + 2 < bytes.length; i += 3) {
+    const value = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+    out += B64_ALPHABET[(value >> 18) & 63]
+      + B64_ALPHABET[(value >> 12) & 63]
+      + B64_ALPHABET[(value >> 6) & 63]
+      + B64_ALPHABET[value & 63];
+  }
+
+  const left = bytes.length - i;
+
+  if (left === 1) {
+    const value = bytes[i] << 16;
+    out += B64_ALPHABET[(value >> 18) & 63] + B64_ALPHABET[(value >> 12) & 63] + '==';
+  } else if (left === 2) {
+    const value = (bytes[i] << 16) | (bytes[i + 1] << 8);
+    out += B64_ALPHABET[(value >> 18) & 63]
+      + B64_ALPHABET[(value >> 12) & 63]
+      + B64_ALPHABET[(value >> 6) & 63]
+      + '=';
+  }
+
+  return out;
+}
+
+/* اسم عمود جاي من ملف بره البرنامج — بيتفلتر قبل ما يدخل في أي SQL */
+const SQL_IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function isSafeColumnName(name) {
+  return typeof name === 'string' && SQL_IDENTIFIER_RE.test(name);
+}
 
 /* أي إعداد اسمه فيه واحد من دول مش بيتصدّر ومش بيتمسح في الاسترجاع */
 const BACKUP_SECRET_KEY_RE = /password|hash|secret|token|key/i;
@@ -858,15 +928,64 @@ function cleanBackupRow(table, row) {
   return out;
 }
 
-async function exportBackup(env) {
+/* صف جاهز للتحويل لـJSON: الأسرار بره، والـBLOB بقى base64 */
+function encodeBackupRow(table, row) {
+  const clean = cleanBackupRow(table, row);
+
+  if (!clean) return null;
+
+  for (const column of BACKUP_BLOB_COLUMNS[table] || []) {
+    const value = clean[column];
+
+    if (value == null) {
+      clean[column] = null;
+    } else if (value instanceof Uint8Array) {
+      clean[column] = { [BLOB_MARK]: bytesToBase64(value) };
+    } else if (value instanceof ArrayBuffer) {
+      clean[column] = { [BLOB_MARK]: bytesToBase64(new Uint8Array(value)) };
+    } else if (typeof value === 'string') {
+      /* سايق قديم كان بيحفظ البايتات كنص — بنحولها زي ما هي */
+      const bytes = new Uint8Array(value.length);
+      for (let i = 0; i < value.length; i += 1) bytes[i] = value.charCodeAt(i) & 255;
+      clean[column] = { [BLOB_MARK]: bytesToBase64(bytes) };
+    }
+  }
+
+  return clean;
+}
+
+/* القيمة الراجعة للـSQL: BLOB بيترجع بايتات، وأي حاجة تانية زي ما هي */
+function decodeBackupValue(column, value, blobColumns) {
+  if (!blobColumns.includes(column)) return value;
+  if (value == null) return null;
+
+  if (typeof value === 'object' && value !== null && typeof value[BLOB_MARK] === 'string') {
+    return base64ToBytes(value[BLOB_MARK]);
+  }
+
+  if (typeof value === 'string') return base64ToBytes(value);
+
+  return value;
+}
+
+async function exportBackup(env, currentUser) {
   const tables = {};
 
   for (const table of BACKUP_TABLES) {
     const result = await env.DB.prepare(`SELECT * FROM ${table}`).all();
     tables[table] = rows(result)
-      .map(row => cleanBackupRow(table, row))
+      .map(row => encodeBackupRow(table, row))
       .filter(row => row !== null);
   }
+
+  await writeAudit(env, currentUser, {
+    action: 'backup.export',
+    entity: 'backup',
+    details: {
+      tables: Object.keys(tables).length,
+      rows: Object.values(tables).reduce((sum, list) => sum + list.length, 0)
+    }
+  });
 
   return json({
     ok: true,
@@ -877,7 +996,397 @@ async function exportBackup(env) {
   });
 }
 
-/* استرجاع نسخة: مدير · كلمة تأكيد · snapshot قبل الاسترجاع · رفض الملف غير المتوافق */
+/* ===== نسخة الأمان: دامب كامل لكل جدول قبل أي استرجاع ===== */
+
+/* تقسيم صفوف جدول لشرائح JSON. الشريحة الواحدة بتتحفظ في صف واحد، فحجمها
+   لازم يفضل تحت حد D1 للصف (٢ ميجا) بمساحة أمان. */
+function chunkRows(list, limit = SNAPSHOT_CHUNK_BYTES) {
+  const chunks = [];
+  let buffer = [];
+  let size = 2;
+
+  const flush = () => {
+    if (!buffer.length) return;
+    chunks.push(buffer);
+    buffer = [];
+    size = 2;
+  };
+
+  for (const row of list) {
+    const text = JSON.stringify(row);
+
+    /* صف لوحده أكبر من الشريحة — بيتحفظ لوحده بدل ما يتقسم */
+    if (text.length + 2 > limit) {
+      flush();
+      chunks.push([row]);
+      continue;
+    }
+
+    if (size + text.length + 1 > limit) flush();
+
+    buffer.push(row);
+    size += text.length + 1;
+  }
+
+  flush();
+
+  return chunks;
+}
+
+/* بتكتب نسخة الأمان وبترجع الـmanifest. أي فشل هنا بيرجع للكولر —
+   الاسترجاع مابيبدأش من غير نسخة أمان كاملة. */
+async function writeSafetySnapshot(env, currentUser, snapshotId, at) {
+  const manifest = {
+    format: 'misk-snapshot',
+    version: 1,
+    chunked: true,
+    at,
+    tables: {},
+    missing: [],
+    rows: 0,
+    bytes: 0,
+    chunks: 0
+  };
+
+  const statements = [];
+  let seq = 0;
+
+  for (const table of RESTORE_TABLES) {
+    let list;
+
+    try {
+      const result = await env.DB.prepare(`SELECT * FROM ${table}`).all();
+      list = rows(result)
+        .map(row => encodeBackupRow(table, row))
+        .filter(row => row !== null);
+    } catch (error) {
+      /* جدول مش موجود في القاعدة دي — بيتسجل في النسخة، مش بيتبلع */
+      manifest.missing.push(table);
+      manifest.tables[table] = 0;
+      continue;
+    }
+
+    manifest.tables[table] = list.length;
+    manifest.rows += list.length;
+
+    for (const chunk of chunkRows(list)) {
+      const payload = JSON.stringify(chunk);
+      manifest.bytes += payload.length;
+      statements.push(
+        env.DB.prepare(`
+          INSERT INTO backup_snapshot_chunks (snapshot_id, seq, table_name, payload)
+          VALUES (?, ?, ?, ?)
+        `).bind(snapshotId, seq, table, payload)
+      );
+      seq += 1;
+    }
+  }
+
+  manifest.chunks = seq;
+
+  await env.DB.batch([
+    env.DB.prepare(`
+      INSERT INTO backup_snapshots (id, at, user_name, payload, kind, bytes, chunk_count)
+      VALUES (?, ?, ?, ?, 'full', ?, ?)
+    `).bind(
+      snapshotId,
+      at,
+      currentUser?.username || currentUser?.name || null,
+      JSON.stringify(manifest),
+      manifest.bytes,
+      manifest.chunks
+    ),
+    ...statements
+  ]);
+
+  /* آخر ٥ نسخ بس */
+  await env.DB.prepare(`
+    DELETE FROM backup_snapshots
+    WHERE id NOT IN (
+      SELECT id FROM backup_snapshots ORDER BY at DESC, rowid DESC LIMIT 5
+    )
+  `).run();
+
+  /* شرائح النسخ المتمسوحة بتتمسح معاها — مفيش شرائح يتيمة بتاكل مساحة */
+  await env.DB.prepare(`
+    DELETE FROM backup_snapshot_chunks
+    WHERE snapshot_id NOT IN (SELECT id FROM backup_snapshots)
+  `).run();
+
+  return manifest;
+}
+
+function parseSnapshotManifest(payload) {
+  let parsed = null;
+
+  try {
+    parsed = JSON.parse(String(payload == null ? '' : payload));
+  } catch (error) {
+    return null;
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+
+  return parsed;
+}
+
+/* قراءة نسخة محفوظة: بترجع الجداول كاملة أو نسخة قديمة (إعدادات وأصناف) */
+async function loadSnapshot(env, snapshotId) {
+  const meta = await env.DB.prepare(`
+    SELECT id, at, user_name, payload, kind, bytes, chunk_count
+    FROM backup_snapshots
+    WHERE id = ?
+    LIMIT 1
+  `).bind(snapshotId).first();
+
+  if (!meta) return null;
+
+  const manifest = parseSnapshotManifest(meta.payload) || {};
+
+  if (manifest.format === 'misk-snapshot' && manifest.chunked) {
+    const chunkRowsResult = await env.DB.prepare(`
+      SELECT table_name, seq, payload
+      FROM backup_snapshot_chunks
+      WHERE snapshot_id = ?
+      ORDER BY seq
+    `).bind(snapshotId).all();
+
+    const tables = {};
+
+    for (const chunk of rows(chunkRowsResult)) {
+      const table = String(chunk.table_name);
+
+      if (!RESTORE_TABLES.includes(table)) return { error: 'snapshot_corrupt' };
+
+      let list;
+
+      try {
+        list = JSON.parse(String(chunk.payload));
+      } catch (error) {
+        return { error: 'snapshot_corrupt' };
+      }
+
+      if (!Array.isArray(list)) return { error: 'snapshot_corrupt' };
+
+      if (!tables[table]) tables[table] = [];
+
+      for (const row of list) tables[table].push(row);
+    }
+
+    return { legacy: false, meta, manifest, tables };
+  }
+
+  /* نسخة من قبل ٠٥٠: {settings, products} بس — مش دامب كامل */
+  if (manifest.settings && typeof manifest.settings === 'object' && Array.isArray(manifest.products)) {
+    return { legacy: true, meta, manifest };
+  }
+
+  return { error: 'snapshot_corrupt' };
+}
+
+/* عدد البيانات اللي الاسترجاع هيكتبها — من غير أي كتابة. بيتحسب قبل نسخة
+   الأمان عشان الرفض ماياكلش واحدة من الخمس نسخ. */
+function countRestoreStatements(tables) {
+  let count = RESTORE_CLEAR_TABLES.length;
+
+  for (const table of RESTORE_TABLES) {
+    if (Array.isArray(tables[table])) count += 1;
+  }
+
+  for (const table of RESTORE_TABLES) {
+    let list = tables[table];
+
+    if (!Array.isArray(list) || !list.length) continue;
+
+    if (table === 'settings') {
+      list = list.filter(row => !isSecretSettingKey(row.key));
+      if (!list.length) continue;
+    }
+
+    const blobColumns = BACKUP_BLOB_COLUMNS[table] || [];
+
+    if (blobColumns.length) {
+      count += list.length;
+      continue;
+    }
+
+    const groups = new Map();
+
+    for (const row of list) {
+      const signature = Object.keys(row).join('\u0000');
+      if (!groups.has(signature)) groups.set(signature, []);
+      groups.get(signature).push(row);
+    }
+
+    for (const group of groups.values()) count += chunkRows(group).length;
+  }
+
+  return count;
+}
+
+/* كتابة الاسترجاع: حذف جداول النطاق ثم إدخالها بالترتيب المعكوس، في دفعة
+   واحدة ذرّية. الإدخال على شكل JSON لكل شريحة — مش بيان لكل صف — عشان
+   استرجاع ٢٠ ألف فاتورة يفضل عشرات البيانات مش عشرين ألف. */
+async function applyRestoreTables(env, currentUser, tables) {
+  const present = RESTORE_TABLES.filter(table => Array.isArray(tables[table]));
+
+  if (!present.length) return { error: 'invalid_backup' };
+
+  /* أسماء الأعمدة جاية من الملف — أي اسم مش مُعرِّف SQL صحيح = ملف مرفوض */
+  for (const table of present) {
+    for (const row of tables[table]) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return { error: 'invalid_backup' };
+
+      for (const column of Object.keys(row)) {
+        if (!isSafeColumnName(column)) return { error: 'invalid_backup' };
+      }
+    }
+  }
+
+  const statements = [];
+
+  /* كلمات السر مش في النسخة — بنحافظ على اللي موجود، واليوزر الجديد بيتقفل
+     لحد ما يغيّر كلمة السر */
+  const existingHashes = new Map();
+
+  try {
+    const currentUsers = await env.DB.prepare('SELECT username, password_hash FROM users').all();
+
+    for (const row of rows(currentUsers)) {
+      existingHashes.set(String(row.username), String(row.password_hash || ''));
+    }
+  } catch (error) {
+    /* أول تركيب: مفيش جدول مستخدمين بعد */
+  }
+
+  /* مفاتيح الإعدادات السرية بتفضل زي ما هي — مش بتتمسح ولا بتترجع من الملف */
+  const secretSettingKeys = [];
+
+  try {
+    const currentSettings = await env.DB.prepare('SELECT key FROM settings').all();
+
+    for (const row of rows(currentSettings)) {
+      if (isSecretSettingKey(row.key)) secretSettingKeys.push(String(row.key));
+    }
+  } catch (error) {
+    /* مفيش جدول إعدادات */
+  }
+
+  for (const table of RESTORE_CLEAR_TABLES) {
+    statements.push(env.DB.prepare(`DELETE FROM ${table}`));
+  }
+
+  for (const table of RESTORE_TABLES) {
+    if (!Array.isArray(tables[table])) continue;
+
+    if (table === 'settings' && secretSettingKeys.length) {
+      const marks = secretSettingKeys.map(() => '?').join(', ');
+      statements.push(
+        env.DB.prepare(`DELETE FROM settings WHERE key NOT IN (${marks})`).bind(...secretSettingKeys)
+      );
+      continue;
+    }
+
+    statements.push(env.DB.prepare(`DELETE FROM ${table}`));
+  }
+
+  const insertOrder = [...RESTORE_TABLES].reverse();
+
+  for (const table of insertOrder) {
+    let list = tables[table];
+
+    if (!Array.isArray(list) || !list.length) continue;
+
+    if (table === 'settings') {
+      list = list.filter(row => !isSecretSettingKey(row.key));
+      if (!list.length) continue;
+    }
+
+    if (table === 'users') {
+      list = list.map(row => ({
+        ...row,
+        password_hash: row.password_hash == null
+          ? (existingHashes.get(String(row.username)) || '!locked')
+          : row.password_hash,
+        must_change_password: row.must_change_password == null ? 0 : row.must_change_password
+      }));
+    }
+
+    const blobColumns = BACKUP_BLOB_COLUMNS[table] || [];
+
+    if (blobColumns.length) {
+      /* جداول فيها BLOB: صف صف بالقيم مفكوكة (SQL مابيفكش base64) */
+      for (const row of list) {
+        const columns = Object.keys(row);
+
+        if (!columns.length) continue;
+
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`
+          ).bind(...columns.map(column => decodeBackupValue(column, row[column], blobColumns)))
+        );
+      }
+
+      continue;
+    }
+
+    /* الصفوف اللي بنفس الأعمدة بتتحط في شريحة واحدة. صفوف بأعمدة مختلفة
+       بتتقسم مجموعات، عشان العمود الناقص ياخد قيمته الافتراضية زي الأول. */
+    const groups = new Map();
+
+    for (const row of list) {
+      const signature = Object.keys(row).join('\u0000');
+      if (!groups.has(signature)) groups.set(signature, []);
+      groups.get(signature).push(row);
+    }
+
+    for (const group of groups.values()) {
+      for (const chunk of chunkRows(group)) {
+        const columns = Object.keys(chunk[0] || {});
+
+        if (!columns.length) continue;
+
+        statements.push(
+          env.DB.prepare(`
+            INSERT INTO ${table} (${columns.join(', ')})
+            SELECT ${columns.map(column => `json_extract(value, '$.${column}')`).join(', ')}
+            FROM json_each(?)
+          `).bind(JSON.stringify(chunk))
+        );
+      }
+    }
+  }
+
+  if (statements.length > MAX_RESTORE_STATEMENTS) {
+    return {
+      error: 'restore_too_large',
+      statements: statements.length,
+      limit: MAX_RESTORE_STATEMENTS
+    };
+  }
+
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    const errorId = await logError(env, error, {
+      method: 'POST',
+      path: '/api/backup/restore',
+      userId: currentUser?.id ?? null
+    });
+
+    return { error: 'restore_failed', errorId };
+  }
+
+  return {
+    ok: true,
+    statements: statements.length,
+    tables: present.length,
+    rows: present.reduce((sum, table) => sum + tables[table].length, 0)
+  };
+}
+
+/* استرجاع نسخة: مدير · كلمة تأكيد · نسخة أمان كاملة قبل الاسترجاع · رفض الملف غير المتوافق */
 async function restoreBackup(request, env, currentUser) {
   const body = await readJson(request);
 
@@ -918,110 +1427,52 @@ async function restoreBackup(request, env, currentUser) {
   const at = new Date().toISOString();
   const restoreId = randomHex(16);
 
-  const current = await getState(env, { role: "manager", id: null, username: null });
+  /* السقف قبل نسخة الأمان: استرجاع مرفوض ماياخدش مكان نسخة حقيقية */
+  if (isFullBackup) {
+    const planned = countRestoreStatements(data.tables);
 
-  await env.DB.prepare(`
-    INSERT INTO backup_snapshots (id, at, user_name, payload)
-    VALUES (?, ?, ?, ?)
-  `).bind(
-    restoreId,
-    at,
-    currentUser?.username || null,
-    JSON.stringify({
-      settings: current?.settings || {},
-      products: current?.products || []
-    })
-  ).run();
+    if (planned > MAX_RESTORE_STATEMENTS) {
+      return json({
+        error: 'restore_too_large',
+        statements: planned,
+        limit: MAX_RESTORE_STATEMENTS,
+        message: 'النسخة دي أكبر من اللي البرنامج بيرجّعها في مرة واحدة. مفيش حاجة اتغيّرت. كلّم الدعم.'
+      }, 413);
+    }
+  }
 
-  /* آخر ٥ نسخ بس */
-  await env.DB.prepare(`
-    DELETE FROM backup_snapshots
-    WHERE id NOT IN (
-      SELECT id FROM backup_snapshots ORDER BY at DESC LIMIT 5
-    )
-  `).run();
+  /* نسخة الأمان الأول، قبل أي كتابة. لو النسخة نفسها فشلت، الاسترجاع
+     مابيبدأش: نسخة أمان ناقصة أسوأ من مفيش استرجاع. */
+  let manifest;
+
+  try {
+    manifest = await writeSafetySnapshot(env, currentUser, restoreId, at);
+  } catch (error) {
+    const errorId = await logError(env, error, {
+      method: 'POST',
+      path: '/api/backup/restore',
+      userId: currentUser?.id ?? null
+    });
+
+    return json({ error: 'snapshot_failed', error_id: errorId }, 500);
+  }
 
   if (isFullBackup) {
-    const statements = [];
+    const result = await applyRestoreTables(env, currentUser, data.tables);
 
-    /* كلمات السر مش في النسخة — بنحافظ على اللي موجود، واليوزر الجديد بيتقفل لحد ما يغيّر كلمة السر */
-    const existingHashes = new Map();
+    if (result.error === 'invalid_backup') return errorResponse("invalid_backup", 400);
 
-    try {
-      const currentUsers = await env.DB.prepare('SELECT username, password_hash FROM users').all();
-      for (const row of rows(currentUsers)) {
-        existingHashes.set(String(row.username), String(row.password_hash || ''));
-      }
-    } catch (error) {
-      /* أول تركيب: مفيش جدول مستخدمين بعد */
+    if (result.error === 'restore_failed') {
+      return json({ error: 'restore_failed', error_id: result.errorId }, 500);
     }
 
-    /* مفاتيح الإعدادات السرية بتفضل زي ما هي — مش بتتمسح ولا بتترجع من الملف */
-    const secretSettingKeys = [];
-
-    try {
-      const currentSettings = await env.DB.prepare('SELECT key FROM settings').all();
-      for (const row of rows(currentSettings)) {
-        if (isSecretSettingKey(row.key)) secretSettingKeys.push(String(row.key));
-      }
-    } catch (error) {
-      /* مفيش جدول إعدادات */
-    }
-
-    for (const table of BACKUP_DELETE_ORDER) {
-      if (table === 'purchases_items_placeholder') continue;
-      if (!data.tables[table]) continue;
-
-      if (table === 'settings' && secretSettingKeys.length) {
-        const marks = secretSettingKeys.map(() => '?').join(', ');
-        statements.push(
-          env.DB.prepare(`DELETE FROM settings WHERE key NOT IN (${marks})`).bind(...secretSettingKeys)
-        );
-        continue;
-      }
-
-      statements.push(env.DB.prepare(`DELETE FROM ${table}`));
-    }
-
-    const insertOrder = [...BACKUP_DELETE_ORDER].reverse();
-
-    for (const table of insertOrder) {
-      if (table === 'purchases_items_placeholder') continue;
-
-      const tableRows = data.tables[table];
-      if (!Array.isArray(tableRows)) continue;
-
-      for (const row of tableRows) {
-        if (!row || typeof row !== 'object' || Array.isArray(row)) {
-          return errorResponse("invalid_backup", 400);
-        }
-
-        if (table === 'settings' && isSecretSettingKey(row.key)) continue;
-
-        const keys = Object.keys(row);
-        if (!keys.length) continue;
-
-        const values = keys.map(key => row[key]);
-
-        if (table === 'users' && !keys.includes('password_hash')) {
-          keys.push('password_hash');
-          values.push(existingHashes.get(String(row.username)) || '!locked');
-        }
-
-        if (table === 'users' && !keys.includes('must_change_password')) {
-          keys.push('must_change_password');
-          values.push(0);
-        }
-
-        const sql = `INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`;
-        statements.push(env.DB.prepare(sql).bind(...values));
-      }
-    }
-
-    try {
-      await env.DB.batch(statements);
-    } catch (error) {
-      return errorResponse("restore_failed", 500);
+    if (result.error === 'restore_too_large') {
+      return json({
+        error: 'restore_too_large',
+        statements: result.statements,
+        limit: result.limit,
+        message: 'النسخة دي أكبر من اللي البرنامج بيرجّعها في مرة واحدة. مفيش حاجة اتغيّرت. كلّم الدعم.'
+      }, 413);
     }
 
     await writeAudit(env, currentUser, {
@@ -1030,12 +1481,26 @@ async function restoreBackup(request, env, currentUser) {
       entityId: restoreId,
       details: {
         full: true,
-        tables: Object.keys(data.tables).length,
-        rows: Object.values(data.tables).reduce((sum, list) => sum + (Array.isArray(list) ? list.length : 0), 0)
+        tables: result.tables,
+        rows: result.rows,
+        safety_rows: manifest.rows
       }
     });
 
-    return json({ ok: true, restore_id: restoreId, full: true });
+    return json({
+      ok: true,
+      restore_id: restoreId,
+      full: true,
+      tables: result.tables,
+      rows: result.rows,
+      safety: {
+        id: restoreId,
+        rows: manifest.rows,
+        chunks: manifest.chunks,
+        bytes: manifest.bytes,
+        missing: manifest.missing
+      }
+    });
   }
 
   const applied = await saveState(
@@ -1061,7 +1526,8 @@ async function restoreBackup(request, env, currentUser) {
     entityId: restoreId,
     details: {
       products: data.products.length,
-      settings_keys: Object.keys(data.settings).length
+      settings_keys: Object.keys(data.settings).length,
+      safety_rows: manifest.rows
     }
   });
 
@@ -1069,7 +1535,154 @@ async function restoreBackup(request, env, currentUser) {
     ok: true,
     restore_id: restoreId,
     at,
-    products: data.products.length
+    products: data.products.length,
+    safety: {
+      id: restoreId,
+      rows: manifest.rows,
+      chunks: manifest.chunks,
+      bytes: manifest.bytes,
+      missing: manifest.missing
+    }
+  });
+}
+
+/* استرجاع من نسخة الأمان نفسها: بيمسح ويكتب كل جداول النطاق من النسخة.
+   مش بيكتب نسخة أمان جديدة: دي هتزيح أقدم نسخة من الخمسة — وممكن تكون هي
+   نفسها اللي بنسترجع منها. الاسترجاع ده إعادة تشغيله آمنة (نفس المدخلات
+   بتدي نفس النتيجة)، فإعادة المحاولة هي خطة الرجوع. */
+async function recoverSnapshot(request, env, currentUser, snapshotId) {
+  const body = await readJson(request);
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  if (String(body.confirm || "").trim() !== "استرجاع") {
+    return errorResponse("confirm_required", 400);
+  }
+
+  const snapshot = await loadSnapshot(env, snapshotId);
+
+  if (!snapshot) return errorResponse("not_found", 404);
+  if (snapshot.error) return errorResponse(snapshot.error, 400);
+
+  if (snapshot.legacy) {
+    /* نسخة قديمة: إعدادات وأصناف بس — بتترجع، بس بتقول إنها ناقصة */
+    const data = snapshot.manifest;
+    const applied = await saveState(
+      new Request("https://misk.internal/api/state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: data.settings, products: data.products })
+      }),
+      env,
+      currentUser
+    );
+
+    if (applied && applied.status >= 400) return applied;
+
+    await writeAudit(env, currentUser, {
+      action: "backup.recover",
+      entity: "backup",
+      entityId: snapshotId,
+      details: { partial: true, products: data.products.length }
+    });
+
+    return json({
+      ok: true,
+      partial: true,
+      snapshot_id: snapshotId,
+      products: data.products.length
+    });
+  }
+
+  const result = await applyRestoreTables(env, currentUser, snapshot.tables);
+
+  if (result.error === 'invalid_backup') return errorResponse("invalid_backup", 400);
+
+  if (result.error === 'restore_failed') {
+    return json({ error: 'restore_failed', error_id: result.errorId }, 500);
+  }
+
+  if (result.error === 'restore_too_large') {
+    return json({
+      error: 'restore_too_large',
+      statements: result.statements,
+      limit: result.limit,
+      message: 'النسخة دي أكبر من اللي البرنامج بيرجّعها في مرة واحدة. مفيش حاجة اتغيّرت. كلّم الدعم.'
+    }, 413);
+  }
+
+  await writeAudit(env, currentUser, {
+    action: "backup.recover",
+    entity: "backup",
+    entityId: snapshotId,
+    details: {
+      partial: false,
+      tables: result.tables,
+      rows: result.rows
+    }
+  });
+
+  return json({
+    ok: true,
+    partial: false,
+    snapshot_id: snapshotId,
+    tables: result.tables,
+    rows: result.rows
+  });
+}
+
+/* قائمة نسخ الأمان المحفوظة (مدير فقط) */
+async function listSnapshots(env) {
+  const result = await env.DB.prepare(`
+    SELECT id, at, user_name, payload, kind, bytes, chunk_count
+    FROM backup_snapshots
+    ORDER BY at DESC, rowid DESC
+    LIMIT 5
+  `).all();
+
+  const items = rows(result).map(row => {
+    const manifest = parseSnapshotManifest(row.payload) || {};
+    const full = manifest.format === 'misk-snapshot' && manifest.chunked;
+
+    return {
+      id: row.id,
+      at: row.at,
+      user_name: row.user_name || null,
+      kind: full ? 'full' : 'partial',
+      tables: full ? Object.keys(manifest.tables || {}).length : 2,
+      rows: full ? n(manifest.rows) : (Array.isArray(manifest.products) ? manifest.products.length : 0),
+      bytes: full ? n(manifest.bytes) : String(row.payload || '').length,
+      chunks: n(row.chunk_count)
+    };
+  });
+
+  return json({ ok: true, count: items.length, items });
+}
+
+/* تنزيل نسخة أمان كملف — نفس صيغة التصدير عشان تترجع بنفس الشاشة */
+async function downloadSnapshot(env, snapshotId) {
+  const snapshot = await loadSnapshot(env, snapshotId);
+
+  if (!snapshot) return errorResponse("not_found", 404);
+  if (snapshot.error) return errorResponse(snapshot.error, 400);
+
+  if (snapshot.legacy) {
+    return json({
+      ...snapshot.manifest,
+      partial: true,
+      at: snapshot.meta.at
+    });
+  }
+
+  return json({
+    ok: true,
+    format: 'misk-backup',
+    version: 2,
+    at: snapshot.meta.at,
+    partial: false,
+    tables: snapshot.tables
   });
 }
 
@@ -1124,6 +1737,34 @@ async function writeAudit(env, currentUser, entry) {
       entry.entityId == null ? null : String(entry.entityId),
       entry.details == null ? null : JSON.stringify(entry.details)
     ).run();
+  } catch (error) {
+    /* السجل مش شرط لنجاح العملية */
+  }
+}
+
+/* دفعة سجل مراجعة واحدة: حفظ أصناف كتير بيكتب صف لكل صنف اتغيّر،
+   ونداء لكل صف على D1 = ثواني زيادة في الحفظ. الدفعة نداء واحد. */
+async function writeAuditMany(env, currentUser, entries) {
+  if (!Array.isArray(entries) || !entries.length) return;
+
+  try {
+    const at = new Date().toISOString();
+
+    await env.DB.batch(entries.map(entry => env.DB.prepare(`
+      INSERT INTO audit_log (
+        id, at, user_id, user_name, action, entity, entity_id, details
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      randomHex(16),
+      at,
+      currentUser?.id == null ? null : String(currentUser.id),
+      currentUser?.username || currentUser?.name || null,
+      String(entry.action || ""),
+      entry.entity == null ? null : String(entry.entity),
+      entry.entityId == null ? null : String(entry.entityId),
+      entry.details == null ? null : JSON.stringify(entry.details)
+    )));
   } catch (error) {
     /* السجل مش شرط لنجاح العملية */
   }
@@ -2249,7 +2890,7 @@ async function productDeletePreview(request, env, id) {
   });
 }
 
-async function setProductStatus(request, env, id) {
+async function setProductStatus(request, env, id, currentUser) {
   if (!/^\d+$/.test(id)) {
     return errorResponse("invalid_id", 400);
   }
@@ -2276,10 +2917,21 @@ async function setProductStatus(request, env, id) {
     if (!exists) return errorResponse("not_found", 404);
   }
 
+  const product = await env.DB.prepare(
+    "SELECT name FROM products WHERE id = ?"
+  ).bind(productId).first();
+
+  await writeAudit(env, currentUser, {
+    action: active ? 'product.activate' : 'product.deactivate',
+    entity: 'product',
+    entityId: productId,
+    details: { name: product?.name ?? null }
+  });
+
   return json({ ok: true, product_id: productId, active });
 }
 
-async function deleteProduct(request, env, id) {
+async function deleteProduct(request, env, id, currentUser) {
   if (!/^\d+$/.test(id)) {
     return errorResponse("invalid_id", 400);
   }
@@ -2304,7 +2956,22 @@ async function deleteProduct(request, env, id) {
     }, 409);
   }
 
+  const product = await env.DB.prepare(
+    "SELECT name, sale_price, stock_qty FROM products WHERE id = ?1"
+  ).bind(productId).first();
+
   await env.DB.prepare("DELETE FROM products WHERE id = ?1").bind(productId).run();
+
+  await writeAudit(env, currentUser, {
+    action: 'product.delete',
+    entity: 'product',
+    entityId: productId,
+    details: {
+      name: product?.name ?? null,
+      sale_price: product?.sale_price ?? null,
+      stock_qty: product?.stock_qty ?? null
+    }
+  });
 
   return json({ ok: true, deleted: true });
 }
@@ -2437,6 +3104,21 @@ async function login(request, env) {
         AND ip = ?
     `).bind(username, ip)
   ]);
+
+  /* تسجيل الدخول نفسه بيتسجل: «مين دخل امتى» أول سؤال لما حد يشك في حركة.
+     المحاولات الفاشلة مابتتسجلش هنا — بتتسجل في login_attempts، وسجل
+     المراجعة مليان محاولات فاشلة مش بيفيد حد. */
+  await writeAudit(env, { id: user.id, username: user.username }, {
+    action: 'auth.login',
+    entity: 'user',
+    entityId: user.id,
+    details: {
+      username: user.username,
+      role: user.role,
+      ip: ip || null,
+      must_change_password: mustChange ? 1 : 0
+    }
+  });
 
   return json({
     ok: true,
@@ -3027,7 +3709,11 @@ async function saveState(request, env, currentUser) {
     const ids = existingProducts.map(item => Number(item.id));
     const costRows = await env.DB.prepare(`
       SELECT
-        p.id, p.cost_per_unit, p.avg_cost,
+        p.id, p.cost_per_unit, p.avg_cost, p.stock_qty,
+        p.name, p.kind, p.unit, p.sale_price, p.wholesale_price, p.size_ml,
+        p.category, p.min_qty, p.code, p.barcode, p.manufacturer,
+        p.pack_unit, p.pack_factor, p.pack_price, p.allow_pack_break,
+        p.description,
         (SELECT COUNT(*) FROM stock_movements m WHERE m.product_id = p.id) AS movements
       FROM products p
       WHERE p.id IN (SELECT value FROM json_each(?))
@@ -3037,6 +3723,78 @@ async function saveState(request, env, currentUser) {
       existingCostMap.set(Number(row.id), row);
     }
   }
+
+  /* اللي اتغيّر فعلاً في الأصناف الموجودة — عشان سجل المراجعة يقول
+     «مين غيّر السعر» مش «اتحفظت الأصناف» مرة كل ما حد يفتح الشاشة */
+  const productAudit = [];
+
+  /* [اسم العمود في القاعدة, المفتاح في الكائن اللي جاي من الطلب, التسمية]
+     الاتنين لازم يكونوا هنا: القاعدة snake_case والطلب camelCase، وخلطهم
+     كان بيخلي كل حفظ يكتب «السعر بقى null» وهو ما اتغيّرش. */
+  const AUDITED_PRODUCT_FIELDS = [
+    ['name', 'name', 'الاسم'],
+    ['kind', 'kind', 'النوع'],
+    ['unit', 'unit', 'الوحدة'],
+    ['cost_per_unit', 'costPerUnit', 'التكلفة'],
+    ['sale_price', 'salePrice', 'سعر البيع'],
+    ['wholesale_price', 'wholesalePrice', 'سعر الجملة'],
+    ['size_ml', 'sizeMl', 'الحجم'],
+    ['category', 'category', 'التصنيف'],
+    ['min_qty', 'minQty', 'حد التنبيه'],
+    ['code', 'code', 'الكود'],
+    ['barcode', 'barcode', 'الباركود'],
+    ['manufacturer', 'manufacturer', 'الماركة'],
+    ['pack_unit', 'packUnit', 'وحدة العلبة'],
+    ['pack_factor', 'packFactor', 'عدد العلبة'],
+    ['pack_price', 'packPrice', 'سعر العلبة'],
+    ['allow_pack_break', 'allowPackBreak', 'فتح العلبة'],
+    ['description', 'description', 'الوصف']
+  ];
+
+  const sameValue = (a, b) => String(a == null ? '' : a) === String(b == null ? '' : b);
+
+  for (const product of existingProducts) {
+    const before = existingCostMap.get(Number(product.id));
+
+    if (!before) continue;
+
+    const changed = {};
+
+    for (const [column, key, label] of AUDITED_PRODUCT_FIELDS) {
+      const from = before[column];
+      const to = product[key];
+
+      if (sameValue(from, to)) continue;
+
+      changed[label] = {
+        from: from == null ? null : from,
+        to: to == null ? null : to
+      };
+    }
+
+    if (Object.keys(changed).length) {
+      productAudit.push({
+        action: 'product.update',
+        entityId: product.id,
+        details: { name: product.name, changes: changed }
+      });
+    }
+  }
+
+  /* الأصناف الجديدة الأول: التقليم بعد كده مابياكلهمش. صنف جديد لازم يبان
+     في السجل مهما كان عدد الأصناف في المحل. */
+  const productCreates = newProducts.map(product => ({
+    action: 'product.create',
+    /* الـid بيتحدد بعد كده في نفس الدالة — بنقراه وقت الكتابة */
+    product,
+    details: {
+      name: product.name,
+      sale_price: product.salePrice,
+      cost_per_unit: product.costPerUnit,
+      stock_qty: product.stockQty,
+      kind: product.kind
+    }
+  }));
 
   /* الأصناف الجديدة بتاخد ids من بعد آخر id — كده كل الكتابة بتحصل في
      دفعة واحدة ذرّية، بدل إدخال صنف صنف قبل الدفعة (ده اللي كان بيخلّي
@@ -3354,6 +4112,16 @@ async function saveState(request, env, currentUser) {
       return json({ error: 'server_error', error_id: errorId }, 500);
     }
   }
+
+  await writeAuditMany(env, currentUser, [
+    ...productCreates,
+    ...productAudit.slice(0, 200)
+  ].map(entry => ({
+    action: entry.action,
+    entity: 'product',
+    entityId: entry.entityId ?? entry.product?.assignedId ?? null,
+    details: entry.details
+  })));
 
   await writeAudit(env, currentUser, {
     action: 'settings.update',
@@ -5436,6 +6204,19 @@ async function createPurchase(request, env, currentUser) {
     return errorResponse("purchase_failed", 500);
   }
 
+  await writeAudit(env, currentUser, {
+    action: 'purchase.create',
+    entity: 'purchase',
+    entityId: purchaseId,
+    details: {
+      number,
+      supplier_id: supplierId,
+      total,
+      paid,
+      remaining
+    }
+  });
+
   return json({
     ok: true,
     purchase: {
@@ -5642,8 +6423,20 @@ async function receivePurchase(request, env, id, url, currentUser) {
   }
 
   const updated = await env.DB.prepare(
-    "SELECT status FROM purchases WHERE id = ?"
+    "SELECT status, number FROM purchases WHERE id = ?"
   ).bind(purchaseId).first();
+
+  await writeAudit(env, currentUser, {
+    action: 'purchase.receive',
+    entity: 'purchase',
+    entityId: purchaseId,
+    details: {
+      number: updated?.number ?? null,
+      lines: received.length,
+      qty: money2(received.reduce((sum, item) => sum + n(item.qty ?? item.received_qty), 0)),
+      status: updated?.status || "partial"
+    }
+  });
 
   return json({ ok: true, received, status: updated?.status || "partial" });
 }
@@ -5713,6 +6506,17 @@ async function cancelPurchase(request, env, currentUser, id) {
       return errorResponse("shift_required", 400);
     }
   }
+
+  await writeAudit(env, currentUser, {
+    action: 'purchase.cancel',
+    entity: 'purchase',
+    entityId: purchaseId,
+    details: {
+      number: purchase.number || null,
+      paid,
+      payment_method: paymentMethod
+    }
+  });
 
   return json({ ok: true, status: "canceled" });
 }
@@ -8269,6 +9073,13 @@ async function openShift(request, env, currentUser) {
     return errorResponse("shift_already_open", 409);
   }
 
+  await writeAudit(env, currentUser, {
+    action: 'shift.open',
+    entity: 'shift',
+    entityId: shift.id,
+    details: { opening_float: openingFloat }
+  });
+
   return json({ ok: true, shift });
 }
 
@@ -8332,6 +9143,18 @@ async function createShiftMovement(request, env, currentUser, shiftId) {
     if (!shift) return errorResponse("shift_not_found", 404);
     return errorResponse("shift_closed", 409);
   }
+
+  await writeAudit(env, currentUser, {
+    action: 'drawer.movement',
+    entity: 'shift',
+    entityId: id,
+    details: {
+      movement_id: movement.id,
+      kind,
+      amount,
+      reason
+    }
+  });
 
   return json({ ok: true, movement });
 }
@@ -8800,10 +9623,25 @@ async function closeShift(request, env, currentUser, shiftId) {
   const closedShift = rows(result)[0];
 
   if (closedShift) {
+    const summary = await buildShiftSummary(env, closedShift);
+
+    await writeAudit(env, currentUser, {
+      action: 'shift.close',
+      entity: 'shift',
+      entityId: closedShift.id,
+      details: {
+        opening_float: n(closedShift.opening_float),
+        expected_cash: n(closedShift.expected_cash),
+        counted_cash: n(closedShift.counted_cash),
+        difference: n(closedShift.difference),
+        note: closedShift.close_note || ""
+      }
+    });
+
     return json({
       ok: true,
       shift: closedShift,
-      summary: await buildShiftSummary(env, closedShift)
+      summary
     });
   }
 
@@ -9732,6 +10570,20 @@ async function adjustStock(request, env, id, currentUser) {
   ) {
     return errorResponse("operation_in_progress", 409);
   }
+
+  await writeAudit(env, currentUser, {
+    action: 'stock.adjust',
+    entity: 'product',
+    entityId: productId,
+    details: {
+      name: product.name,
+      from: oldQty,
+      to: newQty,
+      diff,
+      reason: movementNote,
+      approved_by_cashier: approvedByCashier
+    }
+  });
 
   return json(responseBody);
 }
@@ -10723,7 +11575,7 @@ if (userActiveMatch && method === "POST") {
 
   const productDeleteMatch = pathname.match(/^\/api\/products\/(\d+)$/);
   if (productDeleteMatch && method === "DELETE") {
-    return deleteProduct(request, env, productDeleteMatch[1]);
+    return deleteProduct(request, env, productDeleteMatch[1], currentUser);
   }
 
 // [3] POST /api/products/:id/image و DELETE /api/products/:id/image
@@ -11117,13 +11969,35 @@ if (
 if (pathname === "/api/backup/export" && method === "GET") {
   if (!currentUser) return errorResponse("unauthorized", 401);
   if (currentUser.role !== "manager") return errorResponse("forbidden", 403);
-  return exportBackup(env);
+  return exportBackup(env, currentUser);
 }
 
 if (pathname === "/api/backup/restore" && method === "POST") {
   if (!currentUser) return errorResponse("unauthorized", 401);
   if (currentUser.role !== "manager") return errorResponse("forbidden", 403);
   return restoreBackup(request, env, currentUser);
+}
+
+if (pathname === "/api/backup/snapshots" && method === "GET") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  if (currentUser.role !== "manager") return errorResponse("forbidden", 403);
+  return listSnapshots(env);
+}
+
+const snapshotDownloadMatch = pathname.match(/^\/api\/backup\/snapshots\/([A-Za-z0-9_-]+)$/);
+
+if (snapshotDownloadMatch && method === "GET") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  if (currentUser.role !== "manager") return errorResponse("forbidden", 403);
+  return downloadSnapshot(env, snapshotDownloadMatch[1]);
+}
+
+const snapshotRecoverMatch = pathname.match(/^\/api\/backup\/snapshots\/([A-Za-z0-9_-]+)\/restore$/);
+
+if (snapshotRecoverMatch && method === "POST") {
+  if (!currentUser) return errorResponse("unauthorized", 401);
+  if (currentUser.role !== "manager") return errorResponse("forbidden", 403);
+  return recoverSnapshot(request, env, currentUser, snapshotRecoverMatch[1]);
 }
 
 if (pathname === "/api/audit" && method === "GET") {
@@ -11204,7 +12078,7 @@ if (shiftCloseMatch && method === "POST") {
   );
 
   if (statusMatch && method === "POST") {
-    return setProductStatus(request, env, statusMatch[1]);
+    return setProductStatus(request, env, statusMatch[1], currentUser);
   }
 
   const adjustMatch = pathname.match(
