@@ -1,8 +1,8 @@
 # Build status
 
-- time (UTC): 2027-01-01T19:15:42Z
-- run: 53186128125 (attempt 1)
-- commit: b101a0391f49243cd4f807dbdf3e1bfc043760a3
+- time (UTC): 2027-01-01T19:37:41Z
+- run: 53188801078 (attempt 1)
+- commit: defa633b0946342e222963006f89ac8fc2db3148
 - ref: desktop
 
 | job | conclusion |
@@ -13,5 +13,5 @@
 
 ## installers
 
-- `artifacts/misk-modern/Misk Setup 1.0.0.exe` - 86777587 bytes
-- `artifacts/misk-windows7/Misk Setup 1.0.0.exe` - 73856649 bytes
+- `artifacts/misk-modern/Misk Setup 1.0.1.exe` - 90177129 bytes
+- `artifacts/misk-windows7/Misk Setup 1.0.1.exe` - 77322912 bytes
