@@ -23,6 +23,7 @@ let paymentMode = 'cash';
 let customerId = '';
 let savedBlends = [];
 let paidNow = '';
+let saleRequestKey = '';
 
 let mobileMode = 'items';
 let lastAddedProductId = null;
@@ -2184,10 +2185,17 @@ async function submitSale(override = false) {
         }
       : payload;
 
+    /* مفتاح منع التكرار: بيتولد مرة لكل فاتورة ويفضل ثابت لو الإرسال
+       أعاد المحاولة (شبكة قطعت). لو رجع بنجاح بيتجدد للفاتورة اللي بعدها. */
+    if (!saleRequestKey) {
+      saleRequestKey = `sale-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+
     const response = await fetch('/api/sales', {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        'Idempotency-Key': saleRequestKey
       },
       body: JSON.stringify(body)
     });
@@ -2255,6 +2263,9 @@ async function submitSale(override = false) {
       remaining: result.sale?.remaining,
       warnings: result.warnings
     };
+
+    /* الفاتورة نجحت — مفتاح منع التكرار بيتجدد للفاتورة اللي بعدها */
+    saleRequestKey = '';
 
     cart = [];
     pendingPayload = null;

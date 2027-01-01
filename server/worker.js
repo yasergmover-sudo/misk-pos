@@ -2577,12 +2577,15 @@ async function getState(env, currentUserOrRole) {
       LIMIT 200
     `).bind(todayRange.from, todayRange.until).all(),
 
+    /* استعلام واحد لمبيعات اليوم: الإجمالي والتكلفة والعدد مع بعض —
+       استعلامين على نفس المدى بيفرقوا في COUNT(*) كانوا بيمسحوا نفس
+       الصفوف مرتين (D1 بيحسب الصفوف الممسوحة مش الراجعة). */
     env.DB.prepare(`
       SELECT
         COALESCE(SUM(total), 0) AS sales,
         COALESCE(SUM(cost), 0) AS cost,
         COUNT(*) AS count
-      FROM sales
+      FROM sales INDEXED BY idx_sales_created_at
       WHERE created_at >= ? AND created_at < ? AND cancelled_at IS NULL
     `).bind(todayRange.from, todayRange.until).first(),
 
@@ -2590,7 +2593,7 @@ async function getState(env, currentUserOrRole) {
       SELECT
         COALESCE(SUM(total), 0) AS sales,
         COALESCE(SUM(cost), 0) AS cost
-      FROM sales
+      FROM sales INDEXED BY idx_sales_created_at
       WHERE created_at >= ? AND created_at < ? AND cancelled_at IS NULL
     `).bind(monthRange.from, monthRange.until).first(),
 
@@ -6830,6 +6833,82 @@ async function createSale(request, env, currentUser) {
     return errorResponse("too_many_items", 400);
   }
 
+  /* مفتاح منع التكرار: العميل ببعته مع الفاتورة، وإعادة نفس الطلب
+     (شبكة قطعت وأعادت المحاولة) بترجع نفس الفاتورة مش فاتورة تانية. */
+  const idemKey = String(
+    request.headers.get("idempotency-key")
+    || body.idempotency_key
+    || body.client_key
+    || ""
+  ).trim().slice(0, 80);
+
+  /* بصمة الجسم: نفس المفتاح بجسم مختلف = تعارض، مش تكرار */
+  const bodyFingerprint = JSON.stringify([
+    body.items.map(i => [i.type, i.product_id, i.qty, i.price, i.discount ?? null]),
+    body.payment_method ?? 'cash',
+    body.customer_id ?? null,
+    body.paid ?? null,
+    body.discount ?? 0
+  ]);
+
+  if (idemKey) {
+    const seen = await env.DB.prepare(
+      "SELECT sale_id, body_hash FROM sale_requests WHERE key = ?"
+    ).bind(idemKey).first();
+
+    if (seen?.sale_id) {
+      if (seen.body_hash && seen.body_hash !== bodyFingerprint) {
+        return json({
+          error: "idempotency_conflict",
+          message: "نفس مفتاح الطلب بجسم مختلف — الفاتورة الأصلية اتسجلت بالفعل."
+        }, 409);
+      }
+
+      const original = await env.DB.prepare(
+        "SELECT invoice_no FROM sales WHERE id = ?"
+      ).bind(seen.sale_id).first();
+
+      return json({
+        ok: true,
+        duplicate: true,
+        invoice_no: original?.invoice_no ?? null,
+        message: original?.invoice_no
+          ? `دي نفس الفاتورة رقم ${original.invoice_no} — ما اتسجلتش تاني.`
+          : "دي نفس الفاتورة اللي اتسجلت — ما اتسجلتش تاني.",
+        sale: { id: seen.sale_id, invoice_no: original?.invoice_no ?? null }
+      });
+    }
+  } else {
+    /* من غير مفتاح: إعادة إرسال خلال ١٠ ثوانٍ بنفس الجسم بترجع نفس الفاتورة.
+       فاتورتين متطابقتين بجد بينهم دقايق بيعدّوا عادي — النافذة قصيرة
+       عشان تغطي إعادة المحاولة على الشبكة بس. */
+    const recent = await env.DB.prepare(`
+      SELECT sale_id FROM sale_requests
+      WHERE user_id = ? AND body_hash = ? AND created_at >= ?
+      ORDER BY created_at DESC LIMIT 1
+    `).bind(
+      currentUser?.id ?? null,
+      bodyFingerprint,
+      new Date(Date.now() - 10000).toISOString()
+    ).first();
+
+    if (recent?.sale_id) {
+      const original = await env.DB.prepare(
+        "SELECT invoice_no FROM sales WHERE id = ?"
+      ).bind(recent.sale_id).first();
+
+      return json({
+        ok: true,
+        duplicate: true,
+        invoice_no: original?.invoice_no ?? null,
+        message: original?.invoice_no
+          ? `دي نفس الفاتورة رقم ${original.invoice_no} — ما اتسجلتش تاني.`
+          : "دي نفس الفاتورة اللي اتسجلت — ما اتسجلتش تاني.",
+        sale: { id: recent.sale_id, invoice_no: original?.invoice_no ?? null }
+      });
+    }
+  }
+
   const discount = n(body.discount, 0);
 
   if (!Number.isFinite(discount) || discount < 0) {
@@ -7365,6 +7444,18 @@ async function createSale(request, env, currentUser) {
   const now = new Date().toISOString();
 
   const paymentStatus = remaining > 0 ? "partial" : "paid";
+
+  /* تسجيل المفتاح مع الفاتورة: لو الإدخال فشل، المفتاح ما بيتسجلش. */
+  await env.DB.prepare(`
+    INSERT OR IGNORE INTO sale_requests (key, user_id, sale_id, body_hash, created_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).bind(
+    idemKey || `auto-${saleId}`,
+    currentUser?.id ?? null,
+    saleId,
+    bodyFingerprint,
+    now
+  ).run();
 
   /* الكاش بس هو اللي بيلمس الدرج: مفيش وردية مفتوحة = الفلوس بتقع برة أي درج.
      البطاقة والآجل ما بيلمسوش الدرج فمسموحين من غير وردية. */
