@@ -17,3 +17,6 @@ prod/*.sql
 .env
 .env.*
 .dev.vars
+
+# ملفات الميجريشن لازم تتدفع حتى لو اسمها فيه "backup"
+!server/migrations/*.sql
