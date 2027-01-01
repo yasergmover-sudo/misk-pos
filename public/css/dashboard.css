@@ -426,13 +426,38 @@
 }
 
 /* تسميات التواريخ تحت الشارت كانت بتتقص من تحت */
+.sales-chart-column {
+  position: relative;
+}
+
+/* التسمية مطلقة: بتتحاذى مع مركز عمودها، وأول/آخر واحدة بتتحاذى مع حد الشارت */
 .sales-chart-column .sales-chart-label {
+  position: absolute;
+  top: 100%;
+  left: 50%;
   display: block;
+  transform: translateX(-50%);
   font-size: 12px;
   line-height: 1.7;
   padding-top: 2px;
+  white-space: nowrap;
   overflow: visible;
-  min-height: 1.7em;
+}
+
+.sales-chart-column .sales-chart-label.is-edge-start {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.sales-chart-column .sales-chart-label.is-edge-end {
+  left: 0;
+  right: auto;
+  transform: none;
+}
+
+.sales-chart-column .sales-chart-label.is-hidden {
+  display: none;
 }
 
 /* كل ما الأعمدة تزيد، الخط بيصغر عشان التسمية ما تتقصّش */
@@ -824,8 +849,10 @@ dialog[data-shift-dialog] p {
   }
 
   .dash-chart-panel .dash-panel-value {
-    max-width: 100%;
-    white-space: normal;
+    flex: 1 1 100%;
+    max-width: 100% !important;
+    white-space: normal !important;
     overflow-wrap: anywhere;
+    text-align: start;
   }
 }

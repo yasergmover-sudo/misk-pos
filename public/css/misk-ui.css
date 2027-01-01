@@ -906,10 +906,14 @@ table tbody tr {
 
 /* ── (١) شارت اللوحة: الأعمدة الفاضية كانت ١٥٠px مستطيل رمادي ── */
 .sales-chart-bars {
+  position: relative;
+  width: 100%;
+  min-width: 0;
   min-height: 130px;
-  gap: 8px;
-  /* حشو جانبي عشان تسمية أول/آخر عمود ما تتقصّش على حدود الكارت */
-  padding: 4px 16px 8px;
+  /* الفاصل بيتحسب من عدد الأعمدة (JS بيحطه) — ٨px ثابت كانت بتكسّر ٩٠ يوم */
+  gap: var(--chart-gap, 7px);
+  /* حشو جانبي + مساحة تحت للتسميات (التسمية absolute) */
+  padding: 4px 16px 26px;
 }
 
 .sales-chart-track {
@@ -1571,10 +1575,10 @@ table tbody tr {
 }
 
 /* عرض الأعمدة: اسم الصنف بياخد الباقي، الأرقام بتتقسم بالتساوي */
-.dash-products-table th:nth-child(1) { width: 27%; }
-.dash-products-table th:nth-child(2) { width: 15%; }
-.dash-products-table th:nth-child(3) { width: 25%; }
-.dash-products-table th:nth-child(4) { width: 33%; }
+.dash-products-table th:nth-child(1) { width: 34%; }
+.dash-products-table th:nth-child(2) { width: 12%; }
+.dash-products-table th:nth-child(3) { width: 26%; }
+.dash-products-table th:nth-child(4) { width: 28%; }
 
 .dash-products-margin {
   margin-inline-start: 5px;
@@ -1586,11 +1590,14 @@ table tbody tr {
   border-bottom: 0;
 }
 
-.dash-products-name {
+/* الاسم بيلف بدل ما يتقص بـ«…» — لازم يتغلّب على قاعدة td العامة */
+.dash-products-table td.dash-products-name {
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 /* ٣٩٠: الجدول بيتحول لصفوف مفتوحة — الصنف في سطر والأرقام تحته */
@@ -1660,7 +1667,8 @@ table tbody tr {
   }
 }
 
-@media (max-width: 900px) {
+/* الجدولين جنب بعض ضيّقين على ١٠٢٤ — بيستاكوا فوق بعض لحد ١٢٨٠ */
+@media (max-width: 1279px) {
   .dash-products-grid {
     grid-template-columns: minmax(0, 1fr);
   }

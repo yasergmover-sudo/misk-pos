@@ -162,25 +162,20 @@ function renderChart(days, series, todaySales, currency) {
     `;
   }
 
-  /* تسمية كل عمود بتتقص لما الأعمدة تبقى كتير — بنسمّي كل خطوة بس */
-  const labelStep = days.length > 8 ? Math.ceil(days.length / 8) : 1;
-
   return `
     <div class="sales-chart" role="img"
       aria-label="مبيعات آخر ${digits(days.length)} يومًا">
-      <div class="sales-chart-bars" style="--chart-cols:${days.length}">
+      <div class="sales-chart-bars" style="--chart-cols:${days.length};--chart-gap:${days.length > 45 ? 1 : days.length > 20 ? 2 : days.length > 10 ? 4 : 7}px">
         ${days.map((day, index) => {
           const value = map.get(day) || 0;
           const height = Math.round((value / peak) * 100);
           const isToday = day === days[days.length - 1];
-          const nearEnd = days.length - 1 - index;
-          const showLabel = isToday || (index % labelStep === 0 && nearEnd >= labelStep);
           return `
             <div class="sales-chart-column ${isToday ? 'is-today' : ''}">
               <div class="sales-chart-track">
                 ${value > 0 ? `<span class="sales-chart-bar" style="height:${height}%"></span>` : ''}
               </div>
-              <span class="sales-chart-label">${showLabel ? escapeHtml(dayLabel(day)) : ''}</span>
+              <span class="sales-chart-label" data-day-index="${index}">${escapeHtml(dayLabel(day))}</span>
             </div>
           `;
         }).join('')}
@@ -190,6 +185,33 @@ function renderChart(days, series, todaySales, currency) {
       </div>
     </div>
   `;
+}
+
+/* تسميات الشارت: العدد بيتحسب من العرض المتاح، وأول/آخر تسمية بتتحاذى مع حدود الشارت */
+function layoutChartLabels(container) {
+  const bars = container.querySelector('.sales-chart-bars');
+  if (!bars) return;
+
+  const columns = [...bars.querySelectorAll('.sales-chart-column')];
+  if (!columns.length) return;
+
+  const width = bars.clientWidth || 0;
+  const maxLabels = Math.max(2, Math.min(6, Math.floor(width / 90)));
+  const total = columns.length;
+  const step = Math.max(1, Math.ceil((total - 1) / Math.max(1, maxLabels - 1)));
+
+  const keep = new Set([0, total - 1]);
+  for (let index = total - 1; index >= 0; index -= step) keep.add(index);
+
+  columns.forEach((column, index) => {
+    const label = column.querySelector('.sales-chart-label');
+    if (!label) return;
+
+    const show = keep.has(index);
+    label.classList.toggle('is-hidden', !show);
+    label.classList.toggle('is-edge-start', show && index === 0);
+    label.classList.toggle('is-edge-end', show && index === total - 1);
+  });
 }
 
 function renderLowStock(products, currency) {
@@ -1143,6 +1165,7 @@ export async function mount(container, state) {
     }
 
     renderDashboard(container, currentState);
+    layoutChartLabels(container);
 
     bindShiftEvents(container);
 
