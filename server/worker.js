@@ -1257,9 +1257,12 @@ async function changeUserPassword(request, env, id, currentUser) {
     return errorResponse("forbidden", 403);
   }
 
-  if (!isManager) {
+  /* أي حد بيغيّر باسورده هو نفسه لازم يدخل الباسورد الحالي — حتى المدير.
+     المدير بيفضل قادر يعيّن باسورد لغيره من غير ما يعرف القديم. */
+  if (isSelf) {
     if (
       typeof body.current_password !== "string" ||
+      !body.current_password ||
       !(await verifyPassword(body.current_password, user.password_hash))
     ) {
       return errorResponse("invalid_credentials", 401);
@@ -2473,6 +2476,19 @@ async function getState(env, currentUserOrRole) {
   const todayRange = dateRangeForToday();
   const monthRange = dateRangeForMonth(month);
 
+  /* شريط آخر ١٤ يوم: بنسأل SQL عن الأيام اللي فيها حركة بس.
+     قبل كده كان بيسحب كل صفوف الفواتير والمصروفات (10500 صف في اليوم لوحده)
+     عشان يستخرج منها قايمة تواريخ مكررة. */
+  const chartDays = Array.from({ length: 14 }, (_, index) => {
+    const day = shiftIsoDate(today, index - 13);
+
+    return {
+      day,
+      from_ts: cairoMidnightUtc(day),
+      until_ts: cairoMidnightUtc(shiftIsoDate(day, 1))
+    };
+  });
+
   const [
     settingsResult,
     productsResult,
@@ -2507,11 +2523,14 @@ async function getState(env, currentUserOrRole) {
       ORDER BY active DESC, id DESC
     `).all(),
 
+    /* آخر ٢٠٠ فاتورة بس — الشاشة بترسم قايمة، والإجماليات بتيجي من SQL.
+       قبل كده كان بيرجع كل فواتير اليوم وبيلف عليها في JS (162KB عند 3000 فاتورة) */
     env.DB.prepare(`
       SELECT id, created_at, total, cost, profit, cancelled_at, cancel_reason
       FROM sales
       WHERE created_at >= ? AND created_at < ?
       ORDER BY created_at DESC, id DESC
+      LIMIT 200
     `).bind(todayRange.from, todayRange.until).all(),
 
     env.DB.prepare(`
@@ -2519,12 +2538,14 @@ async function getState(env, currentUserOrRole) {
       FROM expenses
       WHERE created_at >= ? AND created_at < ?
       ORDER BY created_at DESC, id DESC
+      LIMIT 200
     `).bind(todayRange.from, todayRange.until).all(),
 
     env.DB.prepare(`
       SELECT
         COALESCE(SUM(total), 0) AS sales,
-        COALESCE(SUM(cost), 0) AS cost
+        COALESCE(SUM(cost), 0) AS cost,
+        COUNT(*) AS count
       FROM sales
       WHERE created_at >= ? AND created_at < ? AND cancelled_at IS NULL
     `).bind(todayRange.from, todayRange.until).first(),
@@ -2557,20 +2578,23 @@ async function getState(env, currentUserOrRole) {
     `).all(),
 
     env.DB.prepare(`
-        SELECT created_at
-        FROM sales
-        WHERE created_at >= ? AND created_at < ?
-        UNION
-        SELECT created_at
-        FROM expenses
-        WHERE created_at >= ? AND created_at < ?
-        ORDER BY created_at ASC
-      `).bind(
-        cairoMidnightUtc(shiftIsoDate(today, -13)),
-        todayRange.until,
-        cairoMidnightUtc(shiftIsoDate(today, -13)),
-        todayRange.until
-      ).all(),
+      WITH d AS (
+        SELECT json_extract(value, '$.day') AS day,
+               json_extract(value, '$.from_ts') AS from_ts,
+               json_extract(value, '$.until_ts') AS until_ts
+        FROM json_each(?)
+      )
+      SELECT day
+      FROM d
+      WHERE EXISTS (
+        SELECT 1 FROM sales s
+        WHERE s.created_at >= d.from_ts AND s.created_at < d.until_ts
+      ) OR EXISTS (
+        SELECT 1 FROM expenses e
+        WHERE e.created_at >= d.from_ts AND e.created_at < d.until_ts
+      )
+      ORDER BY day ASC
+    `).bind(JSON.stringify(chartDays)).all(),
 
     env.DB.prepare(`
       SELECT id, name, phone, balance
@@ -2614,44 +2638,10 @@ async function getState(env, currentUserOrRole) {
   }
 
   const salesRows = rows(todaySalesResult);
-  let saleItems = [];
 
-  if (salesRows.length) {
-    /* بالتاريخ مش بقائمة IDs: يوم فيه ٤٠٠ فاتورة كان بيعدّي حد الباراميترز
-       فـ/api/state كان بيرجع 500 */
-    const itemsResult = await env.DB.prepare(`
-      SELECT
-        si.sale_id, si.name, si.type, si.qty, si.base_qty, si.price, si.cost,
-        si.line_total, si.net_line_total, si.line_discount
-      FROM sale_items si
-      JOIN sales s ON s.id = si.sale_id
-      WHERE s.created_at >= ? AND s.created_at < ?
-      ORDER BY si.id ASC
-    `).bind(todayRange.from, todayRange.until).all();
-
-    saleItems = rows(itemsResult);
-  }
-
-  const itemsBySale = new Map();
-
-  for (const item of saleItems) {
-    if (!itemsBySale.has(item.sale_id)) {
-      itemsBySale.set(item.sale_id, []);
-    }
-
-    itemsBySale.get(item.sale_id).push({
-      name: item.name,
-      type: item.type || "product",
-      qty: n(item.qty),
-      base_qty: n(item.base_qty) || n(item.qty),
-      price: n(item.price),
-      cost: n(item.cost),
-      line_total: n(item.line_total),
-      discount: n(item.line_discount),
-      total: n(item.net_line_total) || n(item.line_total)
-    });
-  }
-
+  /* بنود الفواتير مش بتيجي هنا خالص: الشاشة بترسم ٦ صفوف (رقم/وقت/إجمالي)
+     والفاتورة بتفتح بندها من /api/sales/:id. سحب بنود ٢٠٠ فاتورة كان
+     نص حجم الرد وأغلى جزء في الـCPU. */
   const salesToday = salesRows.map(sale => ({
     id: sale.id,
     at: sale.created_at,
@@ -2659,9 +2649,7 @@ async function getState(env, currentUserOrRole) {
     cost: n(sale.cost),
     profit: n(sale.profit),
     cancelled_at: sale.cancelled_at || null,
-    cancel_reason: sale.cancel_reason || '',
-    items: itemsBySale.get(sale.id) || [],
-    items_text: (itemsBySale.get(sale.id) || []).map(item => item.name).join("، ")
+    cancel_reason: sale.cancel_reason || ''
   }));
 
   const expensesToday = rows(todayExpensesResult).map(expense => ({
@@ -2679,7 +2667,18 @@ async function getState(env, currentUserOrRole) {
     FROM returns
     WHERE created_at >= ? AND created_at < ?
     ORDER BY created_at DESC, id DESC
+    LIMIT 100
   `).bind(todayRange.from, todayRange.until).all();
+
+  const returnsTodayTotals = await env.DB.prepare(`
+    SELECT
+      COALESCE(SUM(total), 0) AS total,
+      COALESCE(SUM(cost), 0) AS cost,
+      COUNT(*) AS count
+    FROM returns
+    WHERE created_at >= ? AND created_at < ?
+      AND status = 'posted'
+  `).bind(todayRange.from, todayRange.until).first();
 
   const returnsMonthTotals = await env.DB.prepare(`
     SELECT
@@ -2699,15 +2698,8 @@ async function getState(env, currentUserOrRole) {
     at: item.created_at
   }));
 
-  const returnsTodayTotal = returnsToday.reduce(
-    (total, item) => total + item.total,
-    0
-  );
-
-  const returnsTodayCost = returnsToday.reduce(
-    (total, item) => total + item.cost,
-    0
-  );
+  const returnsTodayTotal = n(returnsTodayTotals?.total);
+  const returnsTodayCost = n(returnsTodayTotals?.cost);
 
   const returnsMonthTotal = n(returnsMonthTotals?.total);
   const returnsMonthCost = n(returnsMonthTotals?.cost);
@@ -2757,7 +2749,8 @@ async function getState(env, currentUserOrRole) {
         net: todaySales - todayCost - todayExpenses,
         sales: todaySales,
         cost: todayCost,
-        expenses: todayExpenses
+        expenses: todayExpenses,
+        count: n(todaySalesTotals?.count)
       },
       month: {
         net: monthSales - monthCost - monthExpenses,
@@ -2768,7 +2761,7 @@ async function getState(env, currentUserOrRole) {
       returns: {
         today: returnsTodayTotal,
         month: returnsMonthTotal,
-        count_today: returnsToday.length,
+        count_today: n(returnsTodayTotals?.count),
         count_month: n(returnsMonthTotals?.count)
       },
       credit: {
@@ -2788,11 +2781,7 @@ async function getState(env, currentUserOrRole) {
     returns_today: returnsToday,
     expenses_today: canSeeExpenses ? expensesToday : [],
     expense_categories: canSeeExpenses ? rows(categoriesResult) : [],
-    days: [...new Set(
-      rows(daysResult).map(row =>
-        cairoDate(new Date(row.created_at))
-      )
-    )].sort()
+    days: rows(daysResult).map(row => row.day).sort()
   };
 
   if (!canSeeExpenses && payload.totals) {
@@ -10958,8 +10947,7 @@ function reportRangeMode(value) {
 
 async function buildReport(env, selectedMonth, rangeMode) {
   const today = cairoDate();
-  const currentMonth = cairoMonth();
-  const month = selectedMonth || currentMonth;
+  const month = selectedMonth || cairoMonth();
 
   const monthRange = dateRangeForMonth(month);
   const todayRange = dateRangeForToday();
@@ -10980,49 +10968,298 @@ async function buildReport(env, selectedMonth, rangeMode) {
     ? cairoRange(fromDate, untilDate)
     : monthRange;
 
+  const lastDay = untilDate === shiftIsoDate(today, 1) ? today : shiftIsoDate(untilDate, -1);
+
+  /* كل التجميع بيحصل في SQL. JS بس بيبني نوافذ الأيام/الشهور بتوقيت القاهرة
+     (٢٠–٩٠ نافذة) وبيلمّ النتيجة — مفيش لف على الفواتير هنا خالص. */
+  const dayList = makeDayList(fromDate, lastDay);
+
+  const dayWindows = dayList.map(day => ({
+    day,
+    from: cairoMidnightUtc(day),
+    to: cairoMidnightUtc(shiftIsoDate(day, 1))
+  }));
+
+  const monthKeys = [];
+
+  for (let cursor = `${fromDate.slice(0, 7)}-01`; cursor <= `${lastDay.slice(0, 7)}-01`; cursor = `${shiftIsoDate(cursor, monthDays(cursor))}`) {
+    monthKeys.push(cursor.slice(0, 7));
+
+    if (monthKeys.length > 120) break;
+  }
+
+  const monthWindows = monthKeys.map(key => {
+    const bounds = dateRangeForMonth(key);
+    return { month: key, from: bounds.from, to: bounds.until };
+  });
+
+  const windowRows = (windows) => JSON.stringify(windows);
+
   const [
-    salesResult,
-    expensesResult,
-    monthListResult,
-    productsResult,
-    movementsResult,
+    daySalesResult,
+    dayReturnsResult,
+    dayExpensesResult,
+    dayUnitsResult,
+    monthSalesResult,
+    monthReturnsResult,
+    monthExpensesResult,
+    categoryResult,
+    itemResult,
+    expenseCategoryResult,
+    stockResult,
     lowStockResult,
-    todaySalesResult,
-    todayExpenseResult
+    todayResult,
+    todayReturnResult,
+    todayUnitsResult,
+    todayExpenseResult,
+    monthAggResult,
+    monthReturnAggResult,
+    monthUnitsResult,
+    monthExpenseResult
   ] = await Promise.all([
     env.DB.prepare(`
-      SELECT id, created_at, total, cost, profit, discount
-      FROM sales
-      WHERE created_at >= ? AND created_at < ? AND cancelled_at IS NULL
-      ORDER BY created_at ASC
-    `).bind(range.from, range.until).all(),
+      SELECT
+        json_extract(j.value, '$.day') AS day,
+        COALESCE(SUM(s.total), 0) AS s,
+        COALESCE(SUM(s.cost), 0) AS c,
+        COALESCE(SUM(s.profit), 0) AS net
+      FROM json_each(?) j
+      LEFT JOIN sales s INDEXED BY idx_sales_created_at
+        ON s.created_at >= json_extract(j.value, '$.from')
+       AND s.created_at < json_extract(j.value, '$.to')
+       AND s.cancelled_at IS NULL
+      GROUP BY 1
+    `).bind(windowRows(dayWindows)).all(),
 
     env.DB.prepare(`
-      SELECT id, category, amount, created_at
+      SELECT
+        json_extract(j.value, '$.day') AS day,
+        COALESCE(SUM(r.total), 0) AS total,
+        COALESCE(SUM(r.cost), 0) AS cost
+      FROM json_each(?) j
+      LEFT JOIN returns r INDEXED BY idx_returns_created_at
+        ON r.created_at >= json_extract(j.value, '$.from')
+       AND r.created_at < json_extract(j.value, '$.to')
+       AND r.status = 'posted'
+      GROUP BY 1
+    `).bind(windowRows(dayWindows)).all(),
+
+    env.DB.prepare(`
+      SELECT
+        json_extract(j.value, '$.day') AS day,
+        COALESCE(SUM(e.amount), 0) AS amount
+      FROM json_each(?) j
+      LEFT JOIN expenses e INDEXED BY idx_expenses_created_at
+        ON e.created_at >= json_extract(j.value, '$.from')
+       AND e.created_at < json_extract(j.value, '$.to')
+      GROUP BY 1
+    `).bind(windowRows(dayWindows)).all(),
+
+    env.DB.prepare(`
+      SELECT
+        json_extract(j.value, '$.day') AS day,
+        COALESCE(SUM(COALESCE(si.base_qty, si.qty)), 0) AS units
+      FROM json_each(?) j
+      LEFT JOIN sales s INDEXED BY idx_sales_created_at
+        ON s.created_at >= json_extract(j.value, '$.from')
+       AND s.created_at < json_extract(j.value, '$.to')
+       AND s.cancelled_at IS NULL
+      LEFT JOIN sale_items si INDEXED BY idx_sale_items_sale ON si.sale_id = s.id
+      GROUP BY 1
+    `).bind(windowRows(dayWindows)).all(),
+
+    env.DB.prepare(`
+      SELECT
+        json_extract(j.value, '$.month') AS month,
+        COALESCE(SUM(s.total), 0) AS s,
+        COALESCE(SUM(s.cost), 0) AS c,
+        COALESCE(SUM(s.profit), 0) AS net,
+        COUNT(s.id) AS sales_count
+      FROM json_each(?) j
+      LEFT JOIN sales s INDEXED BY idx_sales_created_at
+        ON s.created_at >= json_extract(j.value, '$.from')
+       AND s.created_at < json_extract(j.value, '$.to')
+       AND s.cancelled_at IS NULL
+      GROUP BY 1
+    `).bind(windowRows(monthWindows)).all(),
+
+    env.DB.prepare(`
+      SELECT
+        json_extract(j.value, '$.month') AS month,
+        COALESCE(SUM(r.total), 0) AS total,
+        COALESCE(SUM(r.cost), 0) AS cost
+      FROM json_each(?) j
+      LEFT JOIN returns r INDEXED BY idx_returns_created_at
+        ON r.created_at >= json_extract(j.value, '$.from')
+       AND r.created_at < json_extract(j.value, '$.to')
+       AND r.status = 'posted'
+      GROUP BY 1
+    `).bind(windowRows(monthWindows)).all(),
+
+    env.DB.prepare(`
+      SELECT
+        json_extract(j.value, '$.month') AS month,
+        COALESCE(SUM(e.amount), 0) AS amount
+      FROM json_each(?) j
+      LEFT JOIN expenses e INDEXED BY idx_expenses_created_at
+        ON e.created_at >= json_extract(j.value, '$.from')
+       AND e.created_at < json_extract(j.value, '$.to')
+      GROUP BY 1
+    `).bind(windowRows(monthWindows)).all(),
+
+    /* الأقسام: نصيب كل بند من (إجمالي الفاتورة وتكلفتها) بنسبة صافي البند،
+       عشان مجموع الأقسام = مجموع الأيام بالظبط مهما كان في خصومات أو فواتير
+       من غير بنود. المرتجعات بتتخصم بنفس الطريقة.
+       البنود بتتحسب مرة واحدة في f (MATERIALIZED) ونصيب البند جوه الفاتورة
+       بييجي من SUM() OVER بدل ما نلف على البنود مرتين بجدول وسيط. */
+    env.DB.prepare(`
+      WITH f AS MATERIALIZED (
+        SELECT
+          s.id AS sale_id,
+          s.total AS sale_total,
+          s.profit AS sale_profit,
+          COALESCE(p.category, CASE WHEN si.type = 'bottle' THEN 'تركيبات' ELSE 'أخرى' END) AS cat,
+          COALESCE(si.net_line_total, si.line_total) AS net,
+          COALESCE(si.base_qty, si.qty) AS units,
+          SUM(COALESCE(si.net_line_total, si.line_total)) OVER (PARTITION BY s.id) AS sale_net
+        FROM sale_items si
+        JOIN sales s INDEXED BY idx_sales_created_at ON s.id = si.sale_id
+        LEFT JOIN products p ON p.id = si.product_id
+        WHERE s.created_at >= ? AND s.created_at < ? AND s.cancelled_at IS NULL
+      ),
+      by_cat AS (
+        SELECT
+          COALESCE(f.cat, 'غير محدد') AS category,
+          SUM(f.sale_total * COALESCE(f.net / NULLIF(f.sale_net, 0), 1)) AS revenue,
+          SUM(f.sale_profit * COALESCE(f.net / NULLIF(f.sale_net, 0), 1)) AS net,
+          SUM(COALESCE(f.units, 0)) AS units
+        FROM f
+        GROUP BY 1
+      ),
+      orphans AS (
+        SELECT s.total AS revenue, s.profit AS net
+        FROM sales s INDEXED BY idx_sales_created_at
+        WHERE s.created_at >= ? AND s.created_at < ? AND s.cancelled_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM sale_items si WHERE si.sale_id = s.id)
+      ),
+      /* مرتجع من غير بنود (مش بيحصل من الشاشة، بس ممكن يكون في البيانات)
+         بيتخصم برضه عشان مجموع الأقسام يفضل = مجموع الأيام */
+      return_orphans AS (
+        SELECT r.total AS revenue, (r.total - r.cost) AS net
+        FROM returns r INDEXED BY idx_returns_created_at
+        WHERE r.created_at >= ? AND r.created_at < ? AND r.status = 'posted'
+          AND NOT EXISTS (SELECT 1 FROM return_items ri WHERE ri.return_id = r.id)
+      ),
+      sales_side AS (
+        SELECT category, revenue, net, units FROM by_cat
+        UNION ALL
+        SELECT 'غير محدد', SUM(revenue), SUM(net), 0 FROM orphans HAVING COUNT(*) > 0
+        UNION ALL
+        SELECT 'غير محدد', -SUM(revenue), -SUM(net), 0 FROM return_orphans HAVING COUNT(*) > 0
+      ),
+      ri AS (
+        SELECT
+          ri.return_id,
+          ri.qty * ri.price AS amount,
+          COALESCE(p.category, CASE WHEN ri.type = 'bottle' THEN 'تركيبات' ELSE 'أخرى' END) AS cat,
+          COALESCE(ri.base_qty, ri.qty) AS units
+        FROM return_items ri
+        JOIN returns r ON r.id = ri.return_id
+        LEFT JOIN products p ON p.id = ri.product_id
+        WHERE r.created_at >= ? AND r.created_at < ? AND r.status = 'posted'
+      ),
+      rs AS (
+        SELECT return_id, SUM(amount) AS amount_sum FROM ri GROUP BY return_id
+      ),
+      returns_side AS (
+        SELECT
+          ri.cat AS category,
+          -SUM(r.total * (ri.amount / NULLIF(rs.amount_sum, 0))) AS revenue,
+          -SUM((r.total - r.cost) * (ri.amount / NULLIF(rs.amount_sum, 0))) AS net,
+          -SUM(ri.units) AS units
+        FROM ri
+        JOIN returns r ON r.id = ri.return_id
+        JOIN rs ON rs.return_id = ri.return_id
+        GROUP BY 1
+      )
+      SELECT category, SUM(revenue) AS s, SUM(net) AS net, SUM(units) AS u
+      FROM (SELECT * FROM sales_side UNION ALL SELECT * FROM returns_side)
+      GROUP BY category
+    `).bind(
+      range.from, range.until,
+      range.from, range.until,
+      range.from, range.until,
+      range.from, range.until
+    ).all(),
+
+    env.DB.prepare(`
+      WITH f AS MATERIALIZED (
+        SELECT
+          s.id AS sale_id,
+          s.total AS sale_total,
+          s.cost AS sale_cost,
+          si.name AS name,
+          COALESCE(si.net_line_total, si.line_total) AS net,
+          COALESCE(si.base_qty, si.qty) AS units,
+          SUM(COALESCE(si.net_line_total, si.line_total)) OVER (PARTITION BY s.id) AS sale_net
+        FROM sale_items si
+        JOIN sales s INDEXED BY idx_sales_created_at ON s.id = si.sale_id
+        WHERE s.created_at >= ? AND s.created_at < ? AND s.cancelled_at IS NULL
+      ),
+      sales_side AS (
+        SELECT
+          f.name AS name,
+          SUM(f.units) AS qty,
+          SUM(f.sale_total * f.net / NULLIF(f.sale_net, 0)) AS revenue,
+          SUM(f.sale_cost * f.net / NULLIF(f.sale_net, 0)) AS cost
+        FROM f
+        GROUP BY f.name
+      ),
+      ri AS (
+        SELECT
+          ri.return_id,
+          ri.name,
+          ri.qty * ri.price AS amount,
+          COALESCE(ri.base_qty, ri.qty) AS units
+        FROM return_items ri
+        JOIN returns r ON r.id = ri.return_id
+        WHERE r.created_at >= ? AND r.created_at < ? AND r.status = 'posted'
+      ),
+      rs AS (
+        SELECT return_id, SUM(amount) AS amount_sum FROM ri GROUP BY return_id
+      ),
+      returns_side AS (
+        SELECT
+          ri.name AS name,
+          -SUM(ri.units) AS qty,
+          -SUM(r.total * (ri.amount / NULLIF(rs.amount_sum, 0))) AS revenue,
+          -SUM(r.cost * (ri.amount / NULLIF(rs.amount_sum, 0))) AS cost
+        FROM ri
+        JOIN returns r ON r.id = ri.return_id
+        JOIN rs ON rs.return_id = ri.return_id
+        GROUP BY ri.name
+      )
+      SELECT name, SUM(qty) AS qty, SUM(revenue) AS revenue, SUM(cost) AS cost
+      FROM (SELECT * FROM sales_side UNION ALL SELECT * FROM returns_side)
+      GROUP BY name
+      ORDER BY qty DESC, revenue DESC
+    `).bind(range.from, range.until, range.from, range.until).all(),
+    env.DB.prepare(`
+      SELECT category, COALESCE(SUM(amount), 0) AS amount, COUNT(*) AS n
       FROM expenses
       WHERE created_at >= ? AND created_at < ?
-      ORDER BY created_at ASC
+      GROUP BY category
+      ORDER BY amount DESC
     `).bind(range.from, range.until).all(),
 
     env.DB.prepare(`
-      SELECT DISTINCT substr(created_at, 1, 7) AS month
-      FROM sales
-      UNION
-      SELECT DISTINCT substr(created_at, 1, 7) AS month
-      FROM expenses
-      ORDER BY month DESC
-    `).all(),
-
-    env.DB.prepare(`
-      SELECT id, kind, stock_qty, cost_per_unit, min_qty
+      SELECT
+        COUNT(*) AS items,
+        COALESCE(SUM(stock_qty * cost_per_unit), 0) AS value,
+        COALESCE(SUM(CASE WHEN stock_qty <= 0 THEN 1 ELSE 0 END), 0) AS out_count,
+        COALESCE(SUM(CASE WHEN stock_qty <= min_qty THEN 1 ELSE 0 END), 0) AS low_count
       FROM products
-    `).all(),
-
-    env.DB.prepare(`
-      SELECT product_id, movement_type, qty
-      FROM stock_movements
-      WHERE created_at >= ? AND created_at < ?
-    `).bind(range.from, range.until).all(),
+    `).first(),
 
     env.DB.prepare(`
       SELECT name, stock_qty, unit, min_qty
@@ -11041,587 +11278,173 @@ async function buildReport(env, selectedMonth, rangeMode) {
     `).bind(todayRange.from, todayRange.until).first(),
 
     env.DB.prepare(`
+      SELECT
+        COALESCE(SUM(total), 0) AS total,
+        COALESCE(SUM(cost), 0) AS cost
+      FROM returns
+      WHERE created_at >= ? AND created_at < ? AND status = 'posted'
+    `).bind(todayRange.from, todayRange.until).first(),
+
+    env.DB.prepare(`
+      SELECT COALESCE(SUM(COALESCE(si.base_qty, si.qty)), 0) AS u
+      FROM sale_items si
+      JOIN sales s ON s.id = si.sale_id
+      WHERE s.created_at >= ? AND s.created_at < ? AND s.cancelled_at IS NULL
+    `).bind(todayRange.from, todayRange.until).first(),
+
+    env.DB.prepare(`
       SELECT COALESCE(SUM(amount), 0) AS e
       FROM expenses
       WHERE created_at >= ? AND created_at < ?
-    `).bind(todayRange.from, todayRange.until).first()
+    `).bind(todayRange.from, todayRange.until).first(),
+
+    env.DB.prepare(`
+      SELECT
+        COALESCE(SUM(total), 0) AS s,
+        COALESCE(SUM(cost), 0) AS c
+      FROM sales
+      WHERE invoice_type = 'sale'
+        AND created_at >= ? AND created_at < ?
+        AND cancelled_at IS NULL
+    `).bind(monthRange.from, monthRange.until).first(),
+
+    env.DB.prepare(`
+      SELECT
+        COALESCE(SUM(total), 0) AS total,
+        COALESCE(SUM(cost), 0) AS cost
+      FROM returns
+      WHERE status = 'posted' AND created_at >= ? AND created_at < ?
+    `).bind(monthRange.from, monthRange.until).first(),
+
+    env.DB.prepare(`
+      SELECT COALESCE(SUM(si.base_qty), 0) AS u
+      FROM sale_items si
+      JOIN sales s ON s.id = si.sale_id
+      WHERE s.invoice_type = 'sale'
+        AND s.cancelled_at IS NULL
+        AND s.created_at >= ? AND s.created_at < ?
+    `).bind(monthRange.from, monthRange.until).first(),
+
+    env.DB.prepare(`
+      SELECT COALESCE(SUM(amount), 0) AS e
+      FROM expenses
+      WHERE created_at >= ? AND created_at < ?
+    `).bind(monthRange.from, monthRange.until).first()
   ]);
 
-  const sales = rows(salesResult);
-  const expenses = rows(expensesResult);
-  const products = rows(productsResult);
-  const movements = rows(movementsResult);
-
-  const returnsResult = await env.DB.prepare(`
-    SELECT id, sale_id, total, cost, created_at
-    FROM returns
-    WHERE created_at >= ? AND created_at < ? AND status = 'posted'
-    ORDER BY created_at ASC
-  `).bind(range.from, range.until).all();
-
-  const returns = rows(returnsResult);
-  let returnItems = [];
-
-  if (returns.length) {
-    const returnIds = returns.map(item => item.id);
-
-    const returnItemsResult = await env.DB.prepare(`
-      SELECT
-        ri.return_id,
-        ri.sale_item_id,
-        ri.name,
-        ri.qty,
-        ri.base_qty,
-        ri.price,
-        ri.cost,
-        si.type,
-        si.qty AS sale_qty,
-        si.net_line_total AS sale_net_line_total,
-        si.line_total AS sale_line_total,
-        si.sale_id AS sale_id,
-        p.category
-      FROM return_items ri
-      LEFT JOIN sale_items si ON si.id = ri.sale_item_id
-      LEFT JOIN products p ON p.id = si.product_id
-      WHERE ri.return_id IN (SELECT value FROM json_each(?))
-      ORDER BY ri.id ASC
-    `).bind(JSON.stringify(returnIds)).all();
-
-    returnItems = rows(returnItemsResult);
-  }
-
-  const saleIds = sales.map(sale => sale.id);
-  let saleItems = [];
-
-  if (saleIds.length) {
-    const placeholders = saleIds.map(() => "?").join(",");
-
-    const itemsResult = await env.DB.prepare(`
-      SELECT
-        si.sale_id,
-        si.product_id,
-        si.type,
-        si.name,
-        si.qty,
-        si.base_qty,
-        si.price,
-        si.cost,
-        si.line_total,
-        si.net_line_total,
-        si.line_discount,
-        p.category
-      FROM sale_items si
-      LEFT JOIN products p ON p.id = si.product_id
-      WHERE si.sale_id IN (SELECT value FROM json_each(?))
-      ORDER BY si.id ASC
-    `).bind(JSON.stringify(saleIds)).all();
-
-    saleItems = rows(itemsResult);
-  }
-
-  const salesByDay = new Map();
-  const expensesByDay = new Map();
-  const salesByMonth = new Map();
-  const categories = new Map();
-  const topItems = new Map();
-  const expenseCategories = new Map();
-
-  for (const sale of sales) {
-    const day = cairoDate(new Date(sale.created_at));
-    const monthKey = day.slice(0, 7);
-
-    if (!salesByDay.has(day)) {
-      salesByDay.set(day, {
-        day,
-        s: 0,
-        u: 0,
-        c: 0,
-        e: 0,
-        net: 0
-      });
-    }
-
-    const daily = salesByDay.get(day);
-    daily.s += n(sale.total);
-    daily.c += n(sale.cost);
-    daily.net += n(sale.profit);
-
-    if (!salesByMonth.has(monthKey)) {
-      salesByMonth.set(monthKey, {
-        month: monthKey,
-        s: 0,
-        c: 0,
-        e: 0,
-        net: 0,
-        sales_count: 0
-      });
-    }
-
-    const monthly = salesByMonth.get(monthKey);
-    monthly.s += n(sale.total);
-    monthly.c += n(sale.cost);
-    monthly.net += n(sale.profit);
-    monthly.sales_count++;
-  }
-
-  for (const expense of expenses) {
-    const day = cairoDate(new Date(expense.created_at));
-    const monthKey = day.slice(0, 7);
-
-    if (!expensesByDay.has(day)) {
-      expensesByDay.set(day, 0);
-    }
-
-    expensesByDay.set(
-      day,
-      expensesByDay.get(day) + n(expense.amount)
-    );
-
-    if (!salesByMonth.has(monthKey)) {
-      salesByMonth.set(monthKey, {
-        month: monthKey,
-        s: 0,
-        c: 0,
-        e: 0,
-        net: 0,
-        sales_count: 0
-      });
-    }
-
-    const monthly = salesByMonth.get(monthKey);
-    monthly.e += n(expense.amount);
-    monthly.net -= n(expense.amount);
-
-    if (!expenseCategories.has(expense.category)) {
-      expenseCategories.set(expense.category, {
-        category: expense.category,
-        amount: 0,
-        n: 0
-      });
-    }
-
-    const category = expenseCategories.get(expense.category);
-    category.amount += n(expense.amount);
-    category.n++;
-  }
-
-  for (const [day, amount] of expensesByDay) {
-    if (!salesByDay.has(day)) {
-      salesByDay.set(day, {
-        day,
-        s: 0,
-        u: 0,
-        c: 0,
-        e: amount,
-        net: -amount
-      });
-    } else {
-      const daily = salesByDay.get(day);
-      daily.e += amount;
-      daily.net -= amount;
-    }
-  }
-
-  /* خصم الفاتورة (اللي على مستوى الفاتورة مش البند) لازم يتوزّع على البنود،
-     وإلا الأصنف والأقسام بتطلع ربح أعلى من الحقيقة. التوزيع نسبي على صافي
-     البند — نفس منطق نصيب المرتجع. كده مجموع الأصناف = صافي الفاتورة بالظبط. */
-  const saleById = new Map(sales.map(sale => [sale.id, sale]));
-  const netSumBySale = new Map();
-
-  for (const item of saleItems) {
-    const key = item.sale_id;
-    netSumBySale.set(
-      key,
-      (netSumBySale.get(key) || 0) + (n(item.net_line_total) || n(item.line_total))
-    );
-  }
-
-  const invoiceDiscountRatio = (saleId) => {
-    const sale = saleById.get(saleId);
-    const sum = netSumBySale.get(saleId) || 0;
-    const discount = sale ? n(sale.discount) : 0;
-
-    if (!sale || sum <= 0 || discount <= 0) return 0;
-
-    return Math.min(1, discount / sum);
-  };
-
-  const itemsBySaleForUnits = new Map();
-
-  for (const item of saleItems) {
-    const categoryName = item.category || (
-      item.type === "bottle" ? "تركيبات" : "أخرى"
-    );
-
-    if (!categories.has(categoryName)) {
-      categories.set(categoryName, {
-        category: categoryName,
-        s: 0,
-        net: 0,
-        u: 0
-      });
-    }
-
-    const category = categories.get(categoryName);
-    const soldBase = n(item.base_qty) || n(item.qty) || 0;
-    const lineNet = n(item.net_line_total) || n(item.line_total);
-    const effective = lineNet * (1 - invoiceDiscountRatio(item.sale_id));
-
-    category.s += effective;
-    category.net += effective - n(item.cost) * soldBase;
-    category.u += soldBase;
-
-    if (!topItems.has(item.name)) {
-      topItems.set(item.name, {
-        name: item.name,
-        qty: 0,
-        s: 0,
-        c: 0
-      });
-    }
-
-    const top = topItems.get(item.name);
-    top.qty += soldBase;
-    top.s += effective;
-    top.c += n(item.cost) * soldBase;
-
-    itemsBySaleForUnits.set(
-      item.sale_id,
-      (itemsBySaleForUnits.get(item.sale_id) || 0) + soldBase
-    );
-
-    const sale = saleById.get(item.sale_id);
-
-    if (sale) {
-      const day = cairoDate(new Date(sale.created_at));
-
-      if (!salesByDay.has(day)) {
-        salesByDay.set(day, {
-          day,
-          s: 0,
-          u: 0,
-          c: 0,
-          e: 0,
-          net: 0
-        });
-      }
-
-      salesByDay.get(day).u += soldBase;
-    }
-  }
-
-  // الشهر الحقيقي: أرقام مستقلة عن المدى المختار، عشان month_totals ما تتغيّرش مع الفلتر.
-  const monthAgg = await env.DB.prepare(`
-    SELECT
-      COALESCE(SUM(s.total), 0) AS s,
-      COALESCE(SUM(s.cost), 0) AS c
-    FROM sales s
-    WHERE s.invoice_type = 'sale'
-      AND s.created_at >= ?
-      AND s.created_at < ?
-      AND s.cancelled_at IS NULL
-  `).bind(monthRange.from, monthRange.until).first();
-
-  const monthUnitsAgg = await env.DB.prepare(`
-    SELECT
-      COALESCE(SUM(si.base_qty), 0) AS u
-    FROM sale_items si
-    JOIN sales s ON s.id = si.sale_id
-    WHERE s.invoice_type = 'sale'
-      AND s.cancelled_at IS NULL
-      AND s.created_at >= ?
-      AND s.created_at < ?
-  `).bind(monthRange.from, monthRange.until).first();
-
-  const monthReturnsAgg = await env.DB.prepare(`
-    SELECT
-      COALESCE(SUM(total), 0) AS total,
-      COALESCE(SUM(cost), 0) AS cost
-    FROM returns
-    WHERE status = 'posted'
-      AND created_at >= ?
-      AND created_at < ?
-  `).bind(monthRange.from, monthRange.until).first();
-
-  const monthReturnUnitsAgg = await env.DB.prepare(`
-    SELECT
-      COALESCE(SUM(ri.base_qty), 0) AS u
-    FROM return_items ri
-    JOIN returns r ON r.id = ri.return_id AND r.status = 'posted'
-    WHERE r.created_at >= ?
-      AND r.created_at < ?
-  `).bind(monthRange.from, monthRange.until).first();
-
-  const monthExpensesAgg = await env.DB.prepare(`
-    SELECT COALESCE(SUM(amount), 0) AS e
-    FROM expenses
-    WHERE created_at >= ?
-      AND created_at < ?
-  `).bind(monthRange.from, monthRange.until).first();
-
-  const returnsById = new Map(returns.map(item => [item.id, item]));
-
-  for (const item of returns) {
-    const day = cairoDate(new Date(item.created_at));
-    const monthKey = day.slice(0, 7);
-
-    if (!salesByDay.has(day)) {
-      salesByDay.set(day, {
-        day,
-        s: 0,
-        u: 0,
-        c: 0,
-        e: 0,
-        net: 0
-      });
-    }
-
-    const daily = salesByDay.get(day);
-    daily.s -= n(item.total);
-    daily.c -= n(item.cost);
-    daily.net -= n(item.total) - n(item.cost);
-
-    if (!salesByMonth.has(monthKey)) {
-      salesByMonth.set(monthKey, {
-        month: monthKey,
-        s: 0,
-        c: 0,
-        e: 0,
-        net: 0,
-        sales_count: 0
-      });
-    }
-
-    const monthly = salesByMonth.get(monthKey);
-    monthly.s -= n(item.total);
-    monthly.c -= n(item.cost);
-    monthly.net -= n(item.total) - n(item.cost);
-  }
-
-  for (const item of returnItems) {
-    const parent = returnsById.get(item.return_id);
-    if (!parent) continue;
-
-    const categoryName = item.category || (
-      item.type === "bottle" ? "تركيبات" : "أخرى"
-    );
-
-    if (!categories.has(categoryName)) {
-      categories.set(categoryName, {
-        category: categoryName,
-        s: 0,
-        net: 0,
-        u: 0
-      });
-    }
-
-    const category = categories.get(categoryName);
-    const returnedBase = n(item.base_qty) || n(item.qty);
-    const saleQty0 = n(item.sale_qty);
-    const netLine0 = n(item.sale_net_line_total) || n(item.sale_line_total);
-    const returnedNet0 = (saleQty0 > 0
-      ? netLine0 * (n(item.qty) / saleQty0)
-      : n(item.qty) * n(item.price)) * (1 - invoiceDiscountRatio(item.sale_id));
-
-    category.s -= returnedNet0;
-    category.net -= returnedNet0 - n(item.cost);
-    category.u -= returnedBase;
-
-    if (!topItems.has(item.name)) {
-      topItems.set(item.name, { name: item.name, qty: 0, s: 0, c: 0 });
-    }
-
-    const top = topItems.get(item.name);
-    top.qty -= returnedBase;
-
-    // نصيب المرتجع من إيراد السطر بعد الخصم — مش qty × price،
-    // لأن المبيعات بتتجمع من net_line_total.
-    const saleQty = n(item.sale_qty);
-    const netLine = n(item.sale_net_line_total) || n(item.sale_line_total);
-    // من غير تقريب هنا: التقريب بيحصل مرة واحدة عند الخرج (money2 في productRows).
-    const returnedShare = (saleQty > 0
-      ? netLine * (n(item.qty) / saleQty)
-      : n(item.qty) * n(item.price)) * (1 - invoiceDiscountRatio(item.sale_id));
-
-    top.s -= returnedShare;
-    top.c -= n(item.cost);
-
-    const day = cairoDate(new Date(parent.created_at));
-
-    if (salesByDay.has(day)) {
-      salesByDay.get(day).u -= returnedBase;
-    }
-  }
-
-  const returnsTotal = returns.reduce(
-    (total, item) => total + n(item.total),
-    0
-  );
-
-  const returnsCost = returns.reduce(
-    (total, item) => total + n(item.cost),
-    0
-  );
-
-  const allSalesTotal = sales.reduce(
-    (total, sale) => total + n(sale.total),
-    0
-  ) - returnsTotal;
-
-  const allCost = sales.reduce(
-    (total, sale) => total + n(sale.cost),
-    0
-  ) - returnsCost;
-
-  const allExpenses = expenses.reduce(
-    (total, expense) => total + n(expense.amount),
-    0
-  );
-
-  const todayReturns = await env.DB.prepare(`
-    SELECT
-      COALESCE(SUM(total), 0) AS total,
-      COALESCE(SUM(cost), 0) AS cost
-    FROM returns
-    WHERE created_at >= ? AND created_at < ? AND status = 'posted'
-  `).bind(todayRange.from, todayRange.until).first();
-
-  const todaySales = n(todaySalesResult?.s) - n(todayReturns?.total);
-  const todayCost = n(todaySalesResult?.c) - n(todayReturns?.cost);
-  const todayExpenses = n(todayExpenseResult?.e);
-
-  const todayUnits = sales
-    .filter(sale => cairoDate(new Date(sale.created_at)) === today)
-    .reduce((total, sale) => total + (itemsBySaleForUnits.get(sale.id) || 0), 0);
-
-  const monthSales = salesByMonth.get(month) || {
-    s: 0,
-    c: 0,
-    e: 0,
-    net: 0,
-    sales_count: 0
-  };
-
-  const stockItems = products.length;
-  const stockValue = products.reduce(
-    (total, product) =>
-      total + n(product.stock_qty) * n(product.cost_per_unit),
-    0
-  );
-
-  const outCount = products.filter(
-    product => n(product.stock_qty) <= 0
-  ).length;
-
-  const lowStock = rows(lowStockResult).map(product => ({
-    name: product.name,
-    stock_qty: n(product.stock_qty),
-    unit: product.unit,
-    min_qty: n(product.min_qty)
-  }));
-
-  const dayList = makeDayList(fromDate, untilDate === shiftIsoDate(today, 1)
-    ? today
-    : shiftIsoDate(untilDate, -1));
+  const daySales = new Map(rows(daySalesResult).map(row => [String(row.day), row]));
+  const dayReturns = new Map(rows(dayReturnsResult).map(row => [String(row.day), row]));
+  const dayExpenses = new Map(rows(dayExpensesResult).map(row => [String(row.day), row]));
+  const dayUnits = new Map(rows(dayUnitsResult).map(row => [String(row.day), n(row.units)]));
 
   const byDay = dayList.map(day => {
-    const row = salesByDay.get(day) || {
-      day,
-      s: 0,
-      u: 0,
-      c: 0,
-      e: 0,
-      net: 0
-    };
+    const sale = daySales.get(day);
+    const ret = dayReturns.get(day);
+    const exp = dayExpenses.get(day);
+
+    const s = money2(n(sale?.s) - n(ret?.total));
+    const c = money2(n(sale?.c) - n(ret?.cost));
+    const e = money2(n(exp?.amount));
 
     return {
       day,
-      s: row.s,
-      u: row.u,
-      c: row.c,
-      e: row.e,
-      net: row.net
+      s,
+      u: Math.round(n(dayUnits.get(day)) * 1000) / 1000,
+      c,
+      e,
+      net: money2(s - c - e)
     };
   });
 
-  const byMonth = [...salesByMonth.values()]
-    .sort((a, b) => b.month.localeCompare(a.month))
+  const monthSalesMap = new Map(rows(monthSalesResult).map(row => [String(row.month), row]));
+  const monthReturnsMap = new Map(rows(monthReturnsResult).map(row => [String(row.month), row]));
+  const monthExpensesMap = new Map(rows(monthExpensesResult).map(row => [String(row.month), row]));
+
+  const byMonth = monthKeys
+    .map(key => {
+      const sale = monthSalesMap.get(key);
+      const ret = monthReturnsMap.get(key);
+      const exp = monthExpensesMap.get(key);
+
+      const s = money2(n(sale?.s) - n(ret?.total));
+      const c = money2(n(sale?.c) - n(ret?.cost));
+      const e = money2(n(exp?.amount));
+
+      return { month: key, s, c, e, net: money2(s - c - e) };
+    })
+    .sort((a, b) => b.month.localeCompare(a.month));
+
+  const byCategory = rows(categoryResult)
     .map(row => ({
-      month: row.month,
-      s: row.s,
-      c: row.c,
-      e: row.e,
-      net: row.s - row.c - row.e
-    }));
+      category: row.category || 'أخرى',
+      s: money2(n(row.s)),
+      net: money2(n(row.net)),
+      u: Math.round(n(row.u) * 1000) / 1000
+    }))
+    .sort((a, b) => b.s - a.s);
 
-  const returnedUnits = returnItems
-    .reduce((total, item) => total + (n(item.base_qty) || n(item.qty)), 0);
-
-  const todayReturnedUnits = returnItems.reduce((total, item) => {
-    const parent = returnsById.get(item.return_id);
-    if (!parent) return total;
-    return cairoDate(new Date(parent.created_at)) === today
-      ? total + (n(item.base_qty) || n(item.qty))
-      : total;
-  }, 0);
-
-  const monthUnits = saleItems
-    .reduce((total, item) => total + (n(item.base_qty) || n(item.qty)), 0) - returnedUnits;
-
-  const productRows = [...topItems.values()]
+  const itemRows = rows(itemResult)
     .map(row => ({
       name: row.name,
-      qty: Math.round(row.qty * 1000) / 1000,
-      revenue: money2(row.s),
-      cost: money2(row.c),
-      profit: money2(row.s - row.c)
+      qty: Math.round(n(row.qty) * 1000) / 1000,
+      revenue: money2(n(row.revenue)),
+      cost: money2(n(row.cost)),
+      profit: money2(n(row.revenue) - n(row.cost))
     }))
     .filter(row => row.qty > 0)
     .sort((a, b) => b.qty - a.qty || b.revenue - a.revenue);
 
+  const todaySales = money2(n(todayResult?.s) - n(todayReturnResult?.total));
+  const todayCost = money2(n(todayResult?.c) - n(todayReturnResult?.cost));
+  const todayExpenses = money2(n(todayExpenseResult?.e));
+
+  const monthSalesNet = money2(n(monthAggResult?.s) - n(monthReturnAggResult?.total));
+  const monthCostNet = money2(n(monthAggResult?.c) - n(monthReturnAggResult?.cost));
+  const monthExpensesTotal = money2(n(monthExpenseResult?.e));
+
   return {
     range: String(rangeMode || "last14"),
     from: fromDate,
-    to: shiftIsoDate(untilDate, -1),
+    to: lastDay,
     today,
     days: dayList.length,
     today_totals: {
       s: todaySales,
-      u: todayUnits - todayReturnedUnits,
+      u: Math.round(n(todayUnitsResult?.u) * 1000) / 1000,
       c: todayCost,
       e: todayExpenses,
-      net: todaySales - todayCost - todayExpenses
+      net: money2(todaySales - todayCost - todayExpenses)
     },
     month_totals: {
-      // أرقام الشهر الحقيقي (بتوقيت القاهرة) — مش المدى المختار
-      s: money2(n(monthAgg?.s) - n(monthReturnsAgg?.total)),
-      u: Math.round((n(monthUnitsAgg?.u) - n(monthReturnUnitsAgg?.u)) * 1000) / 1000,
-      c: money2(n(monthAgg?.c) - n(monthReturnsAgg?.cost)),
-      e: money2(n(monthExpensesAgg?.e)),
-      net: money2(
-        (n(monthAgg?.s) - n(monthReturnsAgg?.total))
-        - (n(monthAgg?.c) - n(monthReturnsAgg?.cost))
-        - n(monthExpensesAgg?.e)
-      )
+      s: monthSalesNet,
+      u: Math.round(n(monthUnitsResult?.u) * 1000) / 1000,
+      c: monthCostNet,
+      e: monthExpensesTotal,
+      net: money2(monthSalesNet - monthCostNet - monthExpensesTotal)
     },
     by_day: byDay,
     by_month: byMonth,
-    by_category: [...categories.values()]
-      .sort((a, b) => b.s - a.s),
-    top_items: [...topItems.values()]
-      .sort((a, b) => b.qty - a.qty)
-      .slice(0, 10),
-    top_products: productRows.slice(0, 10),
-    bottom_products: productRows.slice(-10).reverse(),
-    expenses_by_category: [...expenseCategories.values()]
-      .sort((a, b) => b.amount - a.amount),
+    by_category: byCategory,
+    top_items: itemRows.slice(0, 10),
+    top_products: itemRows.slice(0, 10),
+    bottom_products: itemRows.slice(-10).reverse(),
+    expenses_by_category: rows(expenseCategoryResult).map(row => ({
+      category: row.category,
+      amount: money2(n(row.amount)),
+      n: n(row.n)
+    })),
     stock: {
-      items: stockItems,
-      value: stockValue,
-      out_count: outCount,
-      low_count: lowStock.length
+      items: n(stockResult?.items),
+      value: money2(n(stockResult?.value)),
+      out_count: n(stockResult?.out_count),
+      low_count: n(stockResult?.low_count)
     },
-    low_stock: lowStock
+    low_stock: rows(lowStockResult).map(product => ({
+      name: product.name,
+      stock_qty: n(product.stock_qty),
+      unit: product.unit,
+      min_qty: n(product.min_qty)
+    }))
   };
 }
 
