@@ -264,6 +264,28 @@ function renderExpenseCategoriesTable(data) {
   });
 }
 
+function renderCancellationsTable(data) {
+  const list = data?.cancellations || [];
+  const methodLabel = value => (value === 'cash' ? 'كاش' : value === 'transfer' ? 'تحويل' : (value || '—'));
+
+  const rows = list.map(row => `
+    <tr>
+      <td>${escapeHTML(String(row.at || '').slice(0, 10))}</td>
+      <td>${row.invoice_no == null ? '—' : escapeHTML(String(row.invoice_no))}</td>
+      <td>${cash(row.amount)}</td>
+      <td>${escapeHTML(methodLabel(row.method))}</td>
+      <td>${escapeHTML(row.reason || '—')}</td>
+    </tr>
+  `);
+
+  return renderTable({
+    title: 'المرتجعات والإلغاءات',
+    headers: ['التاريخ', 'رقم الفاتورة', 'المبلغ', 'الطريقة', 'السبب'],
+    rows,
+    empty: 'لا توجد إلغاءات في هذا الشهر.'
+  });
+}
+
 function renderLowStock(data) {
   const rows = (data?.low_stock || []).map(row => `
     <tr>
@@ -397,6 +419,10 @@ function render() {
 
       <div class="reports-two-columns">
         ${renderExpenseCategoriesTable(monthReport)}
+        ${renderCancellationsTable(monthReport)}
+      </div>
+
+      <div class="reports-two-columns">
         ${renderLowStock(monthReport)}
       </div>
 

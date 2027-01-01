@@ -361,7 +361,8 @@ const LEDGER_LABELS = {
   payment: 'دفعة',
   return: 'مرتجع',
   return_alloc: 'مرتجع مخصوم من فاتورة',
-  refund_paid: 'استرداد نقدي'
+  refund_paid: 'استرداد نقدي',
+  sale_cancelled: 'فاتورة ملغية'
 };
 
 function renderStatement() {

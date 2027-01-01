@@ -4578,7 +4578,7 @@ async function getCustomer(env, id, options = {}) {
     ? String(options.to)
     : null;
 
-  const [salesResult, paymentsResult, refundsResult, returnsResult, totals] = await Promise.all([
+  const [salesResult, paymentsResult, refundsResult, returnsResult, cancellationResult, totals] = await Promise.all([
     env.DB.prepare(`
       SELECT id, invoice_no, created_at, total, paid, remaining, profit,
              COALESCE(tax_amount, 0) AS tax_amount
@@ -4621,6 +4621,18 @@ async function getCustomer(env, id, options = {}) {
         AND (? IS NULL OR date(r.created_at) >= date(?))
         AND (? IS NULL OR date(r.created_at) <= date(?))
       ORDER BY r.created_at DESC, r.id DESC
+    `).bind(customerId, from, from, to, to).all(),
+
+    env.DB.prepare(`
+      SELECT
+        c.id, c.created_at, c.amount, c.sale_total, c.method, c.reason,
+        s.invoice_no
+      FROM sale_cancellations c
+      LEFT JOIN sales s ON s.id = c.sale_id
+      WHERE c.customer_id = ?
+        AND (? IS NULL OR date(c.created_at) >= date(?))
+        AND (? IS NULL OR date(c.created_at) <= date(?))
+      ORDER BY c.created_at DESC, c.id DESC
     `).bind(customerId, from, from, to, to).all(),
 
     env.DB.prepare(`
@@ -4698,6 +4710,23 @@ async function getCustomer(env, id, options = {}) {
     });
   }
 
+  /* الإلغاء بيفتح سطر لوحده: الفاتورة فضلت مدين بإجماليها فوق،
+     والسطر ده بيرجّع الجزء اللي ما اتدفعش (الدين اللي اتشال).
+     الجزء المدفوع بيتسجل دائن في sale_paid، فالصافي للفاتورة الملغية = صفر. */
+  for (const cancel of rows(cancellationResult)) {
+    const wiped = money2(n(cancel.sale_total) - n(cancel.amount));
+
+    if (wiped <= 0) continue;
+
+    ledger.push({
+      at: String(cancel.created_at || ""),
+      kind: "sale_cancelled",
+      ref: cancel.invoice_no == null ? "" : String(cancel.invoice_no),
+      debit: 0,
+      credit: wiped
+    });
+  }
+
   for (const refund of rows(refundsResult)) {
     ledger.push({
       at: String(refund.created_at || ""),
@@ -4743,8 +4772,15 @@ async function getCustomer(env, id, options = {}) {
         AND date(r.created_at) < date(?)
     `).bind(customerId, from).first();
 
+    const beforeCancels = await env.DB.prepare(`
+      SELECT COALESCE(SUM(sale_total - amount), 0) AS total
+      FROM sale_cancellations
+      WHERE customer_id = ?
+        AND date(created_at) < date(?)
+    `).bind(customerId, from).first();
+
     let beforeDebit = n(beforeRefunds?.total);
-    let beforeCredit = n(beforeReturns?.total);
+    let beforeCredit = money2(n(beforeReturns?.total) + n(beforeCancels?.total));
 
     for (const sale of rows(beforeSalesResult)) {
       beforeDebit = money2(beforeDebit + n(sale.total) + n(sale.tax_amount));
@@ -11162,6 +11198,7 @@ async function buildReport(env, selectedMonth, rangeMode) {
     categoryResult,
     itemResult,
     expenseCategoryResult,
+    cancellationResult,
     stockResult,
     lowStockResult,
     todayResult,
@@ -11409,6 +11446,16 @@ async function buildReport(env, selectedMonth, rangeMode) {
     `).bind(range.from, range.until).all(),
 
     env.DB.prepare(`
+      SELECT c.id, c.created_at, c.sale_id, c.amount, c.sale_total, c.method,
+             c.reason, s.invoice_no
+      FROM sale_cancellations c
+      LEFT JOIN sales s ON s.id = c.sale_id
+      WHERE c.created_at >= ? AND c.created_at < ?
+      ORDER BY c.created_at DESC, c.id DESC
+      LIMIT 200
+    `).bind(range.from, range.until).all(),
+
+    env.DB.prepare(`
       SELECT
         COUNT(*) AS items,
         /* نفس تعريف التكلفة المستخدم في تكلفة البضاعة المباعة: avg_cost،
@@ -11590,6 +11637,17 @@ async function buildReport(env, selectedMonth, rangeMode) {
       category: row.category,
       amount: money2(n(row.amount)),
       n: n(row.n)
+    })),
+    /* الإلغاءات في التقارير: المبلغ اللي رجع للعميل فعلًا وطريقته */
+    cancellations: rows(cancellationResult).map(row => ({
+      id: row.id,
+      at: row.created_at,
+      sale_id: row.sale_id,
+      invoice_no: row.invoice_no == null ? null : Number(row.invoice_no),
+      amount: money2(n(row.amount)),
+      sale_total: money2(n(row.sale_total)),
+      method: row.method,
+      reason: row.reason || ''
     })),
     stock: {
       items: n(stockResult?.items),
