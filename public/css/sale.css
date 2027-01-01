@@ -1164,16 +1164,31 @@
 }
 
 /* تأكيد حفظ الفاتورة */
+/* [بيع ٣] البانل بقى toast فوق المحتوى: العمود كان بيقص الأرقام على ١٠٢٤ */
 .sale-saved-card {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  z-index: 60;
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 12px;
+  width: min(320px, calc(100vw - 40px));
   min-width: 0;
-  padding: 17px;
+  padding: 16px;
   background: var(--surface);
   border: 1px solid var(--success);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .18);
+}
+
+@media (max-width: 900px) {
+  .sale-saved-card {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: 74px;
+  }
 }
 
 .sale-saved-title {
@@ -1183,22 +1198,25 @@
   font-weight: 800;
 }
 
+/* [بيع ٣] الأرقام كانت بتتقص في 3 أعمدة على ١٠٢٤ — بقت صفوف كاملة العرض */
 .sale-saved-summary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
 }
 
 .sale-saved-item {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
   min-width: 0;
-  padding: 10px 7px;
+  padding: 8px 11px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 10px;
-  text-align: center;
+  text-align: start;
 }
 
 .sale-saved-item span {
@@ -1208,10 +1226,14 @@
 
 .sale-saved-item strong {
   color: var(--text);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: visible;
+  min-width: 0;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 /* تبديل لوحة الأصناف والفاتورة */
@@ -1498,7 +1520,7 @@
   }
 
   .sale-saved-item {
-    padding-inline: 4px;
+    padding-inline: 8px;
   }
 
   .sale-saved-item strong {

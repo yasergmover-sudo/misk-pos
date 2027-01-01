@@ -7177,6 +7177,8 @@ async function createSale(request, env, currentUser) {
     sale: {
       id: saleId,
       total,
+      tax_rate: tax.enabled ? tax.rate : 0,
+      tax_amount: taxAmount,
       cost: totalCost,
       profit,
       customer_id: customerId,

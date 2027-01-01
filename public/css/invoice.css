@@ -382,3 +382,88 @@ dialog.invoice-dialog::backdrop {
 .invoice-remaining-row strong {
   color: #c0392b;
 }
+
+/* ===== [80mm] المحتوى ما يتقصش: كل حاجة تاخد عرض الورق ===== */
+@media print {
+  .invoice-dialog.is-80mm .invoice-sheet {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .invoice-dialog.is-80mm .invoice-head h3 {
+    font-size: 12px;
+  }
+
+  .invoice-dialog.is-80mm .invoice-table {
+    width: 100%;
+    table-layout: fixed;
+  }
+
+  .invoice-dialog.is-80mm .invoice-totals {
+    font-size: 10.5px;
+    gap: 3px;
+  }
+
+  .invoice-dialog.is-80mm .invoice-totals > div,
+  .invoice-dialog.is-80mm .invoice-paid-row {
+    gap: 6px;
+    flex-wrap: wrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .invoice-dialog.is-80mm .invoice-total-row {
+    padding-top: 5px;
+  }
+
+  .invoice-dialog.is-80mm .invoice-total-row strong {
+    font-size: 12px;
+  }
+
+  .invoice-dialog.is-80mm .invoice-paid-row strong {
+    font-size: 11px;
+  }
+
+  /* جدول المرتجعات: عمودين بس على 80mm، والتالت (المردود) بيتشال */
+  .invoice-dialog.is-80mm .invoice-returns-table {
+    width: 100%;
+    table-layout: fixed;
+    font-size: 9.5px;
+  }
+
+  .invoice-dialog.is-80mm .invoice-returns-table th:nth-child(3),
+  .invoice-dialog.is-80mm .invoice-returns-table td:nth-child(3) {
+    display: none;
+  }
+
+  .invoice-dialog.is-80mm .invoice-returns-table th,
+  .invoice-dialog.is-80mm .invoice-returns-table td {
+    padding: 2px 2px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .invoice-dialog.is-80mm .invoice-returns .invoice-total-row,
+  .invoice-dialog.is-80mm .invoice-net-row {
+    font-size: 10.5px;
+  }
+}
+
+/* [80mm] عمود التاريخ في جدول المرتجعات ياخد مساحته كاملة */
+@media print {
+  .invoice-dialog.is-80mm .invoice-returns-table th:first-child,
+  .invoice-dialog.is-80mm .invoice-returns-table td:first-child {
+    width: 54%;
+    white-space: nowrap;
+    font-size: 9px;
+  }
+
+  .invoice-dialog.is-80mm .invoice-returns-table th:nth-child(2),
+  .invoice-dialog.is-80mm .invoice-returns-table td:nth-child(2) {
+    width: 46%;
+    text-align: end;
+  }
+}

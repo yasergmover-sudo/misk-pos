@@ -2213,6 +2213,9 @@ async function submitSale(override = false) {
 
     lastResult = {
       total: result.sale?.total ?? result.grandTotal,
+      grandTotal: result.sale
+        ? (Number(result.sale.total) || 0) + (Number(result.sale.tax_amount) || 0)
+        : result.grandTotal,
       cost: result.sale?.cost ?? result.cost,
       profit: result.sale?.profit ?? result.profit,
       paid: result.sale?.paid,
