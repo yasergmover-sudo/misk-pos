@@ -5073,6 +5073,33 @@ async function getPurchase(env, id) {
   });
 }
 
+/* حركة استلام الصنف: الرصيد نسبي (+) والمتوسط بيتحسب في SQL من قيم الصف
+   الحالية. مستخدمة في إنشاء المشتريات وفي الاستلام الصريح — عشان الصنف
+   اللي على أكتر من سطر في نفس الفاتورة ما يكتبش فوق نفسه. */
+function productReceiveStatement(env, productId, aggregate, now) {
+  return env.DB.prepare(`
+    UPDATE products
+    SET stock_qty = stock_qty + ?,
+        avg_cost = CASE
+          WHEN stock_qty + ? > 0
+            THEN ROUND(((stock_qty * COALESCE(NULLIF(avg_cost, 0), cost_per_unit)) + ?) / (stock_qty + ?), 2)
+          ELSE ?
+        END,
+        last_cost = ?,
+        updated_at = ?
+    WHERE id = ?
+  `).bind(
+    aggregate.addedQty,
+    aggregate.addedQty,
+    aggregate.addedCost,
+    aggregate.addedQty,
+    aggregate.lastUnitCost,
+    aggregate.lastUnitCost,
+    now,
+    productId
+  );
+}
+
 async function createPurchase(request, env, currentUser) {
   const body = await readJson(request);
 
@@ -5187,6 +5214,8 @@ async function createPurchase(request, env, currentUser) {
     /* كل بند في فاتورة الشراء بيدخل المخزون في نفس الـbatch:
        صف البند + رصيد الصنف + حركة purchase + (حركة الدرج لو كاش) */
     const statements = [];
+    /* مجموع كل صنف على حدة (الصنف ممكن يتكرر على أكتر من سطر) */
+    const productTotals = new Map();
 
     for (const line of lines) {
       const product = await env.DB.prepare(`
@@ -5197,12 +5226,19 @@ async function createPurchase(request, env, currentUser) {
 
       if (!product) throw new Error("Product missing: " + line.product_id);
 
-      const oldQty = n(product.stock_qty);
-      const oldAvg = n(product.avg_cost) || n(product.cost_per_unit);
-      const newQty = money2(oldQty + line.qty);
-      const newAvg = newQty > 0
-        ? money2(((oldQty * oldAvg) + (line.qty * line.unit_cost)) / newQty)
-        : line.unit_cost;
+      /* نفس الصنف ممكن يبقى على أكتر من سطر: بنجمع الكمية والتكلفة لكل صنف
+         وبعدين نكتب مرة واحدة نسبيًا — الكتابة المطلقة كانت بتخلي السطر
+         الأخير يكتب فوق اللي قبله (5 + 5 = 5). */
+      const aggregate = productTotals.get(line.product_id) || {
+        addedQty: 0,
+        addedCost: 0,
+        lastUnitCost: line.unit_cost
+      };
+
+      aggregate.addedQty = money2(aggregate.addedQty + line.qty);
+      aggregate.addedCost = money2(aggregate.addedCost + (line.qty * line.unit_cost));
+      aggregate.lastUnitCost = line.unit_cost;
+      productTotals.set(line.product_id, aggregate);
 
       statements.push(
         env.DB.prepare(`
@@ -5222,17 +5258,6 @@ async function createPurchase(request, env, currentUser) {
 
       statements.push(
         env.DB.prepare(`
-          UPDATE products
-          SET stock_qty = ?,
-              avg_cost = ?,
-              last_cost = ?,
-              updated_at = ?
-          WHERE id = ?
-        `).bind(newQty, newAvg, line.unit_cost, now, line.product_id)
-      );
-
-      statements.push(
-        env.DB.prepare(`
           INSERT INTO stock_movements (
             product_id, movement_type, qty, unit_cost,
             reference_id, note, created_at, user_id
@@ -5247,6 +5272,10 @@ async function createPurchase(request, env, currentUser) {
           currentUser?.id ?? null
         )
       );
+    }
+
+    for (const [productId, aggregate] of productTotals) {
+      statements.push(productReceiveStatement(env, productId, aggregate, now));
     }
 
     /* الفاتورة بتبقى مستلمة بالكامل من أول لحظة — الاستلام القديم بيفضل شغال
@@ -5492,29 +5521,7 @@ async function receivePurchase(request, env, id, url, currentUser) {
   /* كتابة واحدة لكل صنف: الرصيد نسبي (+)، والمتوسط بيتحسب من قيم الصف
      القديمة في نفس الجملة — فمفيش قراءة قديمة بتضيع. */
   for (const [productId, aggregate] of productTotals) {
-    statements.push(
-      env.DB.prepare(`
-        UPDATE products
-        SET stock_qty = stock_qty + ?,
-            avg_cost = CASE
-              WHEN stock_qty + ? > 0
-                THEN ROUND(((stock_qty * COALESCE(NULLIF(avg_cost, 0), cost_per_unit)) + ?) / (stock_qty + ?), 2)
-              ELSE ?
-            END,
-            last_cost = ?,
-            updated_at = ?
-        WHERE id = ?
-      `).bind(
-        aggregate.addedQty,
-        aggregate.addedQty,
-        aggregate.addedCost,
-        aggregate.addedQty,
-        aggregate.lastUnitCost,
-        aggregate.lastUnitCost,
-        now,
-        productId
-      )
-    );
+    statements.push(productReceiveStatement(env, productId, aggregate, now));
   }
 
   if (!received.length) {
@@ -6085,6 +6092,30 @@ async function cancelSale(request, env, currentUser, saleId) {
       )
     );
   }
+
+  /* السجل المالي للإلغاء: اللي رجع للعميل هو اللي اتدفع فعلًا (paid)،
+     والآجل بيتشال بتصفير remaining مش بردّ نقدي.
+     مهم: ده سجل للعرض والتقارير، مش خصم تاني من الدرج — الكاش بيخرج
+     مرة واحدة بس عبر drawer_movements فوق. */
+  statements.push(
+    env.DB.prepare(`
+      INSERT INTO sale_cancellations (
+        id, sale_id, customer_id, amount, sale_total, method, reason,
+        cancelled_by, created_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      randomHex(8),
+      saleId,
+      sale.customer_id ?? null,
+      paidAmount,
+      money2(n(sale.total) + n(sale.tax_amount)),
+      sale.payment_method === "cash" ? "cash" : "transfer",
+      reason,
+      currentUser?.id ?? null,
+      now
+    )
+  );
 
   if (sale.customer_id != null) {
     statements.push(
@@ -8297,6 +8328,7 @@ async function buildShiftSummary(env, shift) {
       COALESCE(SUM(CASE WHEN cancelled_at IS NULL THEN cost ELSE 0 END), 0) AS cost,
       COALESCE(SUM(CASE WHEN cancelled_at IS NULL THEN profit ELSE 0 END), 0) AS profit,
       COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN paid ELSE 0 END), 0) AS cash_paid,
+      COALESCE(SUM(CASE WHEN payment_method = 'cash' AND cancelled_at IS NOT NULL THEN paid ELSE 0 END), 0) AS cancelled_cash,
       COALESCE(SUM(CASE WHEN cancelled_at IS NULL THEN remaining ELSE 0 END), 0) AS credit_remaining,
       COALESCE(SUM(CASE WHEN cancelled_at IS NULL AND payment_method <> 'cash' THEN total ELSE 0 END), 0) AS non_cash_total
     FROM sales
@@ -8387,7 +8419,11 @@ async function buildShiftSummary(env, shift) {
 
   const cashPaidRaw = money2(n(salesRow?.cash_paid));
   const transferCollections = money2(n(transferCollectionsRow?.amount));
+  /* كاش الإلغاءات جزء من اللي دخل الدرج (وخرج بحركة cash_out)، فبيتسجل
+     سطر لوحده عشان سطور الملخص تجمع على إجمالي الوردية بالظبط. */
+  const cancelledCash = money2(n(salesRow?.cancelled_cash));
   const cashPaid = money2(cashPaidRaw - transferCollections);
+  const cashPaidLive = money2(cashPaid - cancelledCash);
   const cashIn = money2(n(drawerRow?.cash_in));
   const cashOut = money2(n(drawerRow?.cash_out));
   const petty = money2(n(drawerRow?.petty));
@@ -8435,7 +8471,10 @@ async function buildShiftSummary(env, shift) {
     },
     // تلات سطور بتجمع على إجمالي مبيعات الوردية بالظبط:
     //   مبيعات كاش (المدفوع فعلاً) + مبيعات آجل (المتبقي) + مبيعات غير كاش = الإجمالي
-    cash_sales: cashPaid,
+    /* سطور الملخص بتجمع على إجمالي الوردية: الكاش من الفواتير الملغية
+       سطر لوحده، لأنه دخل الدرج فعلًا وخرج بحركة cash_out. */
+    cash_sales: cashPaidLive,
+    cancelled_cash: cancelledCash,
     transfer_collections: transferCollections,
     credit_sales: money2(n(salesRow?.credit_remaining)),
     non_cash_sales: money2(n(salesRow?.non_cash_total)),

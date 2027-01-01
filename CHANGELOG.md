@@ -1,3 +1,9 @@
+## 2027-01-01 — إلغاء الفاتورة كحدث مالي منفصل (ميجريشن 046) + إصلاح استلام المشتريات
+- **استلام المشتريات**: مسار الإنشاء بقى يزوّد في SQL (`stock_qty = stock_qty + ?`) ويحسب المتوسط المرجّح على الرصيد الحالي، فسطرين لنفس الصنف في نفس المشتريات بقوا يزوّدوا الرصيد صح. اتأكد: ١٠ @240 + (٥@300 + ٥@320) → **stock 20 · avg 275 · SUM(qty) 20** = تغيّر الرصيد +10.
+- **إلغاء الفاتورة**: جدول `sale_cancellations` (سجل مالي منفصل عن المرتجعات). إلغاء كارت → **صفر حركة درج** + صف `sale_cancellations` (amount 450 · sale_total 450 · method transfer). إلغاء كاش → **حركة `cash_out` واحدة** 450 + صف `sale_cancellations` (method cash) — مش خصمين.
+- **ملخص الوردية**: `cancelled_cash` بقى سطر لوحده (450)، والبنود بتجمع: `cash_paid 450 − cash_out 450 = net_cash 0 = expected_cash_calc 0 = counted 0` والفرق 0.
+- الملفات: `server/worker.js`, `server/migrations/046-sale-cancellations.sql`.
+
 ## 2027-01-01 — إعادة بناء error_log (ميجريشن 047) + migrations_dir رجع في wrangler.prod.toml
 - الميجريشن ٠٤٤ كانت `CREATE TABLE IF NOT EXISTS` والجدول موجود بشكل قديم (`id INTEGER, ts, method, path, message, stack`)، فما عملتش حاجة والأعمدة الجديدة ما اتضافتش — والنتيجة إن أي ٥٠٠ كان بيرجع `error_id` من غير ما يتسجل في أي مكان.
 - الميجريشن ٠٤٧ بتعيد بناء الجدول: تنشئ `error_log_rebuilt` بالشكل الجديد، تنقل الأعمدة المشتركة، تمسح القديم، تعيد التسمية، وتعيد إنشاء `idx_error_log_created_at`.
