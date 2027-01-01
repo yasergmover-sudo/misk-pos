@@ -1,7 +1,7 @@
 {
   "name": "misk-pos",
   "productName": "Misk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "مسك — برنامج مخزون ومبيعات محل العطور",
   "main": "main.cjs",
   "private": true,
@@ -57,7 +57,8 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true
-    }
+    },
+    "afterPack": "after-pack.cjs"
   },
   "author": {
     "name": "Misk"

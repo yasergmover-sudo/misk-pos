@@ -1,3 +1,10 @@
+## 2027-01-01 — نسخة سطح المكتب 1.0.1: إصلاح إن البرنامج مابيفتحش على ويندوز + سجل للسيرفر
+- **السبب الأول (قاتل)**: `local/node_modules` مكانش بيتحط في الباكدج. `extraResources` في electron-builder بيرمي `node_modules`، فالسيرفر كان بيقف على `Cannot find module 'better-sqlite3'` ويرجع **exit 1** قبل ما يطبع البورت — وده اللي الشل بيترجمه لرسالة «البرنامج ماقدرش يبدأ». اتأكدت باستخراج المثبّت المنشور: `resources/local` مفيهاش `node_modules`، وتشغيل نفس الملفات طلع `MODULE_NOT_FOUND` و exit 1.
+- **السبب التاني (كان هيضرب بعد الأول)**: `local/config.mjs` كان بيحسب `APP_ROOT` من `new URL(import.meta.url).pathname` — على ويندوز بيرجّع `/C:/Program%20Files/...` فالمسار النهائي `\C:\Program%20Files\...`، يعني `schema.sql` والميجريشنز و`public/` مش هيتلاقوا. بقى `fileURLToPath`.
+- **الحل**: `app/after-pack.cjs` — hook بعد التغليف بينسخ `local/node_modules` جوه `resources/local/`، وبيفشل البناء لو `better_sqlite3.node` أو `bindings` أو `undici` ناقصين.
+- **سجل**: الشل بيكتب stdout/stderr/exit code السيرفر في `%LOCALAPPDATA%\Misk\server.log` (نفس فولدر القاعدة، وبيتدوّر عند 1MB)، ورسالة الخطأ بقت تسمّي الملف وتوري آخر 12 سطر من السيرفر.
+- `app` version 1.0.1 · ريلز `v1.0.1-desktop` · `Misk-Setup-1.0.1-win7.exe` + `Misk-Setup-1.0.1-win10-11.exe`.
+- **حالة التحقق**: الشل + السيرفر اشتغلوا على تخطيط الباكدج المستخرَج من المثبّت المنشور (بسواقة لينكس): بيفتح، بيطبع البورت، بيعمل الميجريشنز، بيكتب السجل. ونسخة من غير `node_modules` بتطلع نفس رسالة الفشل ومعاها اسم ملف السجل. **مفيش تشغيل على ويندوز فعلي** — التحقق النهائي هو استخراج المثبّت الجديد والتأكد إن `node_modules` جواه.
 ## 2027-01-01 — باكدج ٤٠: الشجرة الكاملة — نسخة أمان كاملة قبل الاسترجاع (ASSET_VERSION 73)
 - **نسخة أمان كاملة (٠٥٠)**: قبل أي استرجاع بتتكتب نسخة كاملة من القاعدة مقسّمة **شرائح** في `backup_snapshot_chunks` (حد D1 للصف ٢ ميجا، فالدامب بيتقسم)، وmanifest صغير في `backup_snapshots` بـ`kind`/`bytes`/`chunk_count`. قبل كده النسخة كانت `{settings, products}` بس — استرجاع غلط كان بيضيّع الفواتير والعملاء.
 - **استرجاع من نسخة**: `GET /api/backup/snapshots` · `GET /api/backup/snapshots/:id` · `POST /api/backup/snapshots/:id/restore`.

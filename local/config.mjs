@@ -1,8 +1,12 @@
 /* Local runtime configuration: where the app lives, where its data lives, which port it uses. */
 import path from 'node:path';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 
-export const APP_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+/* fileURLToPath, not new URL(...).pathname: on Windows the pathname keeps a
+   leading slash before the drive and keeps %20 for spaces, so the packaged app
+   looked for schema.sql in \C:\Program%20Files\... and the server exited 1. */
+export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const HOST = '127.0.0.1';
 export const DEFAULT_PORT = 7317;
 

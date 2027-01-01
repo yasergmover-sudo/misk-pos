@@ -122,6 +122,7 @@ jobs:
       - name: create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v1.0.1-desktop
         run: |
           set -euo pipefail
           win7=$(find artifacts/misk-windows7 -type f -name '*.exe' -print -quit)
@@ -131,26 +132,29 @@ jobs:
             exit 1
           fi
           mkdir -p release
-          cp "$win7" release/Misk-Setup-1.0.0-win7.exe
-          cp "$modern" release/Misk-Setup-1.0.0-win10-11.exe
+          cp "$win7" release/Misk-Setup-1.0.1-win7.exe
+          cp "$modern" release/Misk-Setup-1.0.1-win10-11.exe
           mapfile -t files < <(find release -type f -name '*.exe' | sort)
           printf '%s\n' "${files[@]}"
           ls -l release
           {
-            echo 'نسخة ويندوز من مسك.'
+            echo 'نسخة ويندوز من مسك، إصدار 1.0.1.'
             echo
-            echo '- Misk-Setup-1.0.0-win7.exe : لويندوز 7'
-            echo '- Misk-Setup-1.0.0-win10-11.exe : لويندوز 10 و 11'
+            echo '- Misk-Setup-1.0.1-win7.exe : لويندوز 7'
+            echo '- Misk-Setup-1.0.1-win10-11.exe : لويندوز 10 و 11'
+            echo
+            echo 'الجديد: البرنامج بقى يفتح عادي. الإصدار اللي قبله كان بيدي رسالة «البرنامج ماقدرش يبدأ» ومابيفتحش.'
+            echo 'ولو حصلت أي مشكلة، فيه ملف سجل بيتكتب تلقائي هنا: %LOCALAPPDATA%\Misk\server.log'
             echo
             echo 'مش عايز تثبيت؟ نزّل ملف الـzip من ريلز v0.1.0، شغال من غير تثبيت.'
           } > notes.md
           cat notes.md
-          if gh release view v0.1.0-desktop --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.1.0-desktop "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit v0.1.0-desktop --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
           else
-            gh release create v0.1.0-desktop --repo "$GITHUB_REPOSITORY" --draft \
-              --title "مسك 0.1.0 — نسخة ويندوز (تثبيت)" \
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft \
+              --title "مسك 1.0.1 — نسخة ويندوز (تثبيت)" \
               --notes-file notes.md \
               "${files[@]}"
           fi
