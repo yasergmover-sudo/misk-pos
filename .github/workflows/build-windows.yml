@@ -130,10 +130,10 @@ jobs:
             exit 1
           fi
           printf '%s\n' "${files[@]}"
-          if gh release view v0.1.0-desktop >/dev/null 2>&1; then
-            gh release upload v0.1.0-desktop "${files[@]}" --clobber
+          if gh release view v0.1.0-desktop --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.1.0-desktop "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create v0.1.0-desktop --draft \
+            gh release create v0.1.0-desktop --repo "$GITHUB_REPOSITORY" --draft \
               --title "Misk desktop v0.1.0 — test build" \
               --notes "Test build for review. Not a published release. Two installers: Windows 7 (Electron 22.3.27, better-sqlite3 8.5.2) and Windows 10/11 (Electron 33.4.11, better-sqlite3 11.10.0)." \
               "${files[@]}"
