@@ -95,9 +95,12 @@ function sumTodaySales(sales) {
 }
 
 function inventoryCost(products) {
+  /* نفس تعريف التكلفة المستخدم في التقارير وتكلفة البضاعة المباعة: avg_cost،
+     وبنسقط على cost_per_unit لو المتوسط لسه صفر */
   return products.reduce((sum, product) => {
-    return sum +
-      (numeric(product.stock_qty) * numeric(product.cost_per_unit));
+    const unitCost = numeric(product.avg_cost) || numeric(product.cost_per_unit);
+
+    return sum + (numeric(product.stock_qty) * unitCost);
   }, 0);
 }
 
@@ -243,7 +246,8 @@ function renderLowStock(products, currency) {
 }
 
 function renderSales(sales, currency) {
-  // رقم فاتورة قصير ومتسلسل جوه اليوم، مشتق من ترتيب created_at — من غير أي تغيير في قاعدة البيانات
+  /* رقم الفاتورة هو رقم القاعدة (invoice_no) — نفس الرقم اللي على الإيصال.
+     الرقم المشتق من الترتيب كان بيختلف عن الإيصال بعد ما القايمة اتحددت بـ200. */
   const byTimeAsc = [...sales].sort((a, b) => {
     const aTime = new Date(a.at || 0).getTime();
     const bTime = new Date(b.at || 0).getTime();
@@ -253,7 +257,12 @@ function renderSales(sales, currency) {
 
   const invoiceNo = new Map();
   byTimeAsc.forEach((sale, index) => {
-    invoiceNo.set(sale, String(index + 1).padStart(3, '0'));
+    invoiceNo.set(
+      sale,
+      sale.invoice_no != null
+        ? String(sale.invoice_no)
+        : String(index + 1).padStart(3, '0')
+    );
   });
 
   const latest = byTimeAsc.slice().reverse().slice(0, 6);
@@ -324,31 +333,6 @@ function renderRangeBar() {
   `;
 }
 
-function productTotalsFromToday(sales) {
-  const map = new Map();
-
-  for (const sale of sales) {
-    /* items في /api/state نص وصفي مش مصفوفة — بنتخطاه بدل ما نلف على حروفه */
-    if (!Array.isArray(sale.items)) continue;
-
-    for (const item of sale.items) {
-      const id = String(item.product_id ?? item.id ?? item.name);
-      const current = map.get(id) || {
-        name: item.name || '—',
-        qty: 0,
-        revenue: 0,
-        cost: 0
-      };
-
-      current.qty += numeric(item.qty);
-      current.revenue += numeric(item.total ?? item.price * item.qty);
-      current.cost += numeric(item.cost) * numeric(item.qty);
-      map.set(id, current);
-    }
-  }
-
-  return [...map.values()];
-}
 
 function renderProductTables(rows, currency, split) {
   const sold = rows.filter(row => row.qty > 0);
@@ -513,9 +497,9 @@ function renderDashboard(container, state) {
           </div>
         </div>
         ${renderProductTables(
-          rangeProducts.length
-            ? rangeProducts
-            : (activeRange === 'today' ? productTotalsFromToday(sales) : []),
+          /* الأصناف بتيجي من تقرير المدى. مفيش مسار رجوع محلي:
+             /api/state مابيبعتش بنود الفواتير خلاص. */
+          rangeProducts,
           currency,
           { top: rangeTop, bottom: rangeBottom }
         )}

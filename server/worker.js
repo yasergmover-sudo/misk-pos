@@ -209,6 +209,40 @@ function randomHex(byteLength) {
   ).join("");
 }
 
+/* سجل الأخطاء: بيكتب الصف ويرجّع رقم الخطأ. لو الكتابة نفسها فشلت
+   (قاعدة مقفولة مثلًا) بنطبع في الـconsole ومش بنرمي — التسجيل
+   ما ينفعش يبقى سبب فشل تاني. */
+async function logError(env, error, context = {}) {
+  const id = randomHex(8);
+  const message = String(error?.message || error || "unknown_error").slice(0, 2000);
+  const stack = String(error?.stack || "").slice(0, 4000);
+
+  console.error(
+    `[misk] error ${id} ${context.method || ""} ${context.path || ""}: ${message}`,
+    stack
+  );
+
+  try {
+    await env.DB.prepare(`
+      INSERT INTO error_log (id, created_at, level, message, stack, method, path, user_id, context)
+      VALUES (?, ?, 'error', ?, ?, ?, ?, ?, ?)
+    `).bind(
+      id,
+      new Date().toISOString(),
+      message,
+      stack,
+      context.method || null,
+      context.path || null,
+      context.userId ?? null,
+      context.context ? JSON.stringify(context.context).slice(0, 2000) : null
+    ).run();
+  } catch (logFailure) {
+    console.error(`[misk] error ${id} could not be written to error_log`, String(logFailure));
+  }
+
+  return id;
+}
+
 function base64ToBytes(value) {
   const binary = atob(value);
   const bytes = new Uint8Array(binary.length);
@@ -2526,7 +2560,7 @@ async function getState(env, currentUserOrRole) {
     /* آخر ٢٠٠ فاتورة بس — الشاشة بترسم قايمة، والإجماليات بتيجي من SQL.
        قبل كده كان بيرجع كل فواتير اليوم وبيلف عليها في JS (162KB عند 3000 فاتورة) */
     env.DB.prepare(`
-      SELECT id, created_at, total, cost, profit, cancelled_at, cancel_reason
+      SELECT id, created_at, total, cost, profit, cancelled_at, cancel_reason, invoice_no
       FROM sales
       WHERE created_at >= ? AND created_at < ?
       ORDER BY created_at DESC, id DESC
@@ -2649,7 +2683,8 @@ async function getState(env, currentUserOrRole) {
     cost: n(sale.cost),
     profit: n(sale.profit),
     cancelled_at: sale.cancelled_at || null,
-    cancel_reason: sale.cancel_reason || ''
+    cancel_reason: sale.cancel_reason || '',
+    invoice_no: sale.invoice_no == null ? null : Number(sale.invoice_no)
   }));
 
   const expensesToday = rows(todayExpensesResult).map(expense => ({
@@ -2666,6 +2701,7 @@ async function getState(env, currentUserOrRole) {
     SELECT id, sale_id, total, cost, reason, created_at
     FROM returns
     WHERE created_at >= ? AND created_at < ?
+      AND status = 'posted'
     ORDER BY created_at DESC, id DESC
     LIMIT 100
   `).bind(todayRange.from, todayRange.until).all();
@@ -3278,9 +3314,13 @@ async function saveState(request, env, currentUser) {
         return errorResponse('duplicate_product_barcode', 400);
       }
 
-      console.error('[misk] POST /api/state failed: ' + message, error?.stack || '');
+      const errorId = await logError(env, error, {
+        method: 'POST',
+        path: '/api/state',
+        userId: currentUser?.id ?? null
+      });
 
-      return errorResponse(`server_error: ${message.slice(0, 300)}`, 500);
+      return json({ error: 'server_error', error_id: errorId }, 500);
     }
   }
 
@@ -5340,6 +5380,8 @@ async function receivePurchase(request, env, id, url, currentUser) {
   const now = new Date().toISOString();
   const statements = [];
   const received = [];
+  /* مجموع كل صنف على حدة (الصنف ممكن يتكرر على أكتر من سطر) */
+  const productTotals = new Map();
 
   const subtotal = n(purchase.subtotal);
   const total = n(purchase.total);
@@ -5383,6 +5425,23 @@ async function receivePurchase(request, env, id, url, currentUser) {
     const oldQty = n(product.stock_qty);
     const oldAvg = n(product.avg_cost) || n(product.cost_per_unit);
     const unitCost = money2(n(item.unit_cost) * costFactor);
+
+    /* نفس الصنف ممكن يبقى على أكتر من سطر. بنجمع الكميات والتكلفة لكل صنف
+       وبعدين نكتب مرة واحدة بـstock_qty = stock_qty + ? — الكتابة المطلقة
+       كانت بتخلي السطر الأخير يكتب فوق اللي قبله (5 + 5 = 5). */
+    const aggregate = productTotals.get(item.product_id) || {
+      oldQty,
+      oldAvg,
+      addedQty: 0,
+      addedCost: 0,
+      lastUnitCost: unitCost
+    };
+
+    aggregate.addedQty = money2(aggregate.addedQty + amount);
+    aggregate.addedCost = money2(aggregate.addedCost + (amount * unitCost));
+    aggregate.lastUnitCost = unitCost;
+    productTotals.set(item.product_id, aggregate);
+
     const newQty = money2(oldQty + amount);
     const newAvg = newQty > 0
       ? money2(((oldQty * oldAvg) + (amount * unitCost)) / newQty)
@@ -5394,17 +5453,6 @@ async function receivePurchase(request, env, id, url, currentUser) {
         SET received_qty = received_qty + ?
         WHERE id = ?
       `).bind(amount, item.id)
-    );
-
-    statements.push(
-      env.DB.prepare(`
-        UPDATE products
-        SET stock_qty = ?,
-            avg_cost = ?,
-            last_cost = ?,
-            updated_at = ?
-        WHERE id = ?
-      `).bind(newQty, newAvg, unitCost, now, item.product_id)
     );
 
     statements.push(
@@ -5427,6 +5475,46 @@ async function receivePurchase(request, env, id, url, currentUser) {
       unit_cost: unitCost,
       new_avg_cost: newAvg
     });
+  }
+
+  /* المتوسط في الرد لازم يبقى نتيجة كل الكميات مش سطر واحد */
+  for (const entry of received) {
+    const aggregate = productTotals.get(entry.product_id);
+
+    if (aggregate && aggregate.oldQty + aggregate.addedQty > 0) {
+      entry.new_avg_cost = money2(
+        ((aggregate.oldQty * aggregate.oldAvg) + aggregate.addedCost) /
+        (aggregate.oldQty + aggregate.addedQty)
+      );
+    }
+  }
+
+  /* كتابة واحدة لكل صنف: الرصيد نسبي (+)، والمتوسط بيتحسب من قيم الصف
+     القديمة في نفس الجملة — فمفيش قراءة قديمة بتضيع. */
+  for (const [productId, aggregate] of productTotals) {
+    statements.push(
+      env.DB.prepare(`
+        UPDATE products
+        SET stock_qty = stock_qty + ?,
+            avg_cost = CASE
+              WHEN stock_qty + ? > 0
+                THEN ROUND(((stock_qty * COALESCE(NULLIF(avg_cost, 0), cost_per_unit)) + ?) / (stock_qty + ?), 2)
+              ELSE ?
+            END,
+            last_cost = ?,
+            updated_at = ?
+        WHERE id = ?
+      `).bind(
+        aggregate.addedQty,
+        aggregate.addedQty,
+        aggregate.addedCost,
+        aggregate.addedQty,
+        aggregate.lastUnitCost,
+        aggregate.lastUnitCost,
+        now,
+        productId
+      )
+    );
   }
 
   if (!received.length) {
@@ -7280,6 +7368,22 @@ async function createSale(request, env, currentUser) {
     );
   }
 
+  /* طريقة الدفع في customer_payments مسموح فيها ('cash','transfer') بس —
+     الكارت بيتسجل 'transfer' زي المرتجع بالظبط. والدفعة بتتكتب جوه نفس
+     الباتش، فلو أي حاجة فشلت الفاتورة والدفعة بيرجعوا مع بعض. */
+  const storedMethod = paymentMethod === "cash" ? "cash" : "transfer";
+
+  if (customerId !== null && paid > 0) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO customer_payments (
+          customer_id, sale_id, amount, method, note, created_at
+        )
+        VALUES (?, ?, ?, ?, 'دفعة مع الفاتورة', ?)
+      `).bind(customerId, saleId, paid, storedMethod, now)
+    );
+  }
+
   try {
     await env.DB.batch(statements);
   } catch (error) {
@@ -7308,15 +7412,6 @@ async function createSale(request, env, currentUser) {
   }
 
   if (customerId !== null) {
-    if (paid > 0) {
-      await env.DB.prepare(`
-        INSERT INTO customer_payments (
-          customer_id, sale_id, amount, method, note, created_at
-        )
-        VALUES (?, ?, ?, ?, 'دفعة مع الفاتورة', ?)
-      `).bind(customerId, saleId, paid, paymentMethod, now).run();
-    }
-
     await recalcCustomerBalance(env, customerId);
   }
 
@@ -11269,7 +11364,9 @@ async function buildReport(env, selectedMonth, rangeMode) {
     env.DB.prepare(`
       SELECT
         COUNT(*) AS items,
-        COALESCE(SUM(stock_qty * cost_per_unit), 0) AS value,
+        /* نفس تعريف التكلفة المستخدم في تكلفة البضاعة المباعة: avg_cost،
+           وبنسقط على cost_per_unit لو المتوسط لسه صفر */
+        COALESCE(SUM(stock_qty * COALESCE(NULLIF(avg_cost, 0), cost_per_unit)), 0) AS value,
         COALESCE(SUM(CASE WHEN stock_qty <= 0 THEN 1 ELSE 0 END), 0) AS out_count,
         COALESCE(SUM(CASE WHEN stock_qty <= min_qty THEN 1 ELSE 0 END), 0) AS low_count
       FROM products
@@ -11495,17 +11592,14 @@ export default {
       try {
         return await handleApi(request, env);
       } catch (error) {
-        /* لازم نعرف الخطأ الحقيقي: رسالة "server_error" لوحدها مش بتقول
-           لأي حد إيه اللي حصل، والسجل هو اللي بيوصلنا للسبب */
-        const raw = String(error?.message || error || "unknown_error");
-        const detail = raw.slice(0, 300);
+        /* التفاصيل بتتكتب في error_log، والرد بيرجّع رقم الخطأ بس —
+           نص SQLite فيه أسماء جداول وأعمدة ومش المفروض يوصل للمستخدم */
+        const errorId = await logError(env, error, {
+          method: request.method,
+          path: url.pathname
+        });
 
-        console.error(
-          `[misk] ${request.method} ${url.pathname} failed: ${detail}`,
-          error?.stack || ""
-        );
-
-        return errorResponse(`server_error: ${detail}`, 500);
+        return json({ error: "server_error", error_id: errorId }, 500);
       }
     }
 

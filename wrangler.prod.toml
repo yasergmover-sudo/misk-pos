@@ -13,4 +13,7 @@ run_worker_first = ["/api/*", "/img/*"]
 binding = "DB"
 database_name = "misk-db"
 database_id = "cf2ccd4e-ec71-4820-9d96-aefa47aeeee3"
-migrations_dir = "server/migrations"
+
+# Workers Logs: بنشوف كل الأخطاء والسجلات في لوحة كلاودفلير
+[observability]
+enabled = true

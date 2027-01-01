@@ -2,7 +2,7 @@
 
 import { parseNum } from '/js/number-input.js';
 import { applyTheme, getTheme, THEMES } from '../js/theme.js';
-import { isManager, roleLabel } from '../js/role.js';
+import { isManager, roleLabel, getCurrentUser } from '../js/role.js';
 import { digits } from '../js/money.js';
 
 'use strict';
@@ -623,13 +623,15 @@ function renderUsersList() {
             </span>
 
             <div class="settings-card-actions">
-              <button
+              ${String(getCurrentUser()?.id) === String(user.id)
+                ? `<a class="settings-secondary-button" href="/change-password.html">كلمة السر بتاعتك — غيّرها من هنا</a>`
+                : `<button
                 class="settings-secondary-button"
                 type="button"
                 data-action="user-password"
                 data-user-id="${escapeHtml(user.id)}"
                 ${usersBusy ? 'disabled' : ''}
-              >تغيير كلمة السر</button>
+              >تغيير كلمة السر</button>`}
 
               <button
                 class="settings-secondary-button"
