@@ -2385,6 +2385,33 @@ async function logout(request, env) {
 }
 
 
+/* بيانات المحل اللي بتطلع في هيدر الطباعة — متاحة لأي مستخدم مسجل */
+async function shopInfoResponse(env) {
+  const result = await env.DB.prepare(`
+    SELECT key, value
+    FROM settings
+    WHERE key IN ('shop_name', 'shop_phone', 'shop_address')
+  `).all();
+
+  const map = {};
+  for (const row of result.results || []) {
+    if (!row || !row.key) continue;
+
+    /* قيم الإعدادات متخزنة JSON-encoded زي ما getState بيقراها */
+    try {
+      map[row.key] = JSON.parse(row.value);
+    } catch {
+      map[row.key] = row.value;
+    }
+  }
+
+  return json({
+    shop_name: String(map.shop_name == null ? "" : map.shop_name),
+    shop_phone: String(map.shop_phone == null ? "" : map.shop_phone),
+    shop_address: String(map.shop_address == null ? "" : map.shop_address)
+  });
+}
+
 async function getState(env, currentUserOrRole) {
   const currentUser = typeof currentUserOrRole === "string"
     ? { role: currentUserOrRole, id: null, username: null }
@@ -3373,14 +3400,47 @@ async function getSupplier(env, id, options = {}) {
     }))
   ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
 
-  let running = 0;
+  /* رصيد افتتاحي للمورد: كل حركة قبل «من» */
+  let opening = 0;
+
+  if (from) {
+    const beforePurchases = await env.DB.prepare(`
+      SELECT COALESCE(SUM(total), 0) AS total
+      FROM purchases
+      WHERE supplier_id = ? AND status <> 'canceled'
+        AND date(purchase_date) < date(?)
+    `).bind(supplierId, from).first();
+
+    const beforePayments = await env.DB.prepare(`
+      SELECT COALESCE(SUM(amount), 0) AS total
+      FROM supplier_payments
+      WHERE supplier_id = ?
+        AND date(created_at) < date(?)
+    `).bind(supplierId, from).first();
+
+    opening = money2(n(beforePurchases?.total) - n(beforePayments?.total));
+  }
+
+  let running = opening;
   const ledgerRows = ledger.map(item => {
     running = money2(running + item.debit - item.credit);
     return { ...item, balance: running };
   });
 
+  if (from) {
+    ledgerRows.unshift({
+      at: "",
+      kind: "opening",
+      ref: "",
+      debit: 0,
+      credit: 0,
+      balance: opening
+    });
+  }
+
   return json({
     currency: await currencyValue(env),
+    opening,
     supplier: {
       id: supplier.id,
       name: supplier.name,
@@ -4108,7 +4168,42 @@ async function listCustomers(env, currentUser) {
   });
 }
 
-async function createCustomer(request, env) {
+/* عميل: صلاحية customers أو مدير — والمدير دايمًا مسموح */
+async function canManageCustomers(env, currentUser) {
+  if (!currentUser) return false;
+  if (currentUser.role === "manager") return true;
+  return hasPermission(env, currentUser, "customers");
+}
+
+/* تليفون العميل: أرقام ومسافات و+ وشرطة، من 7 لـ15 رقم */
+function normalizeCustomerPhone(value) {
+  const raw = String(value ?? "").trim().slice(0, 40);
+
+  if (!raw) return { ok: true, phone: "" };
+
+  if (!/^[+]?[\d\s-]+$/.test(raw)) return { ok: false };
+
+  const digits = raw.replace(/\D/g, "");
+
+  if (digits.length < 7 || digits.length > 15) return { ok: false };
+
+  return { ok: true, phone: raw };
+}
+
+/* نفس الاسم بنفس التليفون ممنوع — نفس الاسم بتليفون مختلف مسموح */
+async function customerDuplicate(env, name, phone, exceptId) {
+  const row = await env.DB.prepare(`
+    SELECT id FROM customers
+    WHERE name = ? COLLATE NOCASE
+      AND phone = ?
+      AND (? IS NULL OR id != ?)
+    LIMIT 1
+  `).bind(name, phone, exceptId ?? null, exceptId ?? null).first();
+
+  return !!row;
+}
+
+async function createCustomer(request, env, currentUser) {
   const body = await readJson(request);
 
   if (!body) return errorResponse("invalid_request", 400);
@@ -4119,19 +4214,36 @@ async function createCustomer(request, env) {
     return errorResponse("invalid_name", 400);
   }
 
-  const phone = String(body.phone ?? "").trim().slice(0, 40);
+  const phoneCheck = normalizeCustomerPhone(body.phone);
+
+  if (!phoneCheck.ok) return errorResponse("invalid_phone", 400);
+
+  const phone = phoneCheck.phone;
   const note = String(body.note ?? "").trim().slice(0, 300);
   const now = new Date().toISOString();
+
+  if (await customerDuplicate(env, name, phone, null)) {
+    return errorResponse("duplicate_customer", 409);
+  }
 
   const result = await env.DB.prepare(`
     INSERT INTO customers (name, phone, note, balance, created_at, updated_at)
     VALUES (?, ?, ?, 0, ?, ?)
   `).bind(name, phone, note, now, now).run();
 
+  const newCustomerId = Number(result.meta?.last_row_id || 0);
+
+  await writeAudit(env, currentUser, {
+    action: 'customer.create',
+    entity: 'customer',
+    entityId: newCustomerId,
+    details: { name, phone, note }
+  });
+
   return json({
     ok: true,
     customer: {
-      id: Number(result.meta?.last_row_id || 0),
+      id: newCustomerId,
       name,
       phone,
       note,
@@ -4140,7 +4252,7 @@ async function createCustomer(request, env) {
   });
 }
 
-async function updateCustomer(request, env, id) {
+async function updateCustomer(request, env, id, currentUser) {
   const customerId = Number(id);
 
   if (!Number.isInteger(customerId) || customerId <= 0) {
@@ -4152,7 +4264,7 @@ async function updateCustomer(request, env, id) {
   if (!body) return errorResponse("invalid_request", 400);
 
   const existing = await env.DB.prepare(
-    "SELECT id FROM customers WHERE id = ? LIMIT 1"
+    "SELECT id, name, phone, note FROM customers WHERE id = ? LIMIT 1"
   ).bind(customerId).first();
 
   if (!existing) return errorResponse("not_found", 404);
@@ -4163,8 +4275,16 @@ async function updateCustomer(request, env, id) {
     return errorResponse("invalid_name", 400);
   }
 
-  const phone = String(body.phone ?? "").trim().slice(0, 40);
+  const phoneCheck = normalizeCustomerPhone(body.phone);
+
+  if (!phoneCheck.ok) return errorResponse("invalid_phone", 400);
+
+  const phone = phoneCheck.phone;
   const note = String(body.note ?? "").trim().slice(0, 300);
+
+  if (await customerDuplicate(env, name, phone, customerId)) {
+    return errorResponse("duplicate_customer", 409);
+  }
 
   await env.DB.prepare(`
     UPDATE customers
@@ -4172,10 +4292,23 @@ async function updateCustomer(request, env, id) {
     WHERE id = ?
   `).bind(name, phone, note, new Date().toISOString(), customerId).run();
 
+  await writeAudit(env, currentUser, {
+    action: 'customer.update',
+    entity: 'customer',
+    entityId: customerId,
+    details: {
+      changes: [
+        { key: 'name', from: existing.name, to: name },
+        { key: 'phone', from: existing.phone, to: phone },
+        { key: 'note', from: existing.note, to: note }
+      ].filter(change => String(change.from) !== String(change.to))
+    }
+  });
+
   return json({ ok: true, customer: { id: customerId, name, phone, note } });
 }
 
-async function deleteCustomer(env, id) {
+async function deleteCustomer(env, id, currentUser) {
   const customerId = Number(id);
 
   if (!Number.isInteger(customerId) || customerId <= 0) {
@@ -4190,13 +4323,24 @@ async function deleteCustomer(env, id) {
     return errorResponse("customer_in_use", 409);
   }
 
+  const existing = await env.DB.prepare(
+    "SELECT name, phone FROM customers WHERE id = ? LIMIT 1"
+  ).bind(customerId).first();
+
   await env.DB.prepare("DELETE FROM customers WHERE id = ?")
     .bind(customerId).run();
+
+  await writeAudit(env, currentUser, {
+    action: 'customer.delete',
+    entity: 'customer',
+    entityId: customerId,
+    details: { name: existing?.name ?? null, phone: existing?.phone ?? null }
+  });
 
   return json({ ok: true });
 }
 
-async function getCustomer(env, id) {
+async function getCustomer(env, id, options = {}) {
   const customerId = Number(id);
 
   if (!Number.isInteger(customerId) || customerId <= 0) {
@@ -4211,22 +4355,31 @@ async function getCustomer(env, id) {
 
   if (!customer) return errorResponse("not_found", 404);
 
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(String(options.from || ""))
+    ? String(options.from)
+    : null;
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(String(options.to || ""))
+    ? String(options.to)
+    : null;
+
   const [salesResult, paymentsResult, totals] = await Promise.all([
     env.DB.prepare(`
       SELECT id, invoice_no, created_at, total, paid, remaining, profit
       FROM sales
       WHERE customer_id = ?
+        AND (? IS NULL OR date(created_at) >= date(?))
+        AND (? IS NULL OR date(created_at) <= date(?))
       ORDER BY created_at DESC, id DESC
-      LIMIT 50
-    `).bind(customerId).all(),
+    `).bind(customerId, from, from, to, to).all(),
 
     env.DB.prepare(`
       SELECT id, sale_id, amount, method, note, created_at
       FROM customer_payments
       WHERE customer_id = ?
+        AND (? IS NULL OR date(created_at) >= date(?))
+        AND (? IS NULL OR date(created_at) <= date(?))
       ORDER BY created_at DESC, id DESC
-      LIMIT 50
-    `).bind(customerId).all(),
+    `).bind(customerId, from, from, to, to).all(),
 
     env.DB.prepare(`
       SELECT
@@ -4238,8 +4391,108 @@ async function getCustomer(env, id) {
     `).bind(customerId).first()
   ]);
 
+  /* الرصيد الجاري: كل فاتورة مدين بإجماليها، وكل دفعة دائن.
+     المدفوع وقت البيع بيتسجل دائن منفصل (sale_paid) عشان آخر رصيد في الكشف
+     يساوي بالظبط إجمالي المتبقي على العميل. */
+  const paidPerSaleResult = await env.DB.prepare(`
+    SELECT sale_id, COALESCE(SUM(amount), 0) AS paid
+    FROM customer_payments
+    WHERE customer_id = ?
+    GROUP BY sale_id
+  `).bind(customerId).all();
+
+  const paidPerSale = new Map();
+  for (const row of rows(paidPerSaleResult)) {
+    if (row.sale_id == null) continue;
+    paidPerSale.set(String(row.sale_id), n(row.paid));
+  }
+
+  const ledger = [];
+
+  for (const sale of rows(salesResult)) {
+    const at = String(sale.created_at || "");
+    const ref = sale.invoice_no == null ? "" : String(sale.invoice_no);
+
+    ledger.push({ at, kind: "sale", ref, debit: n(sale.total), credit: 0 });
+
+    const paidAtSale = money2(
+      n(sale.paid) - (paidPerSale.get(String(sale.id)) || 0)
+    );
+
+    if (paidAtSale > 0) {
+      ledger.push({ at, kind: "sale_paid", ref, debit: 0, credit: paidAtSale });
+    }
+  }
+
+  for (const payment of rows(paymentsResult)) {
+    ledger.push({
+      at: String(payment.created_at || ""),
+      kind: "payment",
+      ref: "",
+      debit: 0,
+      credit: n(payment.amount)
+    });
+  }
+
+  ledger.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+
+  /* رصيد افتتاحي: كل حركة قبل «من» بتتحسب عشان الكشف ما يبدأش من صفر */
+  let opening = 0;
+
+  if (from) {
+    const beforeSalesResult = await env.DB.prepare(`
+      SELECT id, total, paid
+      FROM sales
+      WHERE customer_id = ?
+        AND date(created_at) < date(?)
+    `).bind(customerId, from).all();
+
+    const beforePayments = await env.DB.prepare(`
+      SELECT COALESCE(SUM(amount), 0) AS total
+      FROM customer_payments
+      WHERE customer_id = ?
+        AND date(created_at) < date(?)
+    `).bind(customerId, from).first();
+
+    let beforeDebit = 0;
+    let beforeCredit = 0;
+
+    for (const sale of rows(beforeSalesResult)) {
+      beforeDebit = money2(beforeDebit + n(sale.total));
+
+      const paidAtSale = money2(
+        n(sale.paid) - (paidPerSale.get(String(sale.id)) || 0)
+      );
+
+      if (paidAtSale > 0) beforeCredit = money2(beforeCredit + paidAtSale);
+    }
+
+    opening = money2(beforeDebit - beforeCredit - n(beforePayments?.total));
+  }
+
+  let running = opening;
+  const ledgerRows = ledger.map(item => {
+    running = money2(running + item.debit - item.credit);
+    return { ...item, balance: running };
+  });
+
+  if (from) {
+    ledgerRows.unshift({
+      at: "",
+      kind: "opening",
+      ref: "",
+      debit: 0,
+      credit: 0,
+      balance: opening
+    });
+  }
+
   return json({
     currency: await currencyValue(env),
+    from,
+    to,
+    opening,
+    ledger: ledgerRows,
     customer: {
       id: customer.id,
       name: customer.name,
@@ -4342,21 +4595,87 @@ async function paySale(request, env, id, currentUser) {
     const newPaid = money2(oldPaid + amount);
     const newRemaining = money2(remaining - amount);
 
-    const updateResult = await env.DB.prepare(`
-      UPDATE sales
-      SET paid = ?, remaining = ?
-      WHERE id = ?
-        AND paid = ?
-        AND remaining = ?
-    `).bind(
-      newPaid,
-      newRemaining,
-      sale.id,
-      sale.paid,
-      sale.remaining
-    ).run();
+    /* الدفعة كلها في batch واحدة: تحديث الفاتورة + صف الدفعة + رصيد العميل
+       (+ حركة الدرج لو الفاتورة مش كاش أو من وردية سابقة). أي فشل = rollback. */
+    const saleFromEarlierShiftEarly = !!(
+      openShift?.opened_at &&
+      sale.created_at &&
+      String(sale.created_at) < String(openShift.opened_at)
+    );
 
-    if (updateResult.meta?.changes !== 1) {
+    const needsDrawer = method === "cash" && openShift &&
+      (String(sale.payment_method || "cash") !== "cash" || saleFromEarlierShiftEarly);
+
+    const nextPaymentRow = await env.DB.prepare(
+      "SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM customer_payments"
+    ).first();
+
+    const paymentId = Number(nextPaymentRow?.next_id || 1);
+
+    const paymentStatements = [
+      env.DB.prepare(`
+        UPDATE sales
+        SET paid = ?, remaining = ?
+        WHERE id = ?
+          AND paid = ?
+          AND remaining = ?
+      `).bind(newPaid, newRemaining, sale.id, sale.paid, sale.remaining),
+
+      env.DB.prepare(`
+        INSERT INTO customer_payments (
+          id, customer_id, sale_id, amount, method, note, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).bind(paymentId, sale.customer_id, sale.id, amount, method, note, now),
+
+      env.DB.prepare(`
+        UPDATE customers
+        SET balance = COALESCE((
+              SELECT SUM(remaining) FROM sales WHERE customer_id = ?
+            ), 0),
+            updated_at = ?
+        WHERE id = ?
+      `).bind(sale.customer_id, now, sale.customer_id)
+    ];
+
+    if (needsDrawer) {
+      paymentStatements.push(
+        env.DB.prepare(`
+          INSERT INTO drawer_movements (
+            shift_id, kind, amount, reason, reference, user_id, created_at
+          ) VALUES (?, 'cash_in', ?, ?, ?, ?, ?)
+        `).bind(
+          openShift.id,
+          money2(amount),
+          "تحصيل آجل",
+          `customer_payment:${paymentId}`,
+          currentUser?.id ?? null,
+          now
+        )
+      );
+    }
+
+    let batchResults;
+
+    try {
+      batchResults = await env.DB.batch(paymentStatements);
+    } catch (error) {
+      console.error("Misk: customer payment failed.", error);
+      return errorResponse("payment_failed", 500);
+    }
+
+    if (Number(batchResults?.[0]?.meta?.changes) !== 1) {
+      /* حد تاني عدّل الفاتورة في نفس اللحظة — بنشيل الدفعة اللي اتسجلت ونرجع */
+      try {
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM customer_payments WHERE id = ?").bind(paymentId),
+          env.DB.prepare("DELETE FROM drawer_movements WHERE reference = ?")
+            .bind(`customer_payment:${paymentId}`)
+        ]);
+      } catch (cleanupError) {
+        console.error("Misk: payment cleanup failed.", cleanupError);
+      }
+
       if (attempt === 1) {
         return errorResponse("payment_conflict", 409);
       }
@@ -4371,61 +4690,6 @@ async function paySale(request, env, id, currentUser) {
 
       continue;
     }
-
-    await env.DB.prepare(`
-      INSERT INTO customer_payments (
-        customer_id, sale_id, amount, method, note, created_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).bind(
-      sale.customer_id,
-      sale.id,
-      amount,
-      method,
-      note,
-      now
-    ).run();
-
-    // قاعدة الدرج (متسقة مع closeShift.expected_cash):
-    //   expected = فكة + حركات الدرج (cash_in − cash_out − petty)
-    //            + SUM(sales.paid) للفواتير الكاش − مرتجعات كاش.
-    //   يعني تحصيل كاش لفاتورة كاش بيظهر من sales.paid، وتحصيل كاش لفاتورة
-    //   كارت/تحويل بيظهر من حركة الدرج. مفيش تحصيل بيتحسب مرتين.
-    // تحصيل آجل كاش = فلوس دخلت الدرج فعلاً.
-    // لو الفاتورة نفسها كاش واتعملت في الوردية الحالية، التحصيل بيدخل في
-    // sales.paid واللي expected_cash بيجمعه أصلاً — فحركة درج هنا هتحسبه مرتين.
-    // بنسجّل cash_in في حالتين بس:
-    //   1) الفاتورة بغير كاش (كارت/تحويل) — sales.paid بتاعتها مش محسوب نقدي.
-    //   2) الفاتورة من وردية سابقة — sales.paid بتاعتها برّه نافذة الوردية دي.
-    const saleFromEarlierShift = !!(
-      openShift?.opened_at &&
-      sale.created_at &&
-      String(sale.created_at) < String(openShift.opened_at)
-    );
-
-    if (
-      method === "cash" &&
-      (String(sale.payment_method || "cash") !== "cash" || saleFromEarlierShift)
-    ) {
-      await env.DB.prepare(`
-        INSERT INTO drawer_movements (
-          shift_id, kind, amount, reason, reference, user_id, created_at
-        )
-        SELECT id, 'cash_in', ?, ?, ?, ?, ?
-        FROM shifts
-        WHERE status = 'open'
-        ORDER BY opened_at DESC
-        LIMIT 1
-      `).bind(
-        amount,
-        "تحصيل آجل",
-        sale.id,
-        currentUser?.id ?? null,
-        now
-      ).run();
-    }
-
-    await recalcCustomerBalance(env, sale.customer_id);
 
     const updatedCustomer = await env.DB.prepare(
       "SELECT balance FROM customers WHERE id = ?"
@@ -8904,9 +9168,7 @@ if (userActiveMatch && method === "POST") {
       /^\/api\/expenses\/\d+$/.test(pathname)
     )) ||
     (method === "POST" && /^\/api\/products\/\d+\/status$/.test(pathname)) ||
-    (method === "POST" && pathname === "/api/customers") ||
-    (method === "PUT" && /^\/api\/customers\/\d+$/.test(pathname)) ||
-    (method === "DELETE" && /^\/api\/customers\/\d+$/.test(pathname));
+    (method === "POST" && pathname === "/api/products");
 
   if (managerOnly && currentUser.role !== "manager") {
     return errorResponse("forbidden", 403);
@@ -9091,21 +9353,40 @@ if (
   }
 
   if (pathname === "/api/customers" && method === "POST") {
-    return createCustomer(request, env);
+    if (!(await canManageCustomers(env, currentUser))) {
+      return errorResponse("forbidden", 403);
+    }
+
+    return createCustomer(request, env, currentUser);
   }
 
   const customerItemMatch = pathname.match(/^\/api\/customers\/(\d+)$/);
 
   if (customerItemMatch && method === "GET") {
-    return getCustomer(env, customerItemMatch[1]);
+    if (!(await canManageCustomers(env, currentUser))) {
+      return errorResponse("forbidden", 403);
+    }
+
+    return getCustomer(env, customerItemMatch[1], {
+      from: url.searchParams.get("from"),
+      to: url.searchParams.get("to")
+    });
   }
 
   if (customerItemMatch && method === "PUT") {
-    return updateCustomer(request, env, customerItemMatch[1]);
+    if (!(await canManageCustomers(env, currentUser))) {
+      return errorResponse("forbidden", 403);
+    }
+
+    return updateCustomer(request, env, customerItemMatch[1], currentUser);
   }
 
   if (customerItemMatch && method === "DELETE") {
-    return deleteCustomer(env, customerItemMatch[1]);
+    if (!(await canManageCustomers(env, currentUser))) {
+      return errorResponse("forbidden", 403);
+    }
+
+    return deleteCustomer(env, customerItemMatch[1], currentUser);
   }
 
   const customerBlendsMatch = pathname.match(/^\/api\/customers\/(\d+)\/blends$/);
@@ -9167,6 +9448,10 @@ if (
 
   if (purchaseCancelMatch && method === "POST") {
     return cancelPurchase(request, env, currentUser, purchaseCancelMatch[1]);
+  }
+
+  if (pathname === "/api/shop-info" && method === "GET") {
+    return shopInfoResponse(env);
   }
 
   if (pathname === "/api/state" && method === "GET") {

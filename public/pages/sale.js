@@ -3180,6 +3180,38 @@ export async function mount(container, state) {
 
     data = result;
     message = '';
+
+    /* جاي من كشف العميل: «+ فاتورة جديدة» بتفتح البيع والعميل محدد */
+    let presetCustomer = '';
+
+    try {
+      presetCustomer = sessionStorage.getItem('misk_sale_customer') || '';
+      sessionStorage.removeItem('misk_sale_customer');
+    } catch {
+      presetCustomer = '';
+    }
+
+    if (presetCustomer && customers().some(
+      customer => String(customer.id) === String(presetCustomer)
+    )) {
+      customerId = String(presetCustomer);
+      savedBlends = [];
+
+      try {
+        const blendsResponse = await fetch(
+          `/api/customers/${encodeURIComponent(customerId)}/blends`
+        );
+
+        const blendsBody = await blendsResponse.json();
+
+        if (blendsResponse.ok && Array.isArray(blendsBody.blends)) {
+          savedBlends = blendsBody.blends;
+        }
+      } catch {
+        savedBlends = [];
+      }
+    }
+
     render();
 
   } catch (error) {

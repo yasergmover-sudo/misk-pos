@@ -18,6 +18,7 @@ let statementId = null;
 let statement = null;
 let statementFrom = '';
 let statementTo = '';
+let shopInfo = { shop_name: '', shop_phone: '', shop_address: '' };
 let showPayForm = false;
 let pendingDeleteId = null;
 
@@ -192,9 +193,9 @@ function renderLedgerTable() {
   }
 
   return ledger.map(row => `
-    <tr>
-      <td>${dateLabel(row.at)}</td>
-      <td>${row.kind === 'purchase' ? 'فاتورة شراء' : 'دفعة'}</td>
+    <tr class="${row.kind === 'opening' ? 'sup-ledger-opening' : ''}">
+      <td>${row.at ? dateLabel(row.at) : '—'}</td>
+      <td>${row.kind === 'purchase' ? 'فاتورة شراء' : row.kind === 'opening' ? 'رصيد افتتاحي' : 'دفعة'}</td>
       <td><bdi dir="ltr">${escapeHtml(row.ref || '—')}</bdi></td>
       <td class="num"><bdi dir="ltr">${row.debit ? money(row.debit) : '—'}</bdi></td>
       <td class="num"><bdi dir="ltr">${row.credit ? money(row.credit) : '—'}</bdi></td>
@@ -236,11 +237,26 @@ function renderStatement() {
     : '<tr><td colspan="4">مفيش مدفوعات.</td></tr>';
 
   return `
-    <section class="purchases-panel sup-statement" data-statement-panel>
+    <section class="purchases-panel sup-statement statement-print" data-statement-panel>
+      <header class="statement-print-header">
+        <h2>${escapeHtml(shopInfo.shop_name || 'مسك للعطور')}</h2>
+        <p class="statement-print-shop">
+          ${[
+            shopInfo.shop_phone ? `ت: <bdi dir="ltr">${escapeHtml(shopInfo.shop_phone)}</bdi>` : '',
+            shopInfo.shop_address ? escapeHtml(shopInfo.shop_address) : ''
+          ].filter(Boolean).join(' · ') || '—'}
+        </p>
+        <div class="statement-print-meta">
+          <span>كشف حساب مورد</span>
+          <span>المورد: <strong>${escapeHtml(supplier.name)}</strong></span>
+          <span>الفترة: ${escapeHtml(statementFrom || 'من البداية')} — ${escapeHtml(statementTo || 'لليوم')}</span>
+        </div>
+      </header>
+
       <div class="sup-statement-head">
         <h2>كشف حساب: ${escapeHtml(supplier.name)}</h2>
 
-        <div class="sup-statement-tools">
+        <div class="sup-statement-tools statement-print-tools">
           <label class="sup-date">
             <span>من</span>
             <input type="date" dir="ltr" data-statement-from value="${escapeHtml(statementFrom)}">
@@ -270,6 +286,7 @@ function renderStatement() {
         <tbody>${renderLedgerTable()}</tbody>
       </table>
 
+      <div class="no-print">
       <h3>المشتريات</h3>
       <table class="purchases-items">
         <thead>
@@ -296,6 +313,7 @@ function renderStatement() {
         </thead>
         <tbody>${paymentRows}</tbody>
       </table>
+      </div>
 
       ${canEdit ? `
         <div class="purchases-row">
@@ -316,7 +334,7 @@ function renderStatement() {
         </div>
       ` : ''}
 
-      <p class="purchases-total">الرصيد الجاري: <strong><bdi dir="ltr">${money(supplier.balance)}</bdi></strong> ${escapeHtml(currency)}</p>
+      <p class="purchases-total statement-print-footer">الرصيد الجاري: <strong><bdi dir="ltr">${money(supplier.balance)}</bdi></strong> ${escapeHtml(currency)}</p>
     </section>
   `;
 }
@@ -540,6 +558,21 @@ export async function mount(container) {
     currency = body.currency || '';
     canEdit = body.can_edit === true;
     totals = body.totals || { count: suppliers.length, outstanding: 0, top_balance: 0, with_balance: 0 };
+
+    try {
+      const shopResponse = await fetch('/api/shop-info', { credentials: 'same-origin' });
+
+      if (shopResponse.ok) {
+        const shopBody = await shopResponse.json();
+        shopInfo = {
+          shop_name: String(shopBody.shop_name || ''),
+          shop_phone: String(shopBody.shop_phone || ''),
+          shop_address: String(shopBody.shop_address || '')
+        };
+      }
+    } catch {
+      /* بيانات المحل مش حرجة — الكشف بيطبع من غيرها */
+    }
 
     render(container);
 

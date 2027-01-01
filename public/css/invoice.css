@@ -167,7 +167,9 @@ dialog.invoice-dialog::backdrop {
     background: #FFFFFF !important;
   }
 
-  body > *:not(dialog.invoice-dialog) {
+  /* قاعدة الإيصال دي كانت بتخفي كل حاجة في الطباعة في أي صفحة تانية،
+     فبتتطبق بس لما نافذة الإيصال نفسها مفتوحة */
+  body:has(dialog.invoice-dialog) > *:not(dialog.invoice-dialog) {
     display: none !important;
   }
 

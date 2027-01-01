@@ -1,0 +1,153 @@
+/* ============================================================
+   طباعة كشف الحساب — كلاس مشترك للعملاء والموردين
+   كل قاعدة هنا محصورة بحالة `:has()` — ممنوع `body *` نهائيًا،
+   عشان قاعدة عامة زي دي كانت بتخفي الإيصال وباقي التقارير.
+   ============================================================ */
+
+.statement-print-header {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+    size: A4 portrait;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  /* الهيكل: يتفتح للطباعة، وارتفاعه ما يبقاش معتمد على الشاشة
+     (100vh كان بيتحسب بارتفاع الورقة فيطلع صفحة فاضية زيادة) */
+  body:has(.statement-print) html,
+  body:has(.statement-print) body,
+  body:has(.statement-print) #app,
+  body:has(.statement-print) .app-shell,
+  body:has(.statement-print) .main-area,
+  body:has(.statement-print) .sidebar,
+  body:has(.statement-print) .topbar,
+  body:has(.statement-print) .bottom-nav,
+  body:has(.statement-print) .customers-page,
+  body:has(.statement-print) .purchases-page {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  /* كل حاجة حوالين الكشف: تتشال من التخطيط بالكامل */
+  body:has(.statement-print) .sidebar,
+  body:has(.statement-print) .topbar,
+  body:has(.statement-print) .bottom-nav,
+  body:has(.statement-print) .page-heading,
+  body:has(.statement-print) .customers-header,
+  body:has(.statement-print) .customers-message,
+  body:has(.statement-print) .customers-panel:not(.customers-detail),
+  body:has(.statement-print) .customers-cards,
+  body:has(.statement-print) .customers-table-desktop,
+  body:has(.statement-print) .purchases-panel:not(.sup-statement),
+  body:has(.statement-print) .sup-summary,
+  body:has(.statement-print) .sup-toolbar,
+  body:has(.statement-print) .no-print,
+  body:has(.statement-print) .statement-print-tools,
+  body:has(.statement-print) .customers-statement-tools,
+  body:has(.statement-print) .sup-statement-head,
+  body:has(.statement-print) .customers-detail-head,
+  body:has(.statement-print) button {
+    display: none !important;
+  }
+
+  /* الكشف نفسه */
+  body:has(.statement-print) .statement-print {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+  }
+
+  body:has(.statement-print) .statement-print-header {
+    display: block !important;
+    margin: 0 0 10px !important;
+    padding: 0 0 8px !important;
+    border-bottom: 1.5px solid #000 !important;
+  }
+
+  body:has(.statement-print) .statement-print-header h2 {
+    margin: 0 0 2px !important;
+    font-size: 16px !important;
+    color: #000 !important;
+  }
+
+  body:has(.statement-print) .statement-print-header .statement-print-shop {
+    margin: 0 0 6px !important;
+    font-size: 11px !important;
+    color: #000 !important;
+  }
+
+  body:has(.statement-print) .statement-print-header .statement-print-meta {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 4px 18px !important;
+    font-size: 12px !important;
+    color: #000 !important;
+  }
+
+  body:has(.statement-print) .statement-print h2,
+  body:has(.statement-print) .statement-print h3 {
+    color: #000 !important;
+    margin: 10px 0 4px !important;
+    font-size: 13px !important;
+  }
+
+  body:has(.statement-print) .statement-print table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 11px !important;
+  }
+
+  body:has(.statement-print) .statement-print thead {
+    display: table-header-group !important;
+  }
+
+  body:has(.statement-print) .statement-print tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  body:has(.statement-print) .statement-print th,
+  body:has(.statement-print) .statement-print td {
+    border: 1px solid #888 !important;
+    padding: 3px 5px !important;
+    color: #000 !important;
+    background: #fff !important;
+    text-align: start !important;
+  }
+
+  body:has(.statement-print) .statement-print th {
+    background: #eee !important;
+    font-weight: 700 !important;
+  }
+
+  body:has(.statement-print) .statement-print .customers-table-wrap {
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  body:has(.statement-print) .statement-print-footer {
+    display: block !important;
+    margin-top: 10px !important;
+    font-size: 12px !important;
+    color: #000 !important;
+  }
+
+  body:has(.statement-print) .statement-print-footer strong {
+    font-size: 13px !important;
+  }
+}

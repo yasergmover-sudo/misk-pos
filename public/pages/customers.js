@@ -4,6 +4,7 @@ import { noun } from '/js/plural.js';
 'use strict';
 
 import { parseNum } from '../js/number-input.js';
+import { navigate } from '../js/router.js';
 import { headline, quantity as quantityText, digits } from '../js/money.js';
 
 let mountedContainer = null;
@@ -17,6 +18,10 @@ let editingId = null;
 let form = { name: '', phone: '', note: '' };
 let detail = null;
 let detailBlends = [];
+let dateFrom = '';
+let dateTo = '';
+let deleteTarget = null;
+let shopInfo = { shop_name: '', shop_phone: '', shop_address: '' };
 let payForm = {
   saleId: '',
   amount: '',
@@ -27,7 +32,6 @@ let message = '';
 let messageType = 'error';
 let busy = false;
 
-const STYLE_ID = 'misk-customers-page-style';
 
 const ERROR_LABELS = {
   invalid_name: 'اكتب اسم العميل.',
@@ -36,7 +40,11 @@ const ERROR_LABELS = {
   customer_in_use: 'مش ممكن تحذف عميل عليه فواتير. سيب العميل.',
   no_customer: 'الفاتورة دي مش مربوطة بعميل.',
   not_found: 'العميل أو الفاتورة مش موجودة.',
-  invalid_request: 'البيانات غير صحيحة.'
+  invalid_request: 'البيانات غير صحيحة.',
+  invalid_phone: 'رقم التليفون غير صحيح. اكتب ٧ إلى ١٥ رقم، ويسمح بمسافات و + في الأول.',
+  duplicate_customer: 'في عميل تاني بنفس الاسم والتليفون.',
+  payment_failed: 'الدفعة ما اتسجلتش — العملية اترجعت بالكامل. جرّب تاني.',
+  forbidden: 'مالكش صلاحية على العملاء.'
 };
 
 function escapeHtml(value) {
@@ -157,14 +165,26 @@ async function load() {
   totalOutstanding = Number(data.total_outstanding) || 0;
 }
 
-async function loadDetail(id) {
-  const data = await api(`/api/customers/${id}`);
+async function loadDetail(id, options = {}) {
+  const params = new URLSearchParams();
+
+  if (dateFrom) params.set('from', dateFrom);
+  if (dateTo) params.set('to', dateTo);
+
+  const query = params.toString();
+  const data = await api(`/api/customers/${id}${query ? `?${query}` : ''}`);
 
   detail = {
     ...data,
     sales: Array.isArray(data.sales) ? data.sales : [],
-    payments: Array.isArray(data.payments) ? data.payments : []
+    payments: Array.isArray(data.payments) ? data.payments : [],
+    ledger: Array.isArray(data.ledger) ? data.ledger : []
   };
+
+  if (!options.keepDates) {
+    dateFrom = String(data.from || '');
+    dateTo = String(data.to || '');
+  }
 
   currency = data.currency || currency;
 
@@ -187,581 +207,6 @@ async function loadDetail(id) {
   }
 }
 
-function injectStyles() {
-  if (document.getElementById(STYLE_ID)) return;
-
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-
-  style.textContent = `
-    .customers-page {
-      direction: rtl;
-      width: 100%;
-      min-width: 0;
-      color: var(--text-primary, inherit);
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-      padding: 4px 0 28px;
-    }
-
-    .customers-page *,
-    .customers-page *::before,
-    .customers-page *::after {
-      box-sizing: border-box;
-    }
-
-    .customers-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 14px;
-    }
-
-    .customers-header h1 {
-      margin: 0;
-      font-size: 22px;
-      font-weight: 800;
-    }
-
-    /* [البند ١١] هيدر العملاء سطر واحد: العنوان + العدد + الزرار */
-    .customers-header {
-      flex-wrap: nowrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 14px;
-      margin-bottom: 16px;
-    }
-
-    .customers-header-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex: 0 0 auto;
-      min-width: 0;
-    }
-
-    .customers-header-actions .customers-search {
-      width: 260px;
-      max-width: 38vw;
-      margin: 0;
-    }
-
-    @media (max-width: 600px) {
-      .customers-header-actions {
-        width: 100%;
-      }
-
-      .customers-header-actions .customers-search {
-        width: 100%;
-        max-width: none;
-      }
-    }
-
-    .customers-header-title {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 0;
-      flex: 1 1 auto;
-    }
-
-    .customers-header-heading {
-      margin: 0;
-      font-size: 22px;
-      font-weight: 800;
-    }
-
-    .customers-header-subtitle {
-      margin: 0;
-      font-size: 13px;
-      color: var(--text-secondary, #777);
-    }
-
-    /* الشِل ما يرسمش هيدر مكرر فوق هيدر الشاشة */
-    .page-container:has(.customers-page) .page-head,
-    .page-container:has(.customers-page) .page-heading {
-      display: none;
-    }
-
-    @media (max-width: 600px) {
-      .customers-header {
-        flex-wrap: wrap;
-      }
-    }
-
-    .customers-header p {
-      margin: 6px 0 0;
-      font-size: 13px;
-      color: var(--text-secondary, #777);
-    }
-
-    .customers-panel {
-      min-width: 0;
-      padding: 18px;
-      border: 1px solid var(--border, #e5e5e5);
-      border-radius: 14px;
-      background: var(--surface, #fff);
-    }
-
-    .customers-btn {
-      min-height: 40px;
-      padding: 9px 15px;
-      border: 1px solid var(--border, #ddd);
-      border-radius: 9px;
-      background: var(--surface, #fff);
-      color: var(--text-primary, inherit);
-      font: inherit;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-
-    .customers-btn:disabled {
-      opacity: .55;
-      cursor: not-allowed;
-    }
-
-    .customers-btn-primary {
-      color: #fff;
-      background: var(--primary, #75551b);
-      border-color: var(--primary, #75551b);
-    }
-
-    .customers-btn-pay {
-      border-color: #1f7a4d;
-      background: #e7f5ee;
-      color: #17603b;
-      font-weight: 800;
-    }
-
-    .customers-btn-pay:hover:not(:disabled) {
-      background: #d3eddf;
-    }
-
-    .customers-btn-pay:disabled,
-    .customers-btn-pay[aria-disabled="true"] {
-      border-color: var(--border, #d9dde3);
-      background: var(--surface-2, #f4f2ed);
-      color: var(--text-muted, #9a9384);
-      cursor: not-allowed;
-    }
-
-    .customers-btn-danger {
-      color: var(--danger, #c43d3d);
-      border-color: var(--danger, #c43d3d);
-    }
-
-    .customers-btn-ghost {
-      background: transparent;
-    }
-
-    .customers-search {
-      display: block;
-      width: 100%;
-      min-height: 43px;
-      padding: 10px 13px;
-      border: 1px solid var(--border, #ddd);
-      border-radius: 9px;
-      background: var(--surface, #fff);
-      color: inherit;
-      font: inherit;
-      font-size: 14px;
-      margin-bottom: 16px;
-    }
-
-    .customers-search:focus,
-    .customers-field input:focus,
-    .customers-field select:focus {
-      outline: 2px solid var(--primary, #75551b);
-      outline-offset: 2px;
-    }
-
-    .customers-table-wrap {
-      width: 100%;
-      overflow-x: auto;
-      overflow-y: hidden;
-    }
-
-    .customers-table {
-      width: 100%;
-      border-collapse: collapse;
-      text-align: right;
-      font-size: 13px;
-    }
-
-    .customers-table th {
-      padding: 13px 11px;
-      background: var(--surface-secondary, #f7f6f3);
-      color: var(--text-secondary, #777);
-      font-weight: 700;
-      white-space: nowrap;
-    }
-
-    .customers-table td {
-      padding: 13px 11px;
-      border-bottom: 1px solid var(--border, #eee);
-      vertical-align: middle;
-    }
-
-    .customers-table tbody tr:last-child td {
-      border-bottom: 0;
-    }
-
-    .customers-table .negative {
-      color: var(--danger, #c43d3d);
-      font-weight: 800;
-    }
-
-    .customers-name {
-      font-weight: 800;
-    }
-
-    .customers-muted {
-      display: block;
-      margin-top: 4px;
-      color: var(--text-secondary, #888);
-      font-size: 11px;
-    }
-
-    .customers-actions {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .customers-actions .customers-btn {
-      min-height: 34px;
-      padding: 6px 10px;
-      font-size: 12px;
-    }
-
-    .customers-cards {
-      display: none;
-    }
-
-    .customers-card {
-      padding: 14px;
-      border: 1px solid var(--border, #e5e5e5);
-      border-radius: 12px;
-      background: var(--surface, #fff);
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .customers-card + .customers-card {
-      margin-top: 10px;
-    }
-
-    .customers-card-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 10px;
-    }
-
-    .customers-card-name {
-      font-size: 15px;
-      font-weight: 800;
-    }
-
-    .customers-card-balance {
-      text-align: left;
-      flex-shrink: 0;
-    }
-
-    .customers-card-balance strong {
-      display: block;
-      margin-top: 4px;
-      font-size: 15px;
-    }
-
-    .customers-card-meta {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 9px;
-      font-size: 12px;
-    }
-
-    .customers-card-meta span {
-      color: var(--text-secondary, #888);
-    }
-
-    .customers-card-meta strong {
-      display: block;
-      margin-top: 3px;
-      overflow-wrap: anywhere;
-    }
-
-    .customers-card .customers-actions > button {
-      flex: 1;
-    }
-
-    .customers-note {
-      margin: 12px 0;
-      color: var(--text-secondary, #888);
-      font-size: 13px;
-      line-height: 1.8;
-    }
-
-    .customers-message {
-      padding: 12px 14px;
-      border-radius: 9px;
-      font-size: 13px;
-      line-height: 1.7;
-    }
-
-    .customers-message.error {
-      background: var(--danger-bg, #fff0f0);
-      color: var(--danger, #b52e2e);
-    }
-
-    .customers-message.success {
-      background: var(--success-bg, #eef9f0);
-      color: var(--success, #24743a);
-    }
-
-    .customers-modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 1000;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      background: rgba(0,0,0,.48);
-    }
-
-    .customers-modal {
-      width: min(540px, 100%);
-      max-height: 90dvh;
-      overflow-y: auto;
-      padding: 22px;
-      border-radius: 15px;
-      background: var(--surface, #fff);
-      color: var(--text-primary, inherit);
-      box-shadow: 0 15px 55px rgba(0,0,0,.2);
-    }
-
-    .customers-modal h2 {
-      margin: 0 0 18px;
-      font-size: 19px;
-    }
-
-    .customers-modal-footer {
-      display: flex;
-      justify-content: flex-start;
-      flex-wrap: wrap;
-      gap: 9px;
-      margin-top: 18px;
-    }
-
-    .customers-row {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 13px;
-    }
-
-    .customers-field {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      min-width: 0;
-    }
-
-    .customers-field-full {
-      grid-column: 1 / -1;
-    }
-
-    .customers-field > span {
-      font-size: 12px;
-      font-weight: 700;
-    }
-
-    .customers-field input,
-    .customers-field select {
-      width: 100%;
-      min-height: 42px;
-      padding: 9px 11px;
-      border: 1px solid var(--border, #ddd);
-      border-radius: 8px;
-      background: var(--surface, #fff);
-      color: inherit;
-      font: inherit;
-      font-size: 13px;
-    }
-
-    .customers-detail {
-      display: flex;
-      flex-direction: column;
-      gap: 17px;
-    }
-
-    .customers-detail-head {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 13px;
-    }
-
-    .customers-detail-head h2 {
-      margin: 0;
-      font-size: 19px;
-    }
-
-    .customers-detail-head p {
-      margin: 6px 0 0;
-      color: var(--text-secondary, #888);
-      font-size: 12px;
-    }
-
-    .customers-detail-balance {
-      text-align: left;
-    }
-
-    .customers-detail-balance span {
-      color: var(--text-secondary, #888);
-      font-size: 12px;
-    }
-
-    .customers-detail-balance strong {
-      display: block;
-      margin-top: 4px;
-      font-size: 18px;
-    }
-
-    .customers-detail-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 20px;
-    }
-
-    .customers-detail-grid h3,
-    .customers-payment h3 {
-      margin: 0 0 12px;
-      font-size: 15px;
-    }
-
-    .customers-payment {
-      padding: 15px;
-      border: 1px solid var(--border, #e5e5e5);
-      border-radius: 11px;
-    }
-
-    .customers-payment-form {
-      display: grid;
-      grid-template-columns: 1.5fr 1fr 1fr;
-      gap: 10px;
-      align-items: end;
-    }
-
-    .customers-payment-form .customers-field:first-child {
-      grid-column: 1 / -1;
-    }
-
-    .customers-payment-form .customers-field:last-of-type {
-      grid-column: 1 / -1;
-    }
-
-    .customers-payment-form button {
-      grid-column: 1 / -1;
-    }
-
-    .customers-loading,
-    .customers-error {
-      padding: 30px;
-      text-align: center;
-      color: var(--text-secondary, #888);
-    }
-
-    @media (max-width: 700px) {
-      .customers-page {
-        gap: 13px;
-      }
-
-      .customers-header h1 {
-        font-size: 19px;
-      }
-
-      .customers-panel {
-        padding: 13px;
-      }
-
-      .customers-table-desktop {
-        display: none;
-      }
-
-      .customers-cards {
-        display: block;
-      }
-
-      .customers-row {
-        grid-template-columns: 1fr;
-      }
-
-      .customers-field-full {
-        grid-column: auto;
-      }
-
-      .customers-detail-head {
-        align-items: flex-start;
-      }
-
-      .customers-payment-form {
-        grid-template-columns: 1fr 1fr;
-      }
-
-      .customers-payment-form .customers-field:first-child,
-      .customers-payment-form .customers-field:last-of-type,
-      .customers-payment-form button {
-        grid-column: 1 / -1;
-      }
-
-      .customers-modal {
-        padding: 17px;
-      }
-    }
-
-    @media (max-width: 390px) {
-      .customers-header {
-        align-items: stretch;
-      }
-
-      .customers-header > button {
-        width: 100%;
-      }
-
-      .customers-card-meta {
-        grid-template-columns: 1fr;
-      }
-
-      .customers-actions {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-      }
-
-      .customers-actions > button:first-child {
-        grid-column: 1 / -1;
-      }
-
-      .customers-payment-form {
-        grid-template-columns: 1fr;
-      }
-
-      .customers-payment-form .customers-field,
-      .customers-payment-form button {
-        grid-column: 1 / -1;
-      }
-    }
-  `;
-
-  document.head.appendChild(style);
-}
 
 function renderCustomerRow(customer) {
   const balance = Number(customer.balance) || 0;
@@ -909,37 +354,74 @@ function paymentRows() {
   });
 }
 
-function renderStatement() {
-  const rows = paymentRows();
+const LEDGER_LABELS = {
+  opening: 'رصيد افتتاحي',
+  sale: 'فاتورة',
+  sale_paid: 'مدفوع مع الفاتورة',
+  payment: 'دفعة'
+};
 
-  if (!rows.length) {
-    return '<p class="customers-note">مفيش دفعات مسجلة.</p>';
+function renderStatement() {
+  const ledger = Array.isArray(detail?.ledger) ? detail.ledger : [];
+
+  if (!ledger.length) {
+    return '<p class="customers-note">مفيش حركات في الفترة دي.</p>';
   }
 
   return `
     <div class="customers-table-wrap">
-      <table class="customers-table">
+      <table class="customers-table customers-ledger">
         <thead>
           <tr>
             <th>التاريخ</th>
-            <th>الفاتورة</th>
-            <th>المبلغ المسدد</th>
-            <th>الملاحظة</th>
-            <th>المتبقي بعد العملية</th>
+            <th>النوع</th>
+            <th>المرجع</th>
+            <th>مدين</th>
+            <th>دائن</th>
+            <th>الرصيد</th>
           </tr>
         </thead>
         <tbody>
-          ${rows.map(({ payment, sale, remainingAfter }) => `
-            <tr>
-              <td>${dateHtml(payment.at)}</td>
-              <td>${escapeHtml(invoiceLabel(sale))}</td>
-              <td>${moneyText(payment.amount)}</td>
-              <td>${escapeHtml(payment.note || '—')}</td>
-              <td>${moneyText(remainingAfter)}</td>
+          ${ledger.map(row => `
+            <tr class="${row.kind === 'opening' ? 'customers-ledger-opening' : ''}">
+              <td>${row.at ? dateHtml(row.at) : '—'}</td>
+              <td>${escapeHtml(LEDGER_LABELS[row.kind] || row.kind || '—')}</td>
+              <td>${row.ref ? `<bdi dir="ltr">${escapeHtml(row.ref)}</bdi>` : '—'}</td>
+              <td>${Number(row.debit) ? moneyText(row.debit) : '—'}</td>
+              <td>${Number(row.credit) ? moneyText(row.credit) : '—'}</td>
+              <td>${moneyText(row.balance)}</td>
             </tr>
           `).join('')}
         </tbody>
       </table>
+    </div>
+  `;
+}
+
+function renderStatementTools() {
+  return `
+    <div class="customers-statement-tools statement-print-tools">
+      <label class="customers-field customers-field-date">
+        <span>من</span>
+        <input type="date" dir="ltr" data-detail-from value="${escapeHtml(dateFrom)}">
+      </label>
+
+      <label class="customers-field customers-field-date">
+        <span>إلى</span>
+        <input type="date" dir="ltr" data-detail-to value="${escapeHtml(dateTo)}">
+      </label>
+
+      <button type="button" class="customers-btn customers-btn-ghost" data-detail-reset>
+        كل الفترة
+      </button>
+
+      <button type="button" class="customers-btn customers-btn-ghost" data-detail-print>
+        طباعة
+      </button>
+
+      <button type="button" class="customers-btn customers-btn-primary" data-new-invoice>
+        + فاتورة جديدة
+      </button>
     </div>
   `;
 }
@@ -1137,8 +619,23 @@ function renderDetail() {
   const balance = Number(totals.outstanding) || 0;
 
   return `
-    <section class="customers-panel customers-detail">
-      <header class="customers-detail-head">
+    <section class="customers-panel customers-detail statement-print" data-detail-panel>
+      <header class="statement-print-header">
+        <h2>${escapeHtml(shopInfo.shop_name || 'مسك للعطور')}</h2>
+        <p class="statement-print-shop">
+          ${[
+            shopInfo.shop_phone ? `ت: <bdi dir="ltr">${escapeHtml(shopInfo.shop_phone)}</bdi>` : '',
+            shopInfo.shop_address ? escapeHtml(shopInfo.shop_address) : ''
+          ].filter(Boolean).join(' · ') || '—'}
+        </p>
+        <div class="statement-print-meta">
+          <span>كشف حساب عميل</span>
+          <span>العميل: <strong>${escapeHtml(customer.name)}</strong></span>
+          <span>الفترة: ${escapeHtml(dateFrom || 'من البداية')} — ${escapeHtml(dateTo || 'لليوم')}</span>
+        </div>
+      </header>
+
+      <header class="customers-detail-head no-print">
         <div>
           <h2>كشف حساب: ${escapeHtml(customer.name)}</h2>
           <p>
@@ -1162,19 +659,30 @@ function renderDetail() {
           data-close-detail>إغلاق</button>
       </header>
 
-      ${renderPaymentForm()}
+      ${renderStatementTools()}
 
-      ${renderBlends()}
+      <div class="no-print">
+        ${renderPaymentForm()}
+      </div>
 
-      <div>
+      <div class="no-print">
+        ${renderBlends()}
+      </div>
+
+      <div class="no-print">
         <h3>الفواتير</h3>
         ${renderSales()}
       </div>
 
       <div>
-        <h3>كشف الحساب</h3>
+        <h3>الحركة والرصيد الجاري</h3>
         ${renderStatement()}
       </div>
+
+      <p class="statement-print-footer">
+        الرصيد النهائي:
+        <strong class="${balance > 0 ? 'negative' : ''}">${moneyText(balance)}</strong>
+      </p>
     </section>
   `;
 }
@@ -1328,6 +836,7 @@ function render() {
       </section>
 
       ${renderModal()}
+      ${renderDeleteModal()}
     </section>
   `;
 }
@@ -1426,20 +935,73 @@ async function saveCustomer() {
   }
 }
 
-async function removeCustomer(id) {
-  if (!window.confirm('متأكد إنك عايز تحذف العميل؟')) return;
+function renderDeleteModal() {
+  if (!deleteTarget) return '';
+
+  return `
+    <div class="customers-modal-backdrop" data-delete-backdrop>
+      <section class="customers-modal customers-delete-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="customers-delete-title">
+
+        <h2 id="customers-delete-title">حذف عميل</h2>
+
+        <p class="customers-delete-text">
+          متأكد إنك عايز تحذف
+          <strong>${escapeHtml(deleteTarget.name)}</strong>؟
+          الحذف ما ينفعش يترجع.
+        </p>
+
+        <div class="customers-modal-footer">
+          <button type="button"
+            class="customers-btn customers-btn-danger"
+            data-confirm-delete
+            ${busy ? 'disabled' : ''}>
+            احذف
+          </button>
+
+          <button type="button"
+            class="customers-btn"
+            data-cancel-delete
+            ${busy ? 'disabled' : ''}>
+            إلغاء
+          </button>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function askDeleteCustomer(id) {
+  const customer = customers.find(
+    item => String(item.id) === String(id)
+  );
+
+  if (!customer) return;
+
+  deleteTarget = { id: customer.id, name: customer.name };
+  render();
+}
+
+async function confirmDeleteCustomer() {
+  const target = deleteTarget;
+
+  if (!target) return;
 
   busy = true;
   render();
 
   try {
-    await api(`/api/customers/${id}`, {
+    await api(`/api/customers/${target.id}`, {
       method: 'DELETE'
     });
 
-    if (String(detail?.customer?.id) === String(id)) {
+    if (String(detail?.customer?.id) === String(target.id)) {
       detail = null;
     }
+
+    deleteTarget = null;
 
     await load();
 
@@ -1453,6 +1015,8 @@ async function removeCustomer(id) {
 }
 
 async function openDetail(id) {
+  dateFrom = '';
+  dateTo = '';
   busy = true;
   message = '';
   render();
@@ -1838,7 +1402,54 @@ function handleClick(event) {
   const remove = target.closest('[data-delete]');
 
   if (remove) {
-    removeCustomer(Number(remove.dataset.delete));
+    askDeleteCustomer(Number(remove.dataset.delete));
+    return;
+  }
+
+  if (target.closest('[data-confirm-delete]')) {
+    if (!busy) confirmDeleteCustomer();
+    return;
+  }
+
+  if (target.closest('[data-cancel-delete]') ||
+      (target.hasAttribute && target.hasAttribute('data-delete-backdrop'))) {
+    if (!busy) {
+      deleteTarget = null;
+      render();
+    }
+    return;
+  }
+
+  if (target.closest('[data-detail-print]')) {
+    window.print();
+    return;
+  }
+
+  if (target.closest('[data-new-invoice]')) {
+    const customerId = detail?.customer?.id;
+
+    if (customerId != null) {
+      try {
+        sessionStorage.setItem('misk_sale_customer', String(customerId));
+      } catch {
+        /* التخزين المحلي مش متاح — البيع هيفتح من غير تحديد العميل */
+      }
+    }
+
+    navigate('sale');
+    return;
+  }
+
+  if (target.closest('[data-detail-reset]')) {
+    const customerId = detail?.customer?.id;
+
+    dateFrom = '';
+    dateTo = '';
+
+    if (customerId != null) {
+      openDetail(customerId);
+    }
+
     return;
   }
 
@@ -1893,8 +1504,34 @@ function handleInput(event) {
   }
 }
 
-function handleChange(event) {
-  const field = event.target.dataset.payField;
+async function handleChange(event) {
+  const target = event.target;
+
+  if (target.hasAttribute('data-detail-from') ||
+      target.hasAttribute('data-detail-to')) {
+    const customerId = detail?.customer?.id;
+
+    dateFrom = mountedContainer?.querySelector('[data-detail-from]')?.value || '';
+    dateTo = mountedContainer?.querySelector('[data-detail-to]')?.value || '';
+
+    if (customerId == null) return;
+
+    busy = true;
+    render();
+
+    try {
+      await loadDetail(customerId, { keepDates: true });
+    } catch (error) {
+      setMessage(showError(error, 'تعذّر تحميل الكشف'));
+    } finally {
+      busy = false;
+      render();
+    }
+
+    return;
+  }
+
+  const field = target.dataset.payField;
 
   if (field) {
     payForm[field] = event.target.value;
@@ -1933,10 +1570,12 @@ export async function mount(container) {
   formOpen = false;
   editingId = null;
   detail = null;
+  dateFrom = '';
+  dateTo = '';
+  deleteTarget = null;
   message = '';
   busy = false;
 
-  injectStyles();
 
   container.innerHTML = `
     <div class="customers-loading">
@@ -1951,6 +1590,18 @@ export async function mount(container) {
 
   try {
     await load();
+
+    try {
+      const shopResponse = await api('/api/shop-info');
+
+      shopInfo = {
+        shop_name: String(shopResponse.shop_name || ''),
+        shop_phone: String(shopResponse.shop_phone || ''),
+        shop_address: String(shopResponse.shop_address || '')
+      };
+    } catch {
+      /* بيانات المحل مش حرجة — الكشف بيطبع من غيرها */
+    }
 
     if (!mountedContainer || requestController.signal.aborted) return;
 

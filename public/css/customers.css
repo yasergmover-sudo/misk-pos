@@ -559,3 +559,650 @@ Download
     gap: 8px;
   }
 }
+    .customers-page {
+      direction: rtl;
+      width: 100%;
+      min-width: 0;
+      color: var(--text-primary, inherit);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding: 4px 0 28px;
+    }
+
+    .customers-page *,
+    .customers-page *::before,
+    .customers-page *::after {
+      box-sizing: border-box;
+    }
+
+    .customers-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .customers-header h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 800;
+    }
+
+    /* [البند ١١] هيدر العملاء سطر واحد: العنوان + العدد + الزرار */
+    .customers-header {
+      flex-wrap: nowrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .customers-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 0 0 auto;
+      min-width: 0;
+    }
+
+    .customers-header-actions .customers-search {
+      width: 260px;
+      max-width: 38vw;
+      margin: 0;
+    }
+
+    @media (max-width: 600px) {
+      .customers-header-actions {
+        width: 100%;
+      }
+
+      .customers-header-actions .customers-search {
+        width: 100%;
+        max-width: none;
+      }
+    }
+
+    .customers-header-title {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .customers-header-heading {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 800;
+    }
+
+    .customers-header-subtitle {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-secondary, #777);
+    }
+
+    /* الشِل ما يرسمش هيدر مكرر فوق هيدر الشاشة */
+    .page-container:has(.customers-page) .page-head,
+    .page-container:has(.customers-page) .page-heading {
+      display: none;
+    }
+
+    @media (max-width: 600px) {
+      .customers-header {
+        flex-wrap: wrap;
+      }
+    }
+
+    .customers-header p {
+      margin: 6px 0 0;
+      font-size: 13px;
+      color: var(--text-secondary, #777);
+    }
+
+    .customers-panel {
+      min-width: 0;
+      padding: 18px;
+      border: 1px solid var(--border, #e5e5e5);
+      border-radius: 14px;
+      background: var(--surface, #fff);
+    }
+
+    .customers-btn {
+      min-height: 40px;
+      padding: 9px 15px;
+      border: 1px solid var(--border, #ddd);
+      border-radius: 9px;
+      background: var(--surface, #fff);
+      color: var(--text-primary, inherit);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .customers-btn:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+    }
+
+    .customers-btn-primary {
+      color: #fff;
+      background: var(--primary, #75551b);
+      border-color: var(--primary, #75551b);
+    }
+
+    .customers-btn-pay {
+      border-color: #1f7a4d;
+      background: #e7f5ee;
+      color: #17603b;
+      font-weight: 800;
+    }
+
+    .customers-btn-pay:hover:not(:disabled) {
+      background: #d3eddf;
+    }
+
+    .customers-btn-pay:disabled,
+    .customers-btn-pay[aria-disabled="true"] {
+      border-color: var(--border, #d9dde3);
+      background: var(--surface-2, #f4f2ed);
+      color: var(--text-muted, #9a9384);
+      cursor: not-allowed;
+    }
+
+    .customers-btn-danger {
+      color: var(--danger, #c43d3d);
+      border-color: var(--danger, #c43d3d);
+    }
+
+    .customers-btn-ghost {
+      background: transparent;
+    }
+
+    .customers-search {
+      display: block;
+      width: 100%;
+      min-height: 43px;
+      padding: 10px 13px;
+      border: 1px solid var(--border, #ddd);
+      border-radius: 9px;
+      background: var(--surface, #fff);
+      color: inherit;
+      font: inherit;
+      font-size: 14px;
+      margin-bottom: 16px;
+    }
+
+    .customers-search:focus,
+    .customers-field input:focus,
+    .customers-field select:focus {
+      outline: 2px solid var(--primary, #75551b);
+      outline-offset: 2px;
+    }
+
+    .customers-table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+
+    .customers-table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: right;
+      font-size: 13px;
+    }
+
+    .customers-table th {
+      padding: 13px 11px;
+      background: var(--surface-secondary, #f7f6f3);
+      color: var(--text-secondary, #777);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .customers-table td {
+      padding: 13px 11px;
+      border-bottom: 1px solid var(--border, #eee);
+      vertical-align: middle;
+    }
+
+    .customers-table tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .customers-table .negative {
+      color: var(--danger, #c43d3d);
+      font-weight: 800;
+    }
+
+    .customers-name {
+      font-weight: 800;
+    }
+
+    .customers-muted {
+      display: block;
+      margin-top: 4px;
+      color: var(--text-secondary, #888);
+      font-size: 11px;
+    }
+
+    .customers-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .customers-actions .customers-btn {
+      min-height: 34px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
+    .customers-cards {
+      display: none;
+    }
+
+    .customers-card {
+      padding: 14px;
+      border: 1px solid var(--border, #e5e5e5);
+      border-radius: 12px;
+      background: var(--surface, #fff);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .customers-card + .customers-card {
+      margin-top: 10px;
+    }
+
+    .customers-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .customers-card-name {
+      font-size: 15px;
+      font-weight: 800;
+    }
+
+    .customers-card-balance {
+      text-align: left;
+      flex-shrink: 0;
+    }
+
+    .customers-card-balance strong {
+      display: block;
+      margin-top: 4px;
+      font-size: 15px;
+    }
+
+    .customers-card-meta {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+      font-size: 12px;
+    }
+
+    .customers-card-meta span {
+      color: var(--text-secondary, #888);
+    }
+
+    .customers-card-meta strong {
+      display: block;
+      margin-top: 3px;
+      overflow-wrap: anywhere;
+    }
+
+    .customers-card .customers-actions > button {
+      flex: 1;
+    }
+
+    .customers-note {
+      margin: 12px 0;
+      color: var(--text-secondary, #888);
+      font-size: 13px;
+      line-height: 1.8;
+    }
+
+    .customers-message {
+      padding: 12px 14px;
+      border-radius: 9px;
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    .customers-message.error {
+      background: var(--danger-bg, #fff0f0);
+      color: var(--danger, #b52e2e);
+    }
+
+    .customers-message.success {
+      background: var(--success-bg, #eef9f0);
+      color: var(--success, #24743a);
+    }
+
+    .customers-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(0,0,0,.48);
+    }
+
+    .customers-modal {
+      width: min(540px, 100%);
+      max-height: 90dvh;
+      overflow-y: auto;
+      padding: 22px;
+      border-radius: 15px;
+      background: var(--surface, #fff);
+      color: var(--text-primary, inherit);
+      box-shadow: 0 15px 55px rgba(0,0,0,.2);
+    }
+
+    .customers-modal h2 {
+      margin: 0 0 18px;
+      font-size: 19px;
+    }
+
+    .customers-modal-footer {
+      display: flex;
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      gap: 9px;
+      margin-top: 18px;
+    }
+
+    .customers-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 13px;
+    }
+
+    .customers-field {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .customers-field-full {
+      grid-column: 1 / -1;
+    }
+
+    .customers-field > span {
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .customers-field input,
+    .customers-field select {
+      width: 100%;
+      min-height: 42px;
+      padding: 9px 11px;
+      border: 1px solid var(--border, #ddd);
+      border-radius: 8px;
+      background: var(--surface, #fff);
+      color: inherit;
+      font: inherit;
+      font-size: 13px;
+    }
+
+    .customers-detail {
+      display: flex;
+      flex-direction: column;
+      gap: 17px;
+    }
+
+    .customers-detail-head {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 13px;
+    }
+
+    .customers-detail-head h2 {
+      margin: 0;
+      font-size: 19px;
+    }
+
+    .customers-detail-head p {
+      margin: 6px 0 0;
+      color: var(--text-secondary, #888);
+      font-size: 12px;
+    }
+
+    .customers-detail-balance {
+      text-align: left;
+    }
+
+    .customers-detail-balance span {
+      color: var(--text-secondary, #888);
+      font-size: 12px;
+    }
+
+    .customers-detail-balance strong {
+      display: block;
+      margin-top: 4px;
+      font-size: 18px;
+    }
+
+    .customers-detail-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+
+    .customers-detail-grid h3,
+    .customers-payment h3 {
+      margin: 0 0 12px;
+      font-size: 15px;
+    }
+
+    .customers-payment {
+      padding: 15px;
+      border: 1px solid var(--border, #e5e5e5);
+      border-radius: 11px;
+    }
+
+    .customers-payment-form {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr 1fr;
+      gap: 10px;
+      align-items: end;
+    }
+
+    .customers-payment-form .customers-field:first-child {
+      grid-column: 1 / -1;
+    }
+
+    .customers-payment-form .customers-field:last-of-type {
+      grid-column: 1 / -1;
+    }
+
+    .customers-payment-form button {
+      grid-column: 1 / -1;
+    }
+
+    .customers-loading,
+    .customers-error {
+      padding: 30px;
+      text-align: center;
+      color: var(--text-secondary, #888);
+    }
+
+    @media (max-width: 700px) {
+      .customers-page {
+        gap: 13px;
+      }
+
+      .customers-header h1 {
+        font-size: 19px;
+      }
+
+      .customers-panel {
+        padding: 13px;
+      }
+
+      .customers-table-desktop {
+        display: none;
+      }
+
+      .customers-cards {
+        display: block;
+      }
+
+      .customers-row {
+        grid-template-columns: 1fr;
+      }
+
+      .customers-field-full {
+        grid-column: auto;
+      }
+
+      .customers-detail-head {
+        align-items: flex-start;
+      }
+
+      .customers-payment-form {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .customers-payment-form .customers-field:first-child,
+      .customers-payment-form .customers-field:last-of-type,
+      .customers-payment-form button {
+        grid-column: 1 / -1;
+      }
+
+      .customers-modal {
+        padding: 17px;
+      }
+    }
+
+    @media (max-width: 390px) {
+      .customers-header {
+        align-items: stretch;
+      }
+
+      .customers-header > button {
+        width: 100%;
+      }
+
+      .customers-card-meta {
+        grid-template-columns: 1fr;
+      }
+
+      .customers-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .customers-actions > button:first-child {
+        grid-column: 1 / -1;
+      }
+
+      .customers-payment-form {
+        grid-template-columns: 1fr;
+      }
+
+      .customers-payment-form .customers-field,
+      .customers-payment-form button {
+        grid-column: 1 / -1;
+      }
+    }
+/* ============================================================
+   كشف الحساب: فلتر الفترة + الحركة والرصيد الجاري + الطباعة
+   ============================================================ */
+
+.customers-statement-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+.customers-field-date {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.customers-field-date input {
+  width: 150px;
+  max-width: 100%;
+}
+
+.customers-statement-tools .customers-btn {
+  flex: 0 0 auto;
+}
+
+.customers-ledger td,
+.customers-ledger th {
+  white-space: nowrap;
+}
+
+.customers-delete-modal {
+  max-width: 420px;
+}
+
+.customers-delete-text {
+  margin: 0 0 16px;
+  line-height: 1.7;
+}
+
+/* بطاقة العميل على الموبايل: رقم التليفون ما يتراكبش مع أزرار الكارت */
+.customers-card {
+  align-items: start;
+}
+
+.customers-card-meta {
+  min-width: 0;
+}
+
+.customers-card-meta > div {
+  min-width: 0;
+}
+
+.customers-card-meta strong {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.customers-card .customers-actions {
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+  .customers-card-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .customers-card .customers-actions .customers-btn {
+    flex: 1 1 44%;
+    min-width: 0;
+  }
+}
+
+.customers-ledger-opening td {
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.03);
+}
