@@ -5524,8 +5524,14 @@ async function receivePurchase(request, env, id, url, currentUser) {
     statements.push(productReceiveStatement(env, productId, aggregate, now));
   }
 
+  /* 200 من غير ما يعمل حاجة بيعلّم أي حد بيبني على الـAPI إن النداء نجح.
+     مفيش بند عليه باقي = 409 صريحة. */
   if (!received.length) {
-    return json({ ok: true, received: [], status: purchase.status });
+    return json({
+      error: "nothing_outstanding",
+      status: purchase.status,
+      received: []
+    }, 409);
   }
 
   statements.push(
@@ -11615,6 +11621,24 @@ async function getReport(url, env) {
 }
 
 
+/* رؤوس أمان على كل رد. مفيش CSP كامل: الصفحات فيها scripts/styles inline،
+   وسياسة ضيقة كانت هتكسر الشاشات. اللي هنا بيحمي من اللي مش محتاج CSP. */
+function withSecurityHeaders(response) {
+  const headers = new Headers(response.headers);
+
+  headers.set("x-content-type-options", "nosniff");
+  headers.set("x-frame-options", "DENY");
+  headers.set("referrer-policy", "strict-origin-when-cross-origin");
+  headers.set("permissions-policy", "camera=(), microphone=(), geolocation=()");
+  headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -11629,7 +11653,7 @@ export default {
 
     if (url.pathname.startsWith("/api/")) {
       try {
-        return await handleApi(request, env);
+        return withSecurityHeaders(await handleApi(request, env));
       } catch (error) {
         /* التفاصيل بتتكتب في error_log، والرد بيرجّع رقم الخطأ بس —
            نص SQLite فيه أسماء جداول وأعمدة ومش المفروض يوصل للمستخدم */
@@ -11643,9 +11667,26 @@ export default {
     }
 
     try {
-      return await env.ASSETS.fetch(request);
+      const response = await env.ASSETS.fetch(request);
+      const headers = new Headers(response.headers);
+
+      /* الملفات اللي عليها ?v= بتتغير مع كل نشر، فتنفع تتكاش طويل.
+         الـHTML لأ — لازم يوصله ASSET_VERSION الجديد. */
+      if (url.pathname.startsWith("/api/")) {
+        headers.set("cache-control", "no-store");
+      } else if (url.searchParams.has("v")) {
+        headers.set("cache-control", "public, max-age=31536000, immutable");
+      } else {
+        headers.set("cache-control", "no-cache");
+      }
+
+      return withSecurityHeaders(new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers
+      }));
     } catch {
-      return new Response("Not Found", { status: 404 });
+      return withSecurityHeaders(new Response("Not Found", { status: 404 }));
     }
   }
 };
