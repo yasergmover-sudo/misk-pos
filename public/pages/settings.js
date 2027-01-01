@@ -439,13 +439,13 @@ function renderReceipt() {
         </div>
       </section>
 
-      <section class="settings-card" aria-labelledby="settings-preview-title">
+      <section class="settings-card" aria-labelledby="settings-receipt-preview-title">
         <div class="settings-card-heading">
           <span class="ico-tile">
             <img src="/icons/floppy.webp" alt="" width="26" height="26">
           </span>
           <div>
-            <h2 id="settings-preview-title">معاينة الإيصال</h2>
+            <h2 id="settings-receipt-preview-title">معاينة الإيصال</h2>
             <p>معاينة تقريبية للنصوص المحددة</p>
           </div>
         </div>
