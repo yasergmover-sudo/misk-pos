@@ -42,7 +42,7 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '63';
+const ASSET_VERSION = '66';
 
 const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 
@@ -662,7 +662,7 @@ function topbarHtml(active) {
             </svg>
           </span>
           ${Number(notifications.unread) > 0
-            ? `<span class="topbar-bell-count"><bdi dir="ltr">${escapeHtml(String(notifications.unread))}</bdi></span>`
+            ? `<span class="topbar-bell-count" aria-hidden="true"><bdi dir="ltr">${escapeHtml(String(notifications.unread))}</bdi></span>`
             : ''}
         </button>
 

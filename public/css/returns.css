@@ -649,3 +649,67 @@
     width: 100%;
   }
 }
+
+/* 601–900px: الجدول كان بيفضل جدول بعرض 649px جوه كارت 471px،
+   فالأعمدة الشمال (المبلغ والتاريخ) كانت برة الشاشة. نفس وضع الكارت
+   اللي تحت 600، بس للنطاق ده. */
+@media (min-width: 601px) and (max-width: 900px) {
+  .ir-table-wrap,
+  .ir-lines-wrap {
+    overflow: visible;
+  }
+
+  .ir-table,
+  .ir-table tbody,
+  .ir-table tr,
+  .ir-table td,
+  .ir-lines,
+  .ir-lines tbody,
+  .ir-lines tr,
+  .ir-lines td {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .ir-table thead,
+  .ir-lines thead {
+    display: none;
+  }
+
+  .ir-table tbody,
+  .ir-lines tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .ir-table tr,
+  .ir-lines tr {
+    padding: 10px;
+    border: 1px solid var(--border, #ddd);
+    border-radius: 10px;
+    background: var(--surface, #fff);
+    height: auto !important;
+  }
+
+  .ir-table td,
+  .ir-lines td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 2px;
+    border: 0;
+    white-space: normal;
+    text-align: start;
+    height: auto !important;
+  }
+
+  .ir-table td::before,
+  .ir-lines td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--muted, #777);
+    font-size: 12px;
+  }
+}

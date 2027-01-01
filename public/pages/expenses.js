@@ -385,7 +385,7 @@ function render() {
   }
 
   root.innerHTML = `
-    <main class="expenses-page" dir="rtl">
+    <section class="expenses-page" dir="rtl">
 
       <header class="expenses-header">
         <div class="expenses-heading">
@@ -446,7 +446,7 @@ function render() {
         </div>
       ` : ''}
 
-    </main>
+    </section>
   `;
 }
 

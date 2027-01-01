@@ -343,21 +343,21 @@ function render() {
 
   if (loading && !allReports) {
     container.innerHTML = `
-      <main class="reports-page">
+      <section class="reports-page">
         <div class="reports-state">جاري تحميل التقارير...</div>
-      </main>
+      </section>
     `;
     return;
   }
 
   if (errorMessage && !allReports) {
     container.innerHTML = `
-      <main class="reports-page">
+      <section class="reports-page">
         <div class="reports-error" role="alert">
           <p>${escapeHTML(errorMessage)}</p>
           <button type="button" class="reports-retry">إعادة المحاولة</button>
         </div>
-      </main>
+      </section>
     `;
     container.querySelector('.reports-retry')?.addEventListener('click', loadInitialData);
     return;
@@ -368,7 +368,7 @@ function render() {
   const dailyRows = allReports?.by_day || [];
 
   container.innerHTML = `
-    <main class="reports-page">
+    <section class="reports-page">
       <header class="reports-header">
         <div>
           <h1>التقارير</h1>
@@ -427,7 +427,7 @@ function render() {
       </div>
 
       ${renderStock(monthReport)}
-    </main>
+    </section>
   `;
 
   container.querySelector('.reports-month-input')?.addEventListener('change', event => {

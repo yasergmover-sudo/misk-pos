@@ -2847,6 +2847,16 @@ async function saveState(request, env, currentUser) {
     return errorResponse("invalid_request", 400);
   }
 
+  /* الحفظ ده ممكن يبقى حفظ إعدادات أو حفظ أصناف، مش الاتنين مع بعض.
+     طلب فيه إعدادات + قائمة أصناف معناه عميل قديم (تاب مفتوح من زمان أو
+     نسخة متكاشة) شايل قائمة أسعار قديمة — ولو كتبناها بترجّع أسعار المحل
+     لورا. فبنطنّش الأصناف في الحالة دي، وتعديل الأصناف بيفضل لطلبات
+     الأصناف لوحدها. */
+  const productsIntent = String(body.intent || '') === 'products';
+  const products = (productsIntent || Object.keys(body.settings).length === 0)
+    ? body.products
+    : [];
+
   const statements = [];
   const newProducts = [];
   const existingProducts = [];
@@ -2893,7 +2903,7 @@ async function saveState(request, env, currentUser) {
     settingsChanges.push({ key, value, secret: secretPattern.test(key) });
   }
 
-  for (const product of body.products) {
+  for (const product of products) {
     if (
       !product ||
       typeof product !== "object" ||
@@ -10379,6 +10389,22 @@ async function handleApi(request, env) {
     return serveBrandingLogo(request, env);
   }
 
+  /* مسار API مش موجود = 404، مش 401. قبل كده أي مسار غلط كان بيقع في
+     فحص المصادقة وبيرجع "unauthorized" وكأنه مسار سليم محتاج دخول. */
+  const API_ROOTS = new Set([
+    "approvals", "audit", "backup", "blends", "branding", "categories",
+    "customers", "expense-categories", "expenses", "login", "logout", "me",
+    "notifications", "products", "purchases", "report", "reports", "returns",
+    "roles", "sales", "settings", "shifts", "shop-info", "state", "stock",
+    "suppliers", "users"
+  ]);
+
+  const apiRoot = pathname.split("/")[2] || "";
+
+  if (!API_ROOTS.has(apiRoot)) {
+    return errorResponse("not_found", 404);
+  }
+
   const currentUser = await requireSession(request, env);
 
   if (!currentUser) {
@@ -11718,6 +11744,22 @@ function withSecurityHeaders(response, request) {
   headers.set("referrer-policy", "strict-origin-when-cross-origin");
   headers.set("permissions-policy", "camera=(), microphone=(), geolocation=()");
   headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+
+  /* CSP في وضع التقرير بس: مفيش منع لأي حاجة، بنقرأ التقريرات الأول
+     قبل ما نفكر نمنع. 'unsafe-inline' موجود عشان السكربت المضمّن في index.html. */
+  headers.set(
+    "content-security-policy-report-only",
+    "default-src 'self'; " +
+    "script-src 'self' 'unsafe-inline'; " +
+    "style-src 'self' 'unsafe-inline'; " +
+    "img-src 'self' data: blob:; " +
+    "font-src 'self' data:; " +
+    "connect-src 'self'; " +
+    "manifest-src 'self'; " +
+    "frame-ancestors 'none'; " +
+    "base-uri 'self'; " +
+    "form-action 'self'"
+  );
 
   /* الـAPI ما بيتكاش. الملفات اللي عليها ?v= بتتغير مع كل نشر فتنفع immutable.
      أي حاجة تانية (HTML والشل) تتحقق كل مرة عشان ASSET_VERSION الجديد يوصل. */

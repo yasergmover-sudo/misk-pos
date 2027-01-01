@@ -217,7 +217,10 @@ async function uploadImage(productId, blob) {
 
     await api('/api/state', {
       method: 'POST',
-      body: JSON.stringify({ settings: state.settings, products }),
+      /* intent: المنتج ده بيقول للسيرفر إن الطلب ده كتابة أصناف.
+         حفظ الإعدادات مش بيبعت الفلاج ده، فقائمة أصناف قديمة جوه حفظ
+         إعدادات بتتطنّش بدل ما ترجّع أسعار المحل لورا. */
+      body: JSON.stringify({ intent: 'products', settings: state.settings, products }),
     });
   }
 
