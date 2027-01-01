@@ -3862,3 +3862,24 @@ body:has(.sale-page) .topbar .icon-btn {
 .totals .t-row.is-tax .v {
   color: var(--text-muted, #8a8a8a);
 }
+
+/* «المرتجع للعميل»: بيتعرض في خانة «الباقي» نفسها بلون مختلف —
+   الرقم محسوب من اللي الكاشير كتبه قبل القص على إجمالي الفاتورة.
+   الكلمة بتظهر هنا حتى لو الشاشة القصيرة بتخفي كلمة «مظبوط». */
+.n-remaining.is-change strong,
+.n-remaining.is-change .n-remaining-word {
+  color: var(--warn, #8a5a00);
+}
+
+.n-remaining.is-change .n-remaining-word {
+  display: inline;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+/* الكلمة كاملة لازم تبان: «المرتجع للعميل» مقطوعة بتخلي الرقم بلا معنى */
+.n-remaining.is-change {
+  flex: 0 0 auto;
+  min-width: 0;
+}

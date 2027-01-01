@@ -1,3 +1,9 @@
+## 2027-01-01 — باكدجات ١٨+١٩+٢٠+٢١ (ASSET_VERSION 63)
+- **١٨**: جدول التقارير بقى كروت متراكبة على ٣٩٠ (أعمدة الفلوس ظاهرة، صفر سكرول أفقي)، و`sale.css` + `sale.js` لصندوق الفرق، و`settings.js` دخل الشجرة لأول مرة.
+- **١٩**: `/api/sales` بيستثني الفواتير الملغية من الإجمالي ويسيبها في القائمة بـ`cancelled_at` · `robots.txt` بقى `text/plain` حقيقي · أي مسار شكله ملف ومش موجود بقى 404 حقيقي بهيدرز بدل SPA shell.
+- **٢٠**: حدود اليوم بتوقيت القاهرة في الـworker · صفحة الدخول اتشال منها وعد الأوفلاين الكاذب.
+- **٢١**: `public/pages/settings.js` (حفظ الإعدادات بقى مش بيرجّع أسعار المنتجات لقيمة قديمة) و`purchases.js` برسالة واضحة بدل «حصل خطأ (409)».
+- **إثبات على الحي** (`c51dc8f7-6155-4d91-abbd-ff5fa0fc283a`): التسعة مسارات كلهم ٥/٥ هيدرز — `/login` و`/` و`/css/tokens.css` و`/icons/misk-app-192.png` و`/manifest.json` و`/robots.txt` بـ`no-cache`، `/js/app.js?v=63` بـ`immutable`، `/api/state` بـ`no-store`، `/sw.js` و`/definitely-not-a-file.css` ٤٠٤ حقيقي بهيدرز. سعر منتج ١١: ٤٥٠ → ١٥٠ ثم حفظ إعدادات من صفحة قديمة → فضل **١٥٠**.
 ## 2027-01-01 — باكدج ١٧: هيدرز الأمان وقواعد الكاش على كل رد + الشجرة كاملة (ASSET_VERSION 62)
 - **السبب الحقيقي لفشل الهيدرز**: `run_worker_first = ["/api/*", "/img/*"]` كانت بتخلّي كلاودفلير يقدّم الملفات الثابتة بنفسه، فالـworker ما كانش بيشوفها أصلاً وكود الهيدرز ما كانش بيتنفذ. بقت `run_worker_first = true` في `wrangler.prod.toml` و`wrangler.misk2.toml`، والهيدرز والكاش بيتطبقوا مرة واحدة عند مخرج الراوتر بدل جوه الفروع.
 - **الإثبات على الحي (مسك ٢، `b14e4de1-6a7c-4c41-9611-349f6bf3eea5`)**: `/login` → `cache-control: no-cache` + الخمسة (`strict-transport-security`, `permissions-policy`, `referrer-policy`, `x-content-type-options: nosniff`, `x-frame-options: DENY`) · `/js/app.js?v=62` → `cache-control: public, max-age=31536000, immutable` + الخمسة · `/api/state` → `cache-control: no-store` + الخمسة.

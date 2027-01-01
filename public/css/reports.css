@@ -448,6 +448,15 @@
 }
 
 /* موبايل: الشارت يتقلّص بدل ما يتقص، والجداول تتحول لكروت */
+/* تحت 1100px العمودين بيتحولوا عمود واحد: الجدولين جنب بعض كانوا
+   بيضيقوا لدرجة إن عمود «الطريقة» و«السبب» يطلعوا برة الشاشة. */
+@media (max-width: 1100px) {
+  .reports-two-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
 @media (max-width: 760px) {
   .reports-chart {
     gap: 2px;
@@ -467,26 +476,76 @@
     visibility: hidden;
   }
 
-  /* الموبايل: الجدول بيفضل جدول ويتمرر أفقيًا جوه الكارت.
-     تحويل الصفوف لكروت كان بيكسر الأرقام (العمود بيتقص). */
+  /* الموبايل: الجدول بيتحول كارت لكل صف. الأرقام (المبيعات والتكلفة
+     والمصاريف والصافي) كانت بتطلع برة الشاشة على 390 لأن الجدول كان
+     460px بيتمرر جوه كارت أضيق منه. الكارت بيعرض كل عمود بسطر:
+     اسم العمود من data-label والرقم جنبه، من غير أي تمرير أفقي. */
   .reports-table-wrap {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
+    overflow: visible;
+    width: 100%;
+    min-width: 0;
   }
 
   .reports-table {
-    min-width: 460px;
-    font-size: 11px;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    font-size: 12px;
   }
 
-  .reports-table th,
+  .reports-table thead {
+    display: none;
+  }
+
+  .reports-table tbody {
+    display: block;
+  }
+
+  .reports-table tbody tr {
+    display: block;
+    padding: 9px 11px;
+    margin-bottom: 10px;
+    border: 1px solid var(--border, #e8e3ed);
+    border-radius: 12px;
+    background: var(--surface, #fff);
+    /* misk-ui.css بتثبّت ارتفاع صف الجدول على 48px بـ!important —
+       في وضع الكارت ده بيقص محتوى الصف ويركبه فوق نفسه */
+    height: auto !important;
+  }
+
   .reports-table td {
-    padding: 9px 8px;
-    white-space: nowrap;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 4px 0;
+    border: 0;
+    white-space: normal;
+    text-align: start;
+    height: auto !important;
   }
 
   .reports-table td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    color: var(--text-muted, #77717f);
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* أول خانة = عنوان الصف، مش محتاجة اسم عمود */
+  .reports-table td:first-child {
+    padding-bottom: 6px;
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  .reports-table td:first-child::before {
     content: none;
+  }
+
+  .reports-table tbody tr:last-child td {
+    border-bottom: 0;
   }
 }
 

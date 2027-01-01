@@ -2336,9 +2336,13 @@ async function saveChanges() {
     message.style.color = '';
   }
 
+  /* الإعدادات بتحفظ الإعدادات بس. إرسال نسخة الأصناف اللي اتقرت وقت فتح
+     الشاشة كان بيرجّع أسعار وتكاليف أي جهاز تاني لحقت تعدّل — والحفظ ده
+     مالوش علاقة بالأصناف. السيرفر بيقبل products: [] وبيبعت الأصناف
+     لشاشتها (product-form) اللي بتقرا نسخة جديدة قبل ما تحفظ. */
   const body = {
     settings: draftSettings,
-    products: currentState.products
+    products: []
   };
 
   try {

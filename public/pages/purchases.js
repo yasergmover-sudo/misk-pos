@@ -372,6 +372,15 @@ async function receive(container, purchaseId) {
     const body = await response.json().catch(() => null);
 
     if (!response.ok) {
+      /* nothing_outstanding مش خطأ: الفاتورة خلص استلامها.
+         بنقولها بالعربي وبنجدّد الشاشة زي النجاح، عشان الزرار يختفي. */
+      if (body?.error === 'nothing_outstanding') {
+        setMessage(container, 'مفيش باقي في الفاتورة دي — اتستلمت بالكامل.', 'success');
+        await mount(container);
+        setMessage(container, 'مفيش باقي في الفاتورة دي — اتستلمت بالكامل.', 'success');
+        return;
+      }
+
       throw new Error(
         body?.error === 'invalid_qty' ? 'الكمية أكبر من المتبقي.'
           : `حصل خطأ (${response.status})`

@@ -3577,6 +3577,11 @@ async function getSupplier(env, id, options = {}) {
     ? String(options.to)
     : null;
 
+  /* حدود اليوم بتوقيت القاهرة للدفعات (created_at فيه وقت).
+     تواريخ فواتير الشراء عمود تاريخ بحت، فمقارنتها بالتاريخ نفسه صح. */
+  const fromUtc = from ? cairoMidnightUtc(from) : null;
+  const toUtc = to ? cairoMidnightUtc(shiftIsoDate(to, 1)) : null;
+
   const purchasesResult = await env.DB.prepare(`
     SELECT
       p.id, p.number, p.purchase_date, p.total, p.paid, p.remaining,
@@ -3592,10 +3597,10 @@ async function getSupplier(env, id, options = {}) {
     SELECT id, amount, method, note, created_at, created_by
     FROM supplier_payments
     WHERE supplier_id = ?
-      AND (? IS NULL OR date(created_at) >= date(?))
-      AND (? IS NULL OR date(created_at) <= date(?))
+      AND (? IS NULL OR created_at >= ?)
+      AND (? IS NULL OR created_at < ?)
     ORDER BY created_at DESC, id DESC
-  `).bind(supplierId, from, from, to, to).all();
+  `).bind(supplierId, fromUtc, fromUtc, toUtc, toUtc).all();
 
   /* الرصيد الجاري: بنمشي على الحركات بالترتيب الزمني ونحسب رصيد بعد كل حركة */
   const ledger = [
@@ -3632,8 +3637,8 @@ async function getSupplier(env, id, options = {}) {
       SELECT COALESCE(SUM(amount), 0) AS total
       FROM supplier_payments
       WHERE supplier_id = ?
-        AND date(created_at) < date(?)
-    `).bind(supplierId, from).first();
+        AND created_at < ?
+    `).bind(supplierId, fromUtc).first();
 
     opening = money2(n(beforePurchases?.total) - n(beforePayments?.total));
   }
@@ -4574,9 +4579,15 @@ async function getCustomer(env, id, options = {}) {
   const from = /^\d{4}-\d{2}-\d{2}$/.test(String(options.from || ""))
     ? String(options.from)
     : null;
+
   const to = /^\d{4}-\d{2}-\d{2}$/.test(String(options.to || ""))
     ? String(options.to)
     : null;
+
+  /* حدود اليوم بتوقيت القاهرة مش UTC: الفاتورة اللي بتتعمل ١٢:٣٠ بالليل
+     بتقع في يوم UTC السابق، فكانت بتطلع في كشف اليوم الغلط. */
+  const fromUtc = from ? cairoMidnightUtc(from) : null;
+  const toUtc = to ? cairoMidnightUtc(shiftIsoDate(to, 1)) : null;
 
   const [salesResult, paymentsResult, refundsResult, returnsResult, cancellationResult, totals] = await Promise.all([
     env.DB.prepare(`
@@ -4584,19 +4595,19 @@ async function getCustomer(env, id, options = {}) {
              COALESCE(tax_amount, 0) AS tax_amount
       FROM sales
       WHERE customer_id = ?
-        AND (? IS NULL OR date(created_at) >= date(?))
-        AND (? IS NULL OR date(created_at) <= date(?))
+        AND (? IS NULL OR created_at >= ?)
+        AND (? IS NULL OR created_at < ?)
       ORDER BY created_at DESC, id DESC
-    `).bind(customerId, from, from, to, to).all(),
+    `).bind(customerId, fromUtc, fromUtc, toUtc, toUtc).all(),
 
     env.DB.prepare(`
       SELECT id, sale_id, amount, method, note, created_at
       FROM customer_payments
       WHERE customer_id = ?
-        AND (? IS NULL OR date(created_at) >= date(?))
-        AND (? IS NULL OR date(created_at) <= date(?))
+        AND (? IS NULL OR created_at >= ?)
+        AND (? IS NULL OR created_at < ?)
       ORDER BY created_at DESC, id DESC
-    `).bind(customerId, from, from, to, to).all(),
+    `).bind(customerId, fromUtc, fromUtc, toUtc, toUtc).all(),
 
     env.DB.prepare(`
       SELECT
@@ -4605,10 +4616,10 @@ async function getCustomer(env, id, options = {}) {
       FROM refunds f
       LEFT JOIN sales s ON s.id = f.sale_id
       WHERE f.customer_id = ?
-        AND (? IS NULL OR date(f.created_at) >= date(?))
-        AND (? IS NULL OR date(f.created_at) <= date(?))
+        AND (? IS NULL OR f.created_at >= ?)
+        AND (? IS NULL OR f.created_at < ?)
       ORDER BY f.created_at DESC, f.id DESC
-    `).bind(customerId, from, from, to, to).all(),
+    `).bind(customerId, fromUtc, fromUtc, toUtc, toUtc).all(),
 
     env.DB.prepare(`
       SELECT
@@ -4618,10 +4629,10 @@ async function getCustomer(env, id, options = {}) {
       FROM returns r
       JOIN sales s ON s.id = r.sale_id
       WHERE s.customer_id = ? AND r.status = 'posted'
-        AND (? IS NULL OR date(r.created_at) >= date(?))
-        AND (? IS NULL OR date(r.created_at) <= date(?))
+        AND (? IS NULL OR r.created_at >= ?)
+        AND (? IS NULL OR r.created_at < ?)
       ORDER BY r.created_at DESC, r.id DESC
-    `).bind(customerId, from, from, to, to).all(),
+    `).bind(customerId, fromUtc, fromUtc, toUtc, toUtc).all(),
 
     env.DB.prepare(`
       SELECT
@@ -4630,10 +4641,10 @@ async function getCustomer(env, id, options = {}) {
       FROM sale_cancellations c
       LEFT JOIN sales s ON s.id = c.sale_id
       WHERE c.customer_id = ?
-        AND (? IS NULL OR date(c.created_at) >= date(?))
-        AND (? IS NULL OR date(c.created_at) <= date(?))
+        AND (? IS NULL OR c.created_at >= ?)
+        AND (? IS NULL OR c.created_at < ?)
       ORDER BY c.created_at DESC, c.id DESC
-    `).bind(customerId, from, from, to, to).all(),
+    `).bind(customerId, fromUtc, fromUtc, toUtc, toUtc).all(),
 
     env.DB.prepare(`
       SELECT
@@ -4747,37 +4758,37 @@ async function getCustomer(env, id, options = {}) {
       SELECT id, total, paid, COALESCE(tax_amount, 0) AS tax_amount
       FROM sales
       WHERE customer_id = ?
-        AND date(created_at) < date(?)
-    `).bind(customerId, from).all();
+        AND created_at < ?
+    `).bind(customerId, fromUtc).all();
 
     const beforePayments = await env.DB.prepare(`
       SELECT COALESCE(SUM(amount), 0) AS total
       FROM customer_payments
       WHERE customer_id = ?
-        AND date(created_at) < date(?)
-    `).bind(customerId, from).first();
+        AND created_at < ?
+    `).bind(customerId, fromUtc).first();
 
     const beforeRefunds = await env.DB.prepare(`
       SELECT COALESCE(SUM(amount), 0) AS total
       FROM refunds
       WHERE customer_id = ?
-        AND date(created_at) < date(?)
-    `).bind(customerId, from).first();
+        AND created_at < ?
+    `).bind(customerId, fromUtc).first();
 
     const beforeReturns = await env.DB.prepare(`
       SELECT COALESCE(SUM(r.total + COALESCE(r.tax_amount, 0)), 0) AS total
       FROM returns r
       JOIN sales s ON s.id = r.sale_id
       WHERE s.customer_id = ? AND r.status = 'posted'
-        AND date(r.created_at) < date(?)
-    `).bind(customerId, from).first();
+        AND r.created_at < ?
+    `).bind(customerId, fromUtc).first();
 
     const beforeCancels = await env.DB.prepare(`
       SELECT COALESCE(SUM(sale_total - amount), 0) AS total
       FROM sale_cancellations
       WHERE customer_id = ?
-        AND date(created_at) < date(?)
-    `).bind(customerId, from).first();
+        AND created_at < ?
+    `).bind(customerId, fromUtc).first();
 
     let beforeDebit = n(beforeRefunds?.total);
     let beforeCredit = money2(n(beforeReturns?.total) + n(beforeCancels?.total));
@@ -5708,11 +5719,16 @@ async function listSales(url, env) {
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
   const totalsRow = await env.DB.prepare(`
+    /* الفاتورة الملغية بتفضل في القائمة (عشان تبان ويتشوف إنها ملغية)،
+       لكن مش بتتحسب في إجمالي المبيعات — الإجمالي ده رقم فلوس،
+       والفاتورة الملغية مش مبيعات. */
     SELECT
       COUNT(*) AS total,
-      COALESCE(SUM(s.total), 0) AS sum_total,
-      COALESCE(SUM(s.paid), 0) AS sum_paid,
-      COALESCE(SUM(s.remaining), 0) AS sum_remaining
+      COALESCE(SUM(CASE WHEN s.cancelled_at IS NULL THEN s.total ELSE 0 END), 0) AS sum_total,
+      COALESCE(SUM(CASE WHEN s.cancelled_at IS NULL THEN s.paid ELSE 0 END), 0) AS sum_paid,
+      COALESCE(SUM(CASE WHEN s.cancelled_at IS NULL THEN s.remaining ELSE 0 END), 0) AS sum_remaining,
+      COALESCE(SUM(CASE WHEN s.cancelled_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS cancelled_count,
+      COALESCE(SUM(CASE WHEN s.cancelled_at IS NOT NULL THEN s.total ELSE 0 END), 0) AS sum_cancelled
     FROM sales s
     LEFT JOIN customers c ON c.id = s.customer_id
     ${whereSql}
@@ -5726,6 +5742,7 @@ async function listSales(url, env) {
       s.id, s.created_at, s.total, s.cost, s.profit, s.discount,
       s.customer_id, s.paid, s.remaining,
       s.payment_method, s.payment_status, s.invoice_type, s.invoice_no,
+      s.cancelled_at, s.cancel_reason,
       c.name AS customer_name
     FROM sales s
     LEFT JOIN customers c ON c.id = s.customer_id
@@ -5746,7 +5763,9 @@ async function listSales(url, env) {
       page: Math.floor(offset / limit) + 1,
       sum_total: money2(n(totalsRow?.sum_total)),
       sum_paid: money2(n(totalsRow?.sum_paid)),
-      sum_remaining: money2(n(totalsRow?.sum_remaining))
+      sum_remaining: money2(n(totalsRow?.sum_remaining)),
+      cancelled_count: n(totalsRow?.cancelled_count),
+      sum_cancelled: money2(n(totalsRow?.sum_cancelled))
     });
   }
 
@@ -5814,9 +5833,13 @@ async function listSales(url, env) {
     sum_total: money2(n(totalsRow?.sum_total)),
     sum_paid: money2(n(totalsRow?.sum_paid)),
     sum_remaining: money2(n(totalsRow?.sum_remaining)),
+    cancelled_count: n(totalsRow?.cancelled_count),
+    sum_cancelled: money2(n(totalsRow?.sum_cancelled)),
     sales: sales.map(sale => ({
       id: sale.id,
       at: sale.created_at,
+      cancelled_at: sale.cancelled_at || null,
+      cancel_reason: sale.cancel_reason || "",
       total: n(sale.total),
       cost: n(sale.cost),
       profit: n(sale.profit),
@@ -11740,7 +11763,22 @@ async function routeRequest(request, env) {
     }
 
   try {
-    return await env.ASSETS.fetch(request);
+    const response = await env.ASSETS.fetch(request);
+
+    /* مسار شكله ملف (فيه امتداد) ومش موجود: بيرجع 404 حقيقي، مش شل التطبيق.
+       الـSPA fallback لسه شغال للمسارات العادية — /anything.js أو /sw.js
+       لازم يبقوا 404، مش صفحة HTML بـ200. */
+    const looksLikeFile = /\.[a-z0-9]{2,5}$/i.test(url.pathname);
+    const isHtml = String(response.headers.get("content-type") || "").includes("text/html");
+
+    if (looksLikeFile && isHtml && !/\.html?$/i.test(url.pathname)) {
+      return new Response("Not Found", {
+        status: 404,
+        headers: { "content-type": "text/plain; charset=utf-8" }
+      });
+    }
+
+    return response;
   } catch {
     return new Response("Not Found", { status: 404 });
   }

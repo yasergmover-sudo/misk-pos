@@ -129,24 +129,54 @@ function paintRemaining(total, paid) {
 
   const diff = roundMoney(paid - total);
   const isShort = diff < -0.005;
-  const isOver = diff > 0.005;
+  const change = changeDue(total);
+  const hasChange = change > 0;
 
-  amount.textContent = money(isOver ? Math.abs(diff) : Math.max(0, total - paid));
+  /* لو الكاشير كتب أكتر من الإجمالي، الخانة الكبيرة بتعرض المرتجع —
+     ده الرقم اللي محتاج يشوفه وهو بيسلم الباقي. */
+  amount.textContent = money(hasChange ? change : Math.max(0, total - paid));
 
   const word = host.querySelector('.n-remaining-word');
   if (word) {
-    word.textContent = isShort ? 'ناقص' : isOver ? 'الباقي للعميل' : 'مظبوط';
+    word.textContent = isShort ? 'ناقص' : hasChange ? 'المرتجع' : 'مظبوط';
   }
 
   host.classList.toggle('is-bad', isShort);
-  host.classList.toggle('is-ok', !isShort);
+  host.classList.toggle('is-ok', !isShort && !hasChange);
+  host.classList.toggle('is-change', hasChange);
+}
+
+/* المرتجع للعميل: من الرقم اللي الكاشير كتبه قبل ما يتقص على إجمالي الفاتورة.
+   ده سطر عرض بس — اللي بيتخزن هو المقصوص (paidValue). */
+function changeDue(total) {
+  /* سلة فاضية = مفيش فاتورة، فمفيش مرتجع يتعرض */
+  if (!(total > 0)) return 0;
+
+  const typed = paidTypedValue();
+
+  if (typed == null) return 0;
+
+  const change = roundMoney(typed - total);
+
+  return change > 0.005 ? change : 0;
+}
+
+/* اللي الكاشير كتبه بالظبط، من غير قص على الإجمالي */
+function paidTypedValue() {
+  const raw = String(paidNow ?? '').trim();
+  if (!raw) return null;
+
+  const value = numInput(raw);
+
+  return Number.isFinite(value) ? roundMoney(Math.max(0, value)) : null;
 }
 
 function paidValue(total) {
-  const raw = String(paidNow ?? '').trim();
-  if (!raw) return roundMoney(total);
+  const typed = paidTypedValue();
 
-  return roundMoney(Math.min(total, Math.max(0, numInput(raw))));
+  if (typed == null) return roundMoney(total);
+
+  return roundMoney(Math.min(total, Math.max(0, typed)));
 }
 
 /* حساب إجماليات الفاتورة */
@@ -887,21 +917,24 @@ function debtDeltaText(delta) {
 
 function renderDeferredPayment(t) {
   const paid = paidValue(t.grandTotal);
+  const change = changeDue(t.grandTotal);
   const diff = roundMoney(paid - t.grandTotal);
   const isShort = diff < -0.005;
   const isOver = diff > 0.005;
 
-  const remainingDisplay = isOver
-    ? Math.abs(diff)
+  const hasChange = change > 0;
+
+  const remainingDisplay = hasChange
+    ? change
     : Math.max(0, t.grandTotal - paid);
 
   const remainingWord = isShort
     ? 'ناقص'
-    : isOver
-      ? 'الباقي للعميل'
+    : hasChange
+      ? 'المرتجع'
       : 'مظبوط';
 
-  const remainingTone = isShort ? 'is-bad' : 'is-ok';
+  const remainingTone = isShort ? 'is-bad' : hasChange ? 'is-change' : 'is-ok';
 
   const remaining = roundMoney(Math.max(0, t.grandTotal - paid));
 
@@ -946,7 +979,7 @@ function renderDeferredPayment(t) {
         `).join('')}
       </div>
 
-      <div class="n-remaining ${remainingTone}">
+      <div class="n-remaining ${remainingTone}" ${hasChange ? 'aria-label="المرتجع للعميل"' : ''}>
         <span class="n-remaining-word">${remainingWord}</span>
         <strong data-total="remaining">${money(remainingDisplay)}</strong>
       </div>
@@ -2768,12 +2801,8 @@ function handleInput(event) {
     const t = totals();
     const paid = paidValue(t.grandTotal);
 
-    /* الرقم الظاهر = الرقم المحسوب: السيرفر بيرفض paid > total
-       (invalid_paid في createSale)، فالخانة بتقف عند إجمالي الفاتورة. */
-    if (numInput(paidNow) > t.grandTotal) {
-      paidNow = String(paid);
-      event.target.value = toLatinDigits(String(paid));
-    }
+    /* الخانة بتسيب اللي الكاشير كتبه زي ما هو — بيتقص في الحساب بس
+       (السيرفر بيرفض paid > total). المرتجع بيتحسب من الرقم المكتوب. */
 
     const paidEl = root.querySelector('[data-total="paid"]');
 
