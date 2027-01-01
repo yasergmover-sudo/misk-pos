@@ -569,3 +569,132 @@
     gap: 12px;
   }
 }
+
+/* ===== إضافات: فلترة بالتاريخ · تعديل · إدارة الأنواع ===== */
+.expenses-field-wide {
+  grid-column: 1 / -1;
+}
+
+.expenses-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-muted, #8a8a8a);
+}
+
+.expenses-secondary {
+  border: 1px solid var(--line, #d8d2c4);
+  background: transparent;
+  color: inherit;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.expenses-range {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.expenses-range-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.expenses-range-field input {
+  border: 1px solid var(--line, #d8d2c4);
+  border-radius: 10px;
+  padding: 6px 8px;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+}
+
+.expenses-row-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.expenses-edit-button {
+  border: 1px solid var(--line, #d8d2c4);
+  background: transparent;
+  color: inherit;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.expenses-edit-form {
+  grid-column: 1 / -1;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line, #d8d2c4);
+}
+
+.expenses-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.expenses-edit-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.expenses-categories-card {
+  margin-top: 0;
+}
+
+.expenses-category-add {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.expenses-category-add input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line, #d8d2c4);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+}
+
+.expenses-category-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.expenses-category-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #d8d2c4);
+  border-radius: 12px;
+}
+
+.expenses-category-name {
+  font-weight: 700;
+}
+
+.expenses-category-uses {
+  font-size: 12px;
+  color: var(--text-muted, #8a8a8a);
+  margin-inline-end: auto;
+}
+
+.expenses-row.is-editing {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}

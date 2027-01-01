@@ -212,7 +212,7 @@
         if (
           !data.user ||
           !Number.isSafeInteger(data.user.id) ||
-          !['manager', 'cashier'].includes(data.user.role)
+          (typeof data.user.role !== 'string' || !data.user.role.trim())
         ) {
           return fail('استجابة تسجيل الدخول غير صالحة');
         }

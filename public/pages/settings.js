@@ -519,6 +519,16 @@ function getUserErrorMessage(code, status) {
   return 'حصل خطأ أثناء تنفيذ العملية. حاول تاني.';
 }
 
+function roleLabel(role) {
+  const name = String(role || '').trim();
+
+  if (!name) return 'بدون رتبة';
+  if (name === 'manager') return 'مدير';
+  if (name === 'cashier') return 'كاشير';
+
+  return name;
+}
+
 function isUserActive(user) {
   return Number(user?.active) === 1;
 }
@@ -533,6 +543,7 @@ function renderUserPasswordForm(user) {
       class="settings-fields"
       data-user-password-form
       data-user-id="${escapeHtml(user.id)}"
+      novalidate
     >
       <div class="settings-field settings-field-full">
         <label for="user-new-password-${escapeHtml(user.id)}">
@@ -609,10 +620,10 @@ function renderUsersList() {
 
         return `
           <div class="settings-field settings-field-full">
-            <strong>${escapeHtml(user.username)}</strong>
+            <strong><bdi dir="ltr">${escapeHtml(user.username)}</bdi></strong>
 
             <span class="settings-field-hint">
-              ${user.role === 'manager' ? 'مدير' : 'كاشير'}
+              ${escapeHtml(roleLabel(user.role))}
               ${!active ? '<span class="badge">غير نشط</span>' : ''}
             </span>
 
@@ -666,7 +677,7 @@ function renderUsersCard() {
         aria-live="polite"
       >${escapeHtml(usersFeedback)}</p>
 
-      <form id="settings-add-user-form">
+      <form id="settings-add-user-form" novalidate>
         <div class="settings-fields">
           <div class="settings-field settings-field-full">
             <strong>إضافة مستخدم</strong>
@@ -706,8 +717,9 @@ function renderUsersCard() {
               name="role"
               ${usersBusy ? 'disabled' : ''}
             >
-              <option value="cashier">كاشير</option>
-              <option value="manager">مدير</option>
+              ${(Array.isArray(roles) && roles.length
+                ? roles.map(role => `<option value="${escapeHtml(role.name)}">${escapeHtml(role.name)}</option>`).join('')
+                : `<option value="cashier">كاشير</option><option value="manager">مدير</option>`)}
             </select>
           </div>
 
@@ -809,7 +821,7 @@ function renderRoles() {
 
         return `
           <tr>
-            <td>${escapeHtml(user.username || user.name || '')}</td>
+            <td><bdi dir="ltr">${escapeHtml(user.username || user.name || '')}</bdi></td>
             <td>
               <select class="input"
                 data-action="user-role-change"
@@ -863,7 +875,7 @@ function renderRoles() {
           ${editingRole ? '<button type="button" class="btn btn-secondary btn-sm" data-action="role-cancel-edit">إلغاء</button>' : ''}
         </div>
 
-        <form class="settings-fields" data-role-form>
+        <form class="settings-fields" data-role-form novalidate>
           <label class="settings-field">
             <span>اسم الرتبة</span>
             <input type="text" class="input" name="role_name"
@@ -2030,7 +2042,7 @@ async function loadUsers() {
       user.id !== undefined &&
       user.id !== null &&
       typeof user.username === 'string' &&
-      ['manager', 'cashier'].includes(user.role)
+      typeof user.role === 'string' && user.role.trim().length > 0
     );
 
     usersLoaded = true;
@@ -2108,7 +2120,11 @@ async function addUser(form) {
     return;
   }
 
-  if (!['manager', 'cashier'].includes(role)) {
+  const knownRoles = Array.isArray(roles) && roles.length
+    ? roles.map(item => item.name)
+    : ['manager', 'cashier'];
+
+  if (!knownRoles.includes(role)) {
     updateUsersFeedback('نوع المستخدم غير صالح.', true);
     roleInput?.focus();
     return;
@@ -2497,6 +2513,7 @@ export function mount(container, initialState) {
     loadState();
   } else if (currentTab === 'people' && managerMode) {
     loadUsers();
+    loadRoles();
   }
 }
 

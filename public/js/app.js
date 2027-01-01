@@ -7,6 +7,7 @@ import { menuIcon } from './menu-icons.js';
 import {
   ROUTES,
   getRoutes,
+  canAccessRoute,
   initRouter,
   navigate,
   getCurrentRoute
@@ -169,6 +170,62 @@ function routeButton(route, active, mobile = false) {
     </button>
   `;
 }
+
+/* رسائل التحقق بالعربي بدل رسائل المتصفح الإنجليزي */
+const VALIDATION_LABELS = {
+  username: 'اسم المستخدم',
+  password: 'كلمة السر',
+  new_password: 'كلمة السر',
+  current_password: 'كلمة السر الحالية',
+  confirm_password: 'تأكيد كلمة السر',
+  role: 'نوع الحساب',
+  name: 'الاسم',
+  amount: 'المبلغ',
+  reason: 'السبب',
+  note: 'الملاحظة',
+  qty: 'الكمية',
+  phone: 'التليفون'
+};
+
+function fieldLabel(el) {
+  const labelled = el.closest('label')?.querySelector('span');
+  const text = labelled?.textContent?.trim();
+  if (text) return text;
+
+  const byFor = el.id ? document.querySelector(`label[for="${el.id}"]`) : null;
+  const byForText = byFor?.textContent?.trim();
+  if (byForText) return byForText;
+
+  return VALIDATION_LABELS[el.name] || 'الحقل';
+}
+
+function arabicValidityMessage(el) {
+  const label = fieldLabel(el);
+  const value = el.validity;
+
+  if (value.valueMissing) return `${label} مطلوب.`;
+  if (value.tooShort) return `${label} لازم ${el.minLength} حروف على الأقل.`;
+  if (value.tooLong) return `${label} أطول من المسموح.`;
+  if (value.rangeUnderflow) return `${label} لازم يكون ${el.min} أو أكتر.`;
+  if (value.rangeOverflow) return `${label} لازم يكون ${el.max} أو أقل.`;
+  if (value.stepMismatch) return `${label} لازم يكون بخطوات صحيحة.`;
+  if (value.badInput) return `${label} مش رقم صحيح.`;
+  if (value.typeMismatch) return `${label} مش بالشكل المطلوب.`;
+  if (value.patternMismatch) return `${label} مش بالشكل المطلوب.`;
+  return `${label} غير صالح.`;
+}
+
+document.addEventListener('invalid', event => {
+  const el = event.target;
+
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) {
+    return;
+  }
+
+  el.setCustomValidity(arabicValidityMessage(el));
+  el.addEventListener('input', () => el.setCustomValidity(''), { once: true });
+  el.addEventListener('change', () => el.setCustomValidity(''), { once: true });
+}, true);
 
 const SHELL_MOBILE_MQ = '(max-width: 760px)';
 
@@ -519,7 +576,7 @@ document.addEventListener('misk:pagesubtitle', event => {
 
 function topbarHtml(active) {
   const userName = currentUser?.username || currentUser?.name || '';
-  const userRole = currentUser?.role === 'manager' ? 'مدير' : 'كاشير';
+  const userRole = accountRoleLabel(currentUser?.role);
 
   const shiftOpen = currentShift?.status === 'open';
   const shiftLabel = shiftOpen
@@ -540,7 +597,7 @@ function topbarHtml(active) {
 
         <span class="topbar-user chip"
           data-topbar-user>
-          ${escapeHtml(userName)}
+          <bdi dir="ltr">${escapeHtml(userName)}</bdi>
           <span class="topbar-user-role">${escapeHtml(userRole)}</span>
         </span>
 
@@ -659,6 +716,22 @@ async function mountRoute(route) {
 
   if (!container) return;
 
+  if (!canAccessRoute(route)) {
+    container.innerHTML = `
+      <section class="page-placeholder page-forbidden" role="alert" dir="rtl">
+        <h1>مش مسموح</h1>
+        <p>الصفحة دي مش ضمن صلاحيات حسابك. كلّم المدير لو محتاج تدخلها.</p>
+        <button type="button" data-forbidden-home>الرجوع للوحة التحكم</button>
+      </section>
+    `;
+
+    container.querySelector('[data-forbidden-home]')?.addEventListener('click', () => {
+      navigate('dashboard');
+    });
+
+    return;
+  }
+
   const loader = PAGES[route];
 
   if (!loader) {
@@ -706,7 +779,13 @@ let selectedAccountUsername = '';
 let accountModalPreviousFocus = null;
 
 function accountRoleLabel(role) {
-  return role === 'manager' ? 'مدير' : 'كاشير';
+  const name = String(role || '').trim();
+
+  if (!name) return '';
+  if (name === 'manager') return 'مدير';
+  if (name === 'cashier') return 'كاشير';
+
+  return name;
 }
 
 function accountRoleClass(role) {
@@ -809,7 +888,7 @@ function accountMenuContentHtml() {
     <div class="acc-current">
       ${accountAvatarHtml(currentUsername, currentRole)}
       <span class="acc-current-info">
-        <strong>${escapeHtml(currentUsername || 'الحساب الحالي')}</strong>
+        <strong><bdi dir="ltr">${escapeHtml(currentUsername || 'الحساب الحالي')}</bdi></strong>
         ${currentAccount ? accountRoleBadge(currentRole) : ''}
       </span>
     </div>
@@ -828,7 +907,7 @@ function accountMenuContentHtml() {
             >
               ${accountAvatarHtml(user.username, user.role)}
               <span class="acc-menu-user-info">
-                <strong>${escapeHtml(user.username)}</strong>
+                <strong><bdi dir="ltr">${escapeHtml(user.username)}</bdi></strong>
                 ${accountRoleBadge(user.role)}
               </span>
             </button>
@@ -1013,7 +1092,7 @@ function accountSwitchModalHtml() {
               >
                 ${accountAvatarHtml(user.username, user.role)}
                 <span class="acc-modal-user-info">
-                  <strong>${escapeHtml(user.username)}</strong>
+                  <strong><bdi dir="ltr">${escapeHtml(user.username)}</bdi></strong>
                   ${accountRoleBadge(user.role)}
                 </span>
                 ${

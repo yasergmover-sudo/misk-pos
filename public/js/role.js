@@ -27,7 +27,8 @@ export function loadRole() {
       if (
         !data?.user ||
         typeof data.user.username !== "string" ||
-        !["manager", "cashier"].includes(data.user.role)
+        typeof data.user.role !== "string" ||
+        !data.user.role.trim()
       ) {
         currentUser = null;
         return null;
