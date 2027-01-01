@@ -124,18 +124,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mapfile -t files < <(find artifacts -type f -name '*.exe' | sort)
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "no installers were produced" >&2
+          win7=$(find artifacts/misk-windows7 -type f -name '*.exe' -print -quit)
+          modern=$(find artifacts/misk-modern -type f -name '*.exe' -print -quit)
+          if [ -z "$win7" ] || [ -z "$modern" ]; then
+            echo "missing installer: win7='${win7}' modern='${modern}'" >&2
             exit 1
           fi
+          mkdir -p release
+          cp "$win7" release/Misk-Setup-1.0.0-win7.exe
+          cp "$modern" release/Misk-Setup-1.0.0-win10-11.exe
+          mapfile -t files < <(find release -type f -name '*.exe' | sort)
           printf '%s\n' "${files[@]}"
+          ls -l release
+          {
+            echo 'نسخة ويندوز من مسك.'
+            echo
+            echo '- Misk-Setup-1.0.0-win7.exe : لويندوز 7'
+            echo '- Misk-Setup-1.0.0-win10-11.exe : لويندوز 10 و 11'
+            echo
+            echo 'مش عايز تثبيت؟ نزّل ملف الـzip من ريلز v0.1.0، شغال من غير تثبيت.'
+          } > notes.md
+          cat notes.md
           if gh release view v0.1.0-desktop --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload v0.1.0-desktop "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit v0.1.0-desktop --repo "$GITHUB_REPOSITORY" --notes-file notes.md
           else
             gh release create v0.1.0-desktop --repo "$GITHUB_REPOSITORY" --draft \
-              --title "Misk desktop v0.1.0 — test build" \
-              --notes "Test build for review. Not a published release. Two installers: Windows 7 (Electron 22.3.27, better-sqlite3 8.5.2) and Windows 10/11 (Electron 33.4.11, better-sqlite3 11.10.0)." \
+              --title "مسك 0.1.0 — نسخة ويندوز (تثبيت)" \
+              --notes-file notes.md \
               "${files[@]}"
           fi
 
