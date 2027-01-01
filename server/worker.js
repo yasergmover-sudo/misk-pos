@@ -5047,38 +5047,107 @@ async function createPurchase(request, env, currentUser) {
 
     purchaseId = Number(purchaseId);
 
-    const statements = lines.map((line) =>
-      env.DB.prepare(`
-        INSERT INTO purchase_items (
-          purchase_id, product_id, qty, received_qty, unit_cost, line_total
+    /* كل بند في فاتورة الشراء بيدخل المخزون في نفس الـbatch:
+       صف البند + رصيد الصنف + حركة purchase + (حركة الدرج لو كاش) */
+    const statements = [];
+
+    for (const line of lines) {
+      const product = await env.DB.prepare(`
+        SELECT id, stock_qty, cost_per_unit, avg_cost, last_cost
+        FROM products
+        WHERE id = ?
+      `).bind(line.product_id).first();
+
+      if (!product) throw new Error("Product missing: " + line.product_id);
+
+      const oldQty = n(product.stock_qty);
+      const oldAvg = n(product.avg_cost) || n(product.cost_per_unit);
+      const newQty = money2(oldQty + line.qty);
+      const newAvg = newQty > 0
+        ? money2(((oldQty * oldAvg) + (line.qty * line.unit_cost)) / newQty)
+        : line.unit_cost;
+
+      statements.push(
+        env.DB.prepare(`
+          INSERT INTO purchase_items (
+            purchase_id, product_id, qty, received_qty, unit_cost, line_total
+          )
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).bind(
+          purchaseId,
+          line.product_id,
+          line.qty,
+          line.qty,
+          line.unit_cost,
+          line.line_total
         )
-        VALUES (?, ?, ?, 0, ?, ?)
-      `).bind(
-        purchaseId,
-        line.product_id,
-        line.qty,
-        line.unit_cost,
-        line.line_total
-      )
+      );
+
+      statements.push(
+        env.DB.prepare(`
+          UPDATE products
+          SET stock_qty = ?,
+              avg_cost = ?,
+              last_cost = ?,
+              updated_at = ?
+          WHERE id = ?
+        `).bind(newQty, newAvg, line.unit_cost, now, line.product_id)
+      );
+
+      statements.push(
+        env.DB.prepare(`
+          INSERT INTO stock_movements (
+            product_id, movement_type, qty, unit_cost,
+            reference_id, note, created_at, user_id
+          )
+          VALUES (?, 'purchase', ?, ?, ?, 'purchase', ?, ?)
+        `).bind(
+          line.product_id,
+          line.qty,
+          line.unit_cost,
+          `purchase:${purchaseId}`,
+          now,
+          currentUser?.id ?? null
+        )
+      );
+    }
+
+    /* الفاتورة بتبقى مستلمة بالكامل من أول لحظة — الاستلام القديم بيفضل شغال
+       للفواتير المفتوحة اللي عليها باقي، وبيتخطى البنود المستلمة */
+    statements.push(
+      env.DB.prepare(`
+        UPDATE purchases
+        SET status = 'received', updated_at = ?
+        WHERE id = ?
+      `).bind(now, purchaseId)
     );
+
+    if (paymentMethod === "cash" && paid > 0) {
+      const openShift = await env.DB.prepare(`
+        SELECT id FROM shifts WHERE status = 'open' ORDER BY opened_at DESC LIMIT 1
+      `).first();
+
+      if (openShift) {
+        statements.push(
+          env.DB.prepare(`
+            INSERT INTO drawer_movements (
+              shift_id, kind, amount, reason, reference, user_id, created_at
+            )
+            VALUES (?, 'cash_out', ?, ?, ?, ?, ?)
+          `).bind(
+            openShift.id,
+            paid,
+            "شراء نقدي: " + number,
+            "purchase:" + purchaseId,
+            currentUser?.id ?? null,
+            now
+          )
+        );
+      }
+    }
 
     if (statements.length > 0) {
       await env.DB.batch(statements);
-    }
-
-    if (paymentMethod === "cash" && paid > 0) {
-      const movement = await recordDrawerMovement(
-        env,
-        "cash_out",
-        paid,
-        "شراء نقدي: " + number,
-        "purchase:" + purchaseId,
-        currentUser?.id ?? null
-      );
-
-      if (!movement.ok && movement.error !== "shift_required") {
-        throw new Error("Drawer movement failed: " + movement.error);
-      }
     }
   } catch (error) {
     console.error("Misk: create purchase failed.", error);
