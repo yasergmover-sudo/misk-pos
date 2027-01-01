@@ -1,0 +1,16 @@
+{
+  "name": "misk-local",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Local (desktop) runtime for the Misk POS: the Cloudflare worker served by Node over better-sqlite3.",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node test-http/run-suite.mjs"
+  },
+  "dependencies": {
+    "better-sqlite3": "8.5.2",
+    "undici": "5.28.4"
+  }
+}

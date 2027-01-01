@@ -1,0 +1,65 @@
+{
+  "name": "misk-pos",
+  "productName": "Misk",
+  "version": "1.0.0",
+  "description": "مسك — برنامج مخزون ومبيعات محل العطور",
+  "main": "main.cjs",
+  "private": true,
+  "devDependencies": {
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "com.misk.pos",
+    "productName": "Misk",
+    "npmRebuild": false,
+    "asar": false,
+    "directories": {
+      "output": "../dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../public",
+        "to": "public"
+      },
+      {
+        "from": "../server",
+        "to": "server"
+      },
+      {
+        "from": "../schema.sql",
+        "to": "schema.sql"
+      },
+      {
+        "from": "../local",
+        "to": "local",
+        "filter": [
+          "**/*",
+          "!test-http/**"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "author": {
+    "name": "Misk"
+  }
+}
