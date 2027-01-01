@@ -1,3 +1,8 @@
+## 2027-01-01 — stock ledger reconciliation on misk-2 (adjustment to stock_qty)
+- ما اتغير: حركة `adjustment` واحدة لكل صنف فرقه ≠ ٠ بقيمة الفرق بالظبط، ملاحظة «مطابقة سجل المخزون مع الرصيد الحالي»، مرجع `reconcile:20270101`، `user_id` NULL. `stock_qty` نفسه ما اتغيرش. علامة `settings.data_reconcile_stock_20270101 = done` + شرط `NOT EXISTS` على (المرجع، الصنف) بيمنعوا التكرار (إعادة التنفيذ = ٠ تغييرات).
+- الملفات: داتا فقط على `misk-2-db`، مفيش كود.
+- اتجرب: ١٠ حركات (٩٧–١٠٦) — ٨ موجبة بمجموع ٤٣٩ و٢ سالبة بمجموع ٤١٧. الحركات ٥٥ → ٦٥، وارد ١٢٧٢ → ١٧١١، منصرف ٨١ → ٤٩٨. الأصناف اللي فيها فرق ١٠ → **٠**، و`stock_qty` لكل الأصناف زي ما هو. الشاشة: ٦٥ صف · وارد ١٬٧١١ · منصرف ٤٩٨ = نفس الداتابيز، وصفر أخطاء كونسول.
+
 ## 2027-01-01 — supplier payment at purchase + receipt paid/remaining
 - ما اتغير: `createPurchase` بقى يكتب صف في `supplier_payments` لما `paid > 0` ومعاه مورد في نفس الـbatch (فاتورة + مخزون + حركة + درج + دفعة)، والإيصال بقى بيوري «المدفوع» و«المتبقي» (المتبقي بيختفي لما الفاتورة تبقى مدفوعة بالكامل).
 - الملفات: `server/worker.js`, `public/js/invoice.js`, `public/css/invoice.css`, `public/js/app.js` (ASSET_VERSION 34), `public/index.html` (`app.js?v=34` — بقوا متساويين).
