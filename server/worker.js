@@ -9659,9 +9659,11 @@ const BRAND_LOGO_MAX_BYTES = 1024 * 1024;
 const BRAND_LOGO_TYPES = [
   'image/png',
   'image/jpeg',
-  'image/webp',
-  'image/svg+xml'
+  'image/webp'
 ];
+
+const BRAND_LOGO_TYPE_MESSAGE =
+  'اللوجو لازم يكون PNG أو JPG أو WebP — ملفات SVG مش مدعومة.';
 
 function brandLogoLooksValid(mime, bytes) {
   const head = bytes.slice(0, 64);
@@ -9680,41 +9682,7 @@ function brandLogoLooksValid(mime, bytes) {
       String.fromCharCode(head[8], head[9], head[10], head[11]) === 'WEBP';
   }
 
-  if (mime === 'image/svg+xml') {
-    const start = text();
-    return start.startsWith('<svg') || start.startsWith('<?xml') || start.startsWith('<!--');
-  }
-
   return false;
-}
-
-function svgIsSafe(bytes) {
-  const body = new TextDecoder().decode(bytes).toLowerCase();
-
-  /* SVG بيترندر كصفحة لو اتفتح مباشرة — بنرفض أي حاجة تقدر تنفّذ أو تحمّل من بره */
-  const blocked = [
-    '<script',
-    '<foreignobject',
-    '<iframe',
-    '<embed',
-    '<object',
-    '<style',
-    '<set',
-    '<animate',
-    '<a ',
-    '<use',
-    'javascript:',
-    'data:text/html',
-    'xlink:href',
-    '@import',
-    'onload=',
-    'onerror=',
-    'onclick=',
-    'onmouseover=',
-    'onbegin='
-  ];
-
-  return !blocked.some(token => body.includes(token));
 }
 
 const BRAND_TEXT_KEYS = {
@@ -9848,6 +9816,13 @@ async function saveBrandTheme(request, env) {
 
   const brand = await readBrandFields(env);
 
+  await writeAudit(env, manager, {
+    action: 'branding.theme.save',
+    entity: 'branding',
+    entityId: 1,
+    details: { fields: Object.keys(incoming) }
+  });
+
   return json({ ok: true, brand });
 }
 
@@ -9873,6 +9848,13 @@ async function resetBrandTheme(request, env) {
   `).bind(BRAND_DEFAULT_NAME, new Date().toISOString()).run();
 
   const brand = await readBrandFields(env);
+
+  await writeAudit(env, manager, {
+    action: 'branding.theme.reset',
+    entity: 'branding',
+    entityId: 1,
+    details: { cleared: keys }
+  });
 
   return json({ ok: true, brand });
 }
@@ -9937,7 +9919,7 @@ async function uploadBrandingLogo(request, env) {
     .toLowerCase();
 
   if (!BRAND_LOGO_TYPES.includes(mime)) {
-    return errorResponse('نوع الملف غير مدعوم. المسموح: PNG أو JPG أو WebP أو SVG.', 415);
+    return errorResponse(BRAND_LOGO_TYPE_MESSAGE, 415);
   }
 
   const declaredLength = Number(request.headers.get('content-length') || 0);
@@ -9966,10 +9948,6 @@ async function uploadBrandingLogo(request, env) {
     return errorResponse('الملف مش صورة صالحة بالنوع المعلن.', 415);
   }
 
-  if (mime === 'image/svg+xml' && !svgIsSafe(bytes)) {
-    return errorResponse('ملف SVG فيه كود غير مسموح.', 415);
-  }
-
   const randomBytes = new Uint8Array(4);
   crypto.getRandomValues(randomBytes);
 
@@ -9989,6 +9967,13 @@ async function uploadBrandingLogo(request, env) {
       updated_at = excluded.updated_at
   `).bind(mime, bytes, rev, nowIso).run();
 
+  await writeAudit(env, manager, {
+    action: 'branding.logo.upload',
+    entity: 'branding',
+    entityId: 1,
+    details: { mime, bytes: bytes.byteLength, rev }
+  });
+
   return json({ ok: true, rev, mime, updated_at: nowIso });
 }
 
@@ -10000,6 +9985,13 @@ async function deleteBrandingLogo(request, env) {
   }
 
   await env.DB.prepare('DELETE FROM branding WHERE id = 1').run();
+
+  await writeAudit(env, manager, {
+    action: 'branding.logo.delete',
+    entity: 'branding',
+    entityId: 1,
+    details: {}
+  });
 
   return json({ ok: true, custom: false });
 }

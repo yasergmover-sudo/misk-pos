@@ -42,7 +42,7 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '45';
+const ASSET_VERSION = '48';
 
 const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 
@@ -257,7 +257,7 @@ function sidebarHtml(active) {
   return `
     <aside class="sidebar" aria-label="القائمة الرئيسية">
       <div class="brand">
-        <img class="brand-logo" data-brand-logo src="/brand/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
+        <img class="brand-logo" data-brand-logo src="/brand/misk-word-cream.png" alt="مسك للعطور" width="900" height="420">
       </div>
 
       <p class="nav-caption">القائمة الرئيسية</p>
@@ -270,7 +270,7 @@ function sidebarHtml(active) {
         <button type="button" class="account-switch" id="accountSwitch"
           data-menu-placement="above"
           aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu">
-          <img class="account-avatar" src="/icons/brand-mark-128.png" alt="" aria-hidden="true" width="26" height="26">
+          <img class="account-avatar" src="/icons/misk-mark-128.png" alt="" aria-hidden="true" width="26" height="26">
           <span class="account-meta"><strong>مسك</strong></span>
           <span class="account-chevron" aria-hidden="true">▾</span>
         </button>
@@ -328,6 +328,7 @@ async function loadCurrentShift() {
 
 async function refreshTopbarState() {
   await Promise.all([loadMe(), loadCurrentShift()]);
+
 
   await loadNotifications();
   startNotificationsPolling();
@@ -627,7 +628,7 @@ function topbarHtml(active) {
   return `
     <header class="topbar">
       <div class="topbar-brand">
-        <img class="topbar-logo" data-brand-logo src="/brand/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
+        <img class="topbar-logo" data-brand-logo src="/brand/misk-word-purple.png" alt="مسك للعطور" width="900" height="420">
       </div>
 
       <div class="topbar-actions">
@@ -668,7 +669,7 @@ function topbarHtml(active) {
         data-menu-placement="below"
         aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu"
         aria-label="الحساب والخروج">
-        <img class="account-avatar" src="/icons/brand-mark-128.png" alt="" aria-hidden="true" width="26" height="26">
+        <img class="account-avatar" src="/icons/misk-mark-128.png" alt="" aria-hidden="true" width="26" height="26">
       </button>
     </header>
   `;

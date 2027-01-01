@@ -32,6 +32,19 @@ function timeText(iso) {
   return `${day} · ${time}`;
 }
 
+/* fallback للطباعة: كلاس على body بدل الاعتماد على :has() لوحده */
+if (typeof window !== 'undefined' && !window.__miskPrintHook) {
+  window.__miskPrintHook = true;
+
+  window.addEventListener('beforeprint', () => {
+    document.body.classList.add('is-printing');
+  });
+
+  window.addEventListener('afterprint', () => {
+    document.body.classList.remove('is-printing');
+  });
+}
+
 export async function openInvoice(saleId, {
   invoiceNo = '',
   currency = CURRENCY_FALLBACK,
@@ -103,7 +116,7 @@ export async function openInvoice(saleId, {
     <div class="invoice-sheet">
       <div class="invoice-logo-row">
         <img class="invoice-logo" data-brand-logo
-          src="/brand/misk-lockup-horizontal-gold.png"
+          src="/brand/misk-mono-black-1024.png"
           alt="${escapeHtml(shopName.trim() || 'شعار المحل')}">
       </div>
 

@@ -1416,9 +1416,10 @@ function renderBackup() {
   `;
 }
 
-const BRAND_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
+const BRAND_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const BRAND_TYPE_MESSAGE = 'اللوجو لازم يكون PNG أو JPG أو WebP — ملفات SVG مش مدعومة.';
 const BRAND_MAX_BYTES = 1024 * 1024;
-const BRAND_DEFAULT_LOGO = '/brand/misk-lockup-horizontal-gold.png';
+const BRAND_DEFAULT_LOGO = '/brand/misk-word-cream.png';
 const BRAND_DEFAULTS = {
   shop_name: 'مسك للعطور',
   shop_tagline: '',
@@ -1456,7 +1457,7 @@ function brandFileProblem(file) {
   const type = String(file.type || '').toLowerCase();
 
   if (!BRAND_ALLOWED_TYPES.includes(type)) {
-    return 'نوع الملف غير مدعوم. المسموح: PNG أو JPG أو WebP أو SVG.';
+    return BRAND_TYPE_MESSAGE;
   }
 
   if (!file.size) return 'الملف فاضي.';
@@ -1568,7 +1569,7 @@ function renderBranding() {
         <div class="settings-brand-side">
           <div class="settings-brand-actions">
             <label class="settings-primary-button settings-brand-upload">
-              <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              <input type="file" accept="image/png,image/jpeg,image/webp"
                 data-action="brand-file" hidden>
               <span>ارفع لوجو جديد</span>
             </label>
@@ -1577,7 +1578,7 @@ function renderBranding() {
               data-action="brand-reset" ${custom ? '' : 'disabled'}>رجّع اللوجو الأصلي</button>
           </div>
 
-          <p class="settings-brand-hint">PNG أو JPG أو WebP أو SVG — بحد أقصى ١ ميجا. لو مفيش لوجو مرفوع، البرنامج بيستخدم اللوجو الأصلي.</p>
+          <p class="settings-brand-hint">PNG أو JPG أو WebP — بحد أقصى ١ ميجا. لو مفيش لوجو مرفوع، البرنامج بيستخدم اللوجو الأصلي.</p>
           <p class="settings-brand-status" data-brand-status role="status"></p>
         </div>
       </div>
@@ -1706,6 +1707,30 @@ function updateBrandLive() {
   document.documentElement.style.setProperty('--brand-primary-preview', valid ? color : '');
 }
 
+/* الحفظ في تبويب العلامة لازم يحدّث مسودة «بيانات المنشأة» كمان،
+   وإلا حفظ التبويب التاني بيرجّع القيم القديمة ويكتب فوق الجديدة */
+function applyBrandToSettings(brand) {
+  const map = {
+    shop_name: String(brand.shop_name || ''),
+    shop_phone: String(brand.phone || ''),
+    shop_address: String(brand.address || ''),
+    receipt_footer: String(brand.receipt_footer || '')
+  };
+
+  for (const [key, value] of Object.entries(map)) {
+    if (draftSettings) draftSettings[key] = value;
+    if (originalSettings) originalSettings[key] = value;
+    if (currentState && currentState.settings) currentState.settings[key] = value;
+
+    const input = activeContainer?.querySelector(`[data-setting="${key}"]`);
+    if (input && input.type !== 'checkbox') input.value = value;
+  }
+
+  document.title = map.shop_name
+    ? `${map.shop_name} | إدارة المحل`
+    : 'مسك | إدارة المحل';
+}
+
 async function saveBrandIdentity() {
   const draft = {};
 
@@ -1739,6 +1764,8 @@ async function saveBrandIdentity() {
 
     brandDraft = null;
 
+    if (body.brand) applyBrandToSettings(body.brand);
+
     if (window.MiskBranding && typeof window.MiskBranding.refresh === 'function') {
       window.MiskBranding.refresh();
     }
@@ -1750,6 +1777,13 @@ async function saveBrandIdentity() {
 }
 
 async function resetBrandIdentity() {
+  const confirmed = window.confirm(
+    'ده هيمسح: اسم المحل (يرجع «مسك للعطور») · السطر تحت الاسم · اللون الأساسي · ' +
+    'السجل التجاري · الرقم الضريبي · فوتر الإيصال · تليفون المحل وعنوانه.\n\nمتأكد؟'
+  );
+
+  if (!confirmed) return;
+
   setBrandStatus('جاري الرجوع للافتراضي...', false);
 
   try {
@@ -1767,6 +1801,8 @@ async function resetBrandIdentity() {
     }
 
     brandDraft = { ...BRAND_DEFAULTS };
+
+    if (body.brand) applyBrandToSettings(body.brand);
 
     if (window.MiskBranding && typeof window.MiskBranding.refresh === 'function') {
       window.MiskBranding.refresh();

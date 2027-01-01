@@ -168,8 +168,10 @@ dialog.invoice-dialog::backdrop {
   }
 
   /* قاعدة الإيصال دي كانت بتخفي كل حاجة في الطباعة في أي صفحة تانية،
-     فبتتطبق بس لما نافذة الإيصال نفسها مفتوحة */
-  body:has(dialog.invoice-dialog) > *:not(dialog.invoice-dialog) {
+     فبتتطبق بس لما نافذة الإيصال نفسها مفتوحة.
+     الكلاس is-printing بيتحط من الـJS كـfallback للمتصفحات اللي ما بتدعمش :has() */
+  body:has(dialog.invoice-dialog) > *:not(dialog.invoice-dialog),
+  body.is-printing > *:not(dialog.invoice-dialog) {
     display: none !important;
   }
 

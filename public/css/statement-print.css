@@ -22,8 +22,8 @@
 
   /* الهيكل: يتفتح للطباعة، وارتفاعه ما يبقاش معتمد على الشاشة
      (100vh كان بيتحسب بارتفاع الورقة فيطلع صفحة فاضية زيادة) */
-  body:has(.statement-print) html,
-  body:has(.statement-print) body,
+  html:has(.statement-print),
+  body:has(.statement-print),
   body:has(.statement-print) #app,
   body:has(.statement-print) .app-shell,
   body:has(.statement-print) .main-area,
