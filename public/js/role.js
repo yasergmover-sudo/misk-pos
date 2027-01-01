@@ -35,6 +35,7 @@ export function loadRole() {
       }
 
       currentUser = {
+        id: data.user.id ?? null,
         username: data.user.username,
         role: data.user.role,
         permissions: Array.isArray(data.user.permissions)

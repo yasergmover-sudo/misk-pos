@@ -823,7 +823,9 @@ function parseJsonSafe(text) {
 /* ===== نسخة احتياطية كاملة: كل جداول بيانات المحل ===== */
 /* الترتيب: الأبناء قبل الآباء عند الحذف، والعكس عند الإدخال */
 const BACKUP_DELETE_ORDER = [
-  'sale_items', 'refunds', 'return_items', 'returns', 'purchases_items_placeholder',
+  /* sale_cancellations قبل sales: عنده FOREIGN KEY على sales(id) من غير
+     ON DELETE، فلو sales اتمسح الأول الاسترجاع بيرجع 500 ويفضل واقف. */
+  'sale_items', 'sale_cancellations', 'refunds', 'return_items', 'returns', 'purchases_items_placeholder',
   'purchase_items', 'purchases', 'supplier_payments', 'customer_payments',
   'stock_operation_requests', 'stock_movements', 'drawer_movements', 'approvals',
   'sales', 'shifts', 'expenses', 'product_images', 'products', 'categories',

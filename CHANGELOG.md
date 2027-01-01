@@ -1,3 +1,9 @@
+## 2027-01-01 — باكدج ١٥: الاسترجاع بقى بيشتغل بعد إلغاء فاتورة (sale_cancellations في ترتيب الحذف) + كلمة سر المدير (ASSET_VERSION 60)
+- **الاسترجاع:** `sale_cancellations` بقت في ترتيب حذف الجداول **قبل** `sales` (الـFOREIGN KEY كان بيمنع الاسترجاع لأي باك أب بعد أول إلغاء). اتأكد على الحي: بيع ٤٥٠ كاش → إلغاء (صف `sale_cancellations` `e55fcb35066ff7a0`) → تصدير باك أب (الملف نفسه فيه `.tables.sale_cancellations` بصفه) → استرجاع نفس الملف **٢٠٠** (`restore_id edd8157162760c81c33dc58f553878a1`) وبعدها الفاتورة رقم ٢٨ (`daa32520…`) موجودة بـ`cancelled_at` وصف الإلغاء موجود.
+- **كلمة سر المدير:** صف المستخدم الحالي في الإعدادات بقى **لينك** لـ`/change-password.html` («كلمة السر بتاعتك — غيّرها من هنا») بدل زر تغيير كلمة السر؛ باقي المستخدمين لسه عندهم الزر. `public/pages/settings.js` + `public/js/role.js`.
+- `ASSET_VERSION` 60 في `public/js/app.js` ومطابق لـ`app.js?v=60` في `public/index.html`.
+- الملفات: `server/worker.js`, `public/js/app.js`, `public/js/role.js`, `public/index.html`, `tests/t16.mjs`, `tests/t17.mjs`, `tests/run-all.mjs`.
+- نسخة الـdeploy: `8acc5905-158a-4700-ae7e-6b78f2e43777`.
 ## 2027-01-01 — باكدج ١٤: 409 لاستلام مشتريات مكتمل الاستلام (server/worker.js)
 - استلام مشتريات مفيهاش حاجة باقية يرجّع **409 `{"error":"nothing_outstanding","status":"received","received":[]}`** بدل ٢٠٠ فاضي.
 - محاولة الهيدرز والكاش في نفس الباكدج (٥ هيدرز أمان + immutable للأصول + no-store للـAPI) **ما اشتغلتش** — الدالة `withSecurityHeaders()` بتتطبق على فرع `/api/` والـcatch بس، وفرع الملفات الثابتة بيبني هيدرز من غيرها، وشرط `?v=` immutable مش بيتنفذ أصلاً لأنه بيفحص `pathname.startsWith("/api/")` جوّه الفرع غير الـAPI. ده اتسجل كعيوب مفتوحة للمكتوب.
