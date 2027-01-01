@@ -6484,7 +6484,11 @@ async function createSale(request, env, currentUser) {
     const product = productMap.get(item.product_id);
 
     if (!product) {
-      return errorResponse("invalid_product_component", 400);
+      return json({
+        error: "product_not_found",
+        product_id: item.product_id,
+        message: "الصنف مش موجود في المخزن."
+      }, 404);
     }
 
     const packFactor = n(product.pack_factor);
@@ -6520,8 +6524,27 @@ async function createSale(request, env, currentUser) {
   for (const requirement of requiredByProduct.values()) {
     const product = productMap.get(requirement.product_id);
 
-    if (!product || product.kind !== requirement.kind) {
-      return errorResponse("invalid_product_component", 400);
+    if (!product) {
+      return json({
+        error: "product_not_found",
+        product_id: requirement.product_id,
+        message: "الصنف مش موجود في المخزن."
+      }, 404);
+    }
+
+    /* الصنف اللي نوعه مش زي اللي السطر بيطلبه (مثلاً كحول/خامة اتحطت كصنف بيع)
+       بيرجع رسالة مفهومة باسم الصنف ونوعه بدل invalid_product_component العام. */
+    if (product.kind !== requirement.kind) {
+      return json({
+        error: "product_not_sellable",
+        product_id: product.id,
+        name: product.name,
+        kind: product.kind,
+        expected_kind: requirement.kind,
+        message: requirement.kind === "resale"
+          ? `الصنف «${product.name}» مش مخصص للبيع (نوعه ${product.kind}).`
+          : `الصنف «${product.name}» مش مناسب كمكوّن في التركيبة (نوعه ${product.kind}).`
+      }, 409);
     }
 
     const available = n(product.stock_qty);
@@ -6835,7 +6858,7 @@ async function createSale(request, env, currentUser) {
       `).bind(
         requirement.product_id,
         -requirement.qty,
-        n(product.cost_per_unit),
+        n(product.avg_cost) || n(product.cost_per_unit),
         saleId,
         override ? "sale_override" : "sale",
         now,
@@ -9877,6 +9900,10 @@ if (
   }
 
   if (pathname === "/api/sales" && method === "POST") {
+    if (!(await hasPermission(env, currentUser, "sales"))) {
+      return errorResponse("forbidden", 403);
+    }
+
     return createSale(request, env, currentUser);
   }
 

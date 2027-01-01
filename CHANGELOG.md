@@ -1,3 +1,8 @@
+## 2027-01-01 — sale: permission gate, clear not-sellable message, movement cost
+- ما اتغير: حارس صلاحية `sales` على `POST /api/sales` (كان مفتوح لأي مستخدم مسجل)، ورد `409 product_not_sellable` برسالة عربية للصنف غير المخصص للبيع و`404 product_not_found` للصنف المش موجود، وحركة `sale` بقت تاخد `avg_cost` الأول وبعده `cost_per_unit` زي الفاتورة.
+- الملفات: `server/worker.js` (مفيش تغيير واجهة، مفيش رفع رقم نسخة).
+- اتجرب على الحي: كاشير بدون صلاحية `sales` → `GET 403` و`POST 403` (رجّعت الصلاحية بعد الاختبار وتأكدت إنها رجعت 1)؛ بيع «كحول» (supply) → `409 product_not_sellable` برسالة «الصنف «كحول» مش مخصص للبيع (نوعه supply).»؛ بيع صنف resale → حركة `-1 @240` = `avg_cost` = تكلفة الفاتورة 240؛ ضريبة ١٤٪ على ٣×٣٣٫٣٣ → ٩٩٫٩٩ وإجمالي ١٤٫٠٠ ومدفوع ١١٣٫٩٩، ومع خصم ١٠٪ → ٨٩٫٩٩ و١٢٫٦٠؛ آجل بدون عميل `400 customer_required`، بيع ٩٩٩٩ من متاح ٩ `409 insufficient_stock`، دفع أكبر من الإجمالي `400 invalid_paid`؛ الطباعة الأربعة صفحة واحدة؛ ٨ صفحات بصفر أخطاء؛ والتفقيط رجع زي ما هو مع صفر فرق بين `stock_qty` و`SUM(qty)`.
+
 ## 2027-01-01 — stock ledger reconciliation on misk-2 (adjustment to stock_qty)
 - ما اتغير: حركة `adjustment` واحدة لكل صنف فرقه ≠ ٠ بقيمة الفرق بالظبط، ملاحظة «مطابقة سجل المخزون مع الرصيد الحالي»، مرجع `reconcile:20270101`، `user_id` NULL. `stock_qty` نفسه ما اتغيرش. علامة `settings.data_reconcile_stock_20270101 = done` + شرط `NOT EXISTS` على (المرجع، الصنف) بيمنعوا التكرار (إعادة التنفيذ = ٠ تغييرات).
 - الملفات: داتا فقط على `misk-2-db`، مفيش كود.
