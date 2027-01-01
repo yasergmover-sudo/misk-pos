@@ -4510,6 +4510,14 @@ async function updateCustomer(request, env, id, currentUser) {
 
   if (!body) return errorResponse("invalid_request", 400);
 
+  /* الرصيد مش قابل للكتابة من برة: بيُحسب من الحركات في كل مسار بيع،
+     فأي رقم مكتوب بالإيد بيفضل صح لحد أول فاتورة وبعدها يختفي من غير ما
+     حد يعرف. الرفض الصريح أوضح من تجاهل صامت. (الرصيد الافتتاحي ميزة
+     لسه مش موجودة — محتاجة عمود/حركة لو اتعملت.) */
+  if (body.balance !== undefined) {
+    return errorResponse("balance_not_settable", 400);
+  }
+
   const existing = await env.DB.prepare(
     "SELECT id, name, phone, note FROM customers WHERE id = ? LIMIT 1"
   ).bind(customerId).first();

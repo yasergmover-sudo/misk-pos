@@ -102,5 +102,19 @@ if (payRes.status === 200) {
 const api = await call('GET', `/api/customers/${cid}`, { cookie });
 console.log('api customer.balance:', api.json?.customer?.balance, '| stored:', stored(), '| derived:', derived());
 
-console.log(ok ? '\nPASS: الرصيد المخزّن = الرصيد المشتق بعد كل مسار فلوس' : '\nFAIL: فيه مسار بيكتب من غير ما يحدّث customers.balance');
-process.exit(ok ? 0 : 1);
+console.log(ok ? 'PASS: الرصيد المخزّن = الرصيد المشتق بعد كل مسار فلوس' : 'FAIL: فيه مسار بيكتب من غير ما يحدّث customers.balance');
+
+/* الكتابة المباشرة على الرصيد مرفوضة — مش متجاهلة */
+const direct = await (async () => {
+  const r = await worker.fetch(new Request('https://misk.test/api/customers/' + cid, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', Cookie: cookie },
+    body: JSON.stringify({ name: 'عميل سلامة', phone: '01099998888', balance: 500 })
+  }), env);
+  const t = await r.text();
+  return { status: r.status, body: t };
+})();
+console.log('PUT with balance ->', direct.status, direct.body);
+const refused = direct.status === 400 && direct.body.includes('balance_not_settable') && Math.abs(stored() - derived()) < 0.011;
+console.log(refused ? 'PASS: الكتابة المباشرة على الرصيد مرفوضة والرقم ما اتغيّرش' : 'FAIL: الرصيد اتكتب أو اتغيّر');
+process.exit(refused ? 0 : 1);
