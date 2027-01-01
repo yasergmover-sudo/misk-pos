@@ -1,6 +1,6 @@
 'use strict';
 
-import { isManager } from './role.js';
+import { isManager, hasPermission } from './role.js';
 
 const ALL_ROUTES = Object.freeze([
   { id: 'dashboard', icon: 'receipt', label: 'لوحة التحكم' },
@@ -16,6 +16,30 @@ const ALL_ROUTES = Object.freeze([
 export const ROUTES = ALL_ROUTES;
 
 const MANAGER_ONLY_ROUTES = new Set(['suppliers']);
+
+/* الصلاحية اللي بتفتح كل صفحة — المدير بيدخل كل حاجة */
+const ROUTE_PERMISSIONS = Object.freeze({
+  dashboard: [],
+  sale: ['sales'],
+  stock: ['stock'],
+  invoices: ['returns', 'sales'],
+  customers: ['customers'],
+  suppliers: ['suppliers'],
+  expenses: ['expenses'],
+  settings: ['settings']
+});
+
+export function canAccessRoute(id) {
+  const route = normalizeRoute(id);
+
+  if (isManager()) return true;
+
+  const required = ROUTE_PERMISSIONS[route] || [];
+
+  if (!required.length) return true;
+
+  return required.some(permission => hasPermission(permission));
+}
 
 const LEGACY_ROUTES = Object.freeze({
   products: 'stock',
@@ -37,7 +61,8 @@ function normalizeRoute(value) {
 
 export function getRoutes() {
   return ALL_ROUTES.filter(route =>
-    isManager() || !MANAGER_ONLY_ROUTES.has(route.id)
+    canAccessRoute(route.id) &&
+    (isManager() || !MANAGER_ONLY_ROUTES.has(route.id))
   );
 }
 
