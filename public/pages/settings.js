@@ -1469,13 +1469,64 @@ function brandFileProblem(file) {
   return '';
 }
 
+/* متوسط سطوع اللوجو — عشان المعاينة تختار خلفية يبان عليها اللوجو */
+function brandLogoTone(image) {
+  try {
+    const size = 32;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(image, 0, 0, size, size);
+
+    const pixels = context.getImageData(0, 0, size, size).data;
+    let total = 0;
+    let weight = 0;
+
+    for (let index = 0; index < pixels.length; index += 4) {
+      const alpha = pixels[index + 3] / 255;
+      if (alpha < 0.15) continue;
+
+      const luma = (0.2126 * pixels[index] + 0.7152 * pixels[index + 1] + 0.0722 * pixels[index + 2]) / 255;
+      total += luma * alpha;
+      weight += alpha;
+    }
+
+    if (!weight) return 'light';
+    return (total / weight) > 0.6 ? 'light' : 'dark';
+  } catch {
+    return 'light';
+  }
+}
+
+/* المعاينة بتاخد اللون الغامق/الفاتح من اللوجو نفسه */
+function applyPreviewTone(image) {
+  const box = activeContainer?.querySelector('[data-brand-preview]');
+  if (!box || !image || !image.naturalWidth) return;
+  box.dataset.logoTone = brandLogoTone(image);
+}
+
+function setPreviewLogo(url) {
+  const image = activeContainer?.querySelector('[data-brand-preview-img]');
+  if (!image) return;
+
+  if (image.getAttribute('src') === url && image.naturalWidth) {
+    applyPreviewTone(image);
+    return;
+  }
+
+  image.addEventListener('load', () => applyPreviewTone(image), { once: true });
+  if (image.getAttribute('src') !== url) image.src = url;
+}
+
 function refreshBrandPreview() {
   const image = activeContainer?.querySelector('[data-brand-preview-img]');
   const reset = activeContainer?.querySelector('[data-action="brand-reset"]');
   const branding = window.MiskBranding;
   const custom = Boolean(branding && branding.custom);
 
-  if (image) image.src = brandCurrentLogo();
+  if (image) setPreviewLogo(brandCurrentLogo());
   if (reset) reset.disabled = !custom;
 }
 
@@ -1508,8 +1559,7 @@ async function uploadBrandLogo(file) {
       window.MiskBranding.refresh();
     }
 
-    const image = activeContainer?.querySelector('[data-brand-preview-img]');
-    if (image && body.rev) image.src = '/api/branding/logo?v=' + encodeURIComponent(body.rev);
+    if (body.rev) setPreviewLogo('/api/branding/logo?v=' + encodeURIComponent(body.rev));
 
     const reset = activeContainer?.querySelector('[data-action="brand-reset"]');
     if (reset) reset.disabled = false;
@@ -1545,8 +1595,7 @@ async function resetBrandLogo() {
 
     refreshBrandPreview();
 
-    const previewImage = activeContainer?.querySelector('[data-brand-preview-img]');
-    if (previewImage) previewImage.src = BRAND_DEFAULT_LOGO;
+    setPreviewLogo(BRAND_DEFAULT_LOGO);
 
     setBrandStatus('رجع اللوجو الأصلي.', false);
   } catch {
@@ -1853,7 +1902,10 @@ function renderTabs() {
 function renderPanelContent(tabId) {
   if (tabId === 'store') return `${renderIdentity()}${renderReceipt()}`;
   if (tabId === 'brand') {
-    queueMicrotask(() => updateBrandLive());
+    queueMicrotask(() => {
+      updateBrandLive();
+      refreshBrandPreview();
+    });
     return renderBranding();
   }
   if (tabId === 'look') return `${renderAppearance()}${renderNotificationsSettings()}`;

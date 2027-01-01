@@ -11,6 +11,13 @@ let mountedContainer = null;
 let requestController = null;
 let sales = [];
 let salesPageFull = false;
+/* صفحة الفواتير: السيرفر بيرجّع صفحة + الإجمالي الحقيقي لكل الصفوف */
+let salesOffset = 0;
+let salesTotal = 0;
+let salesPages = 1;
+let salesSum = 0;
+let salesLimit = 50;
+let searchTimer = 0;
 let returns = [];
 let currency = '';
 let shopSettings = {};
@@ -137,6 +144,8 @@ function shortReturnId(id) {
 
 function allRows() {
   const numbers = invoiceNumberMap();
+  /* المرتجعات بتتحمّل كلها مرة واحدة، فبتتعرض مع أول صفحة بس */
+  const showReturns = salesOffset === 0;
 
   const saleRows = sales.map(sale => ({
     ...sale,
@@ -150,7 +159,7 @@ function allRows() {
     method: sale.payment_method
   }));
 
-  const returnRows = returns.map(item => {
+  const returnRows = (showReturns ? returns : []).map(item => {
     const original = sales.find(
       sale => String(sale.id) === String(item.sale_id)
     );
@@ -290,6 +299,22 @@ function renderFilters() {
   `;
 }
 
+function renderPager() {
+  const page = Math.floor(salesOffset / salesLimit) + 1;
+
+  if (salesPages <= 1) {
+    return `<p class="ir-hint ir-more-hint">${digits(String(salesTotal))} فاتورة — إجمالي ${moneyText(salesSum)} ${escapeHtml(currency)}</p>`;
+  }
+
+  return `
+    <div class="ir-pager">
+      <button type="button" data-page="prev" ${page <= 1 ? 'disabled' : ''}>الأحدث</button>
+      <span>صفحة ${digits(String(page))} من ${digits(String(salesPages))} · ${digits(String(salesTotal))} فاتورة · إجمالي ${moneyText(salesSum)} ${escapeHtml(currency)}</span>
+      <button type="button" data-page="next" ${page >= salesPages ? 'disabled' : ''}>الأقدم</button>
+    </div>
+  `;
+}
+
 function renderTable() {
   const rows = filteredRows();
 
@@ -298,7 +323,7 @@ function renderTable() {
   }
 
   return `
-    ${salesPageFull ? '<p class="ir-hint ir-more-hint">بتشوف آخر ٥٠ فاتورة. استخدم الفلتر أو البحث توصل للأقدم.</p>' : ''}
+    ${renderPager()}
     <div class="ir-table-wrap">
       <table class="ir-table">
         <thead>
@@ -477,18 +502,18 @@ function renderReturnsList() {
    وبيتنادى من كل مكان بيغيّر الفلتر، مش مرة واحدة وقت التحميل. عرض بس. */
 function updateInvoiceHeader() {
   const rows = filteredRows();
-
-  const saleRows = rows.filter(row => row.row_type !== 'return');
   const returnRows = rows.filter(row => row.row_type === 'return');
 
-  const salesTotal = saleRows.reduce((sum, row) => sum + (Number(row.total) || 0), 0);
+  /* المبيعات من السيرفر (كل الصفوف المطابقة)، والمرتجعات من المحمّل */
+  const salesMoney = salesSum;
   const returnsTotal = returnRows.reduce((sum, row) => sum + (Number(row.total) || 0), 0);
-  const netTotal = salesTotal - returnsTotal;
+  const netTotal = salesMoney - returnsTotal;
+  const salesCount = salesTotal;
 
   const headerParts = [
-    `${digits(String(saleRows.length))} ${noun(saleRows.length, 'invoice')}`,
+    `${digits(String(salesCount))} ${noun(salesCount, 'invoice')}`,
     `${digits(String(returnRows.length))} ${noun(returnRows.length, 'return')}`,
-    `إجمالي ${moneyText(salesTotal)}`,
+    `إجمالي ${moneyText(salesMoney)}`,
     `صافي ${moneyText(netTotal)} ${escapeHtml(currency)}`
   ];
 
@@ -574,12 +599,23 @@ function setMessage(container, message, kind = '') {
   box.dataset.kind = kind;
 }
 
+/* أي تغيير في الفلتر أو البحث بيبدأ من أول صفحة ويسأل السيرفر */
+async function resetAndLoad(container) {
+  salesOffset = 0;
+
+  try {
+    await loadSales(container);
+  } catch {
+    refreshTable(container);
+  }
+}
+
 function refreshTable(container) {
   const table = container.querySelector('[data-invoice-table]');
   if (table) table.innerHTML = renderTable();
 
   const count = container.querySelector('.ir-panel-heading>span');
-  if (count) count.textContent = digits(filteredRows().length);
+  if (count) count.textContent = digits(String(salesTotal || filteredRows().length));
 
   /* الرأس بيتحدّث مع الجدول — أي فلتر أو بحث بيعدّي من هنا */
   updateInvoiceHeader();
@@ -941,6 +977,66 @@ async function submitReturn(container) {
     if (currentButton) currentButton.disabled = false;
   }
 }
+/* نافذة التاريخ اللي بتتبعت للسيرفر حسب الفلتر */
+function salesWindow() {
+  const start = (date) => {
+    const copy = new Date(date);
+    copy.setHours(0, 0, 0, 0);
+    return copy;
+  };
+
+  if (activeFilter === 'today') {
+    const from = start(new Date());
+    const to = new Date(from);
+    to.setDate(to.getDate() + 1);
+    return { from: from.toISOString(), to: to.toISOString() };
+  }
+
+  if (activeFilter === 'yesterday') {
+    const from = start(new Date());
+    from.setDate(from.getDate() - 1);
+    const to = new Date(from);
+    to.setDate(to.getDate() + 1);
+    return { from: from.toISOString(), to: to.toISOString() };
+  }
+
+  if (advancedDate) {
+    const from = start(new Date(`${advancedDate}T00:00:00`));
+    const to = new Date(from);
+    to.setDate(to.getDate() + 1);
+    return { from: from.toISOString(), to: to.toISOString() };
+  }
+
+  return { from: '', to: '' };
+}
+
+function salesQuery() {
+  const params = new URLSearchParams();
+  params.set('limit', String(salesLimit));
+  params.set('offset', String(salesOffset));
+
+  const window_ = salesWindow();
+  if (window_.from) params.set('from', window_.from);
+  if (window_.to) params.set('to', window_.to);
+  if (searchQuery.trim()) params.set('q', searchQuery.trim());
+
+  return params.toString();
+}
+
+async function loadSales(container, showLoading = true) {
+  const response = await fetch(`/api/sales?${salesQuery()}`);
+  if (!response.ok) throw new Error('تعذّر تحميل الفواتير.');
+
+  const body = await response.json();
+  sales = Array.isArray(body.sales) ? body.sales : [];
+  salesTotal = Number(body.total) || 0;
+  salesPages = Number(body.pages) || 1;
+  salesSum = Number(body.sum_total) || 0;
+  salesPageFull = sales.length >= salesLimit;
+
+  if (showLoading) refreshTable(container);
+}
+
 async function loadData(container, showLoading = true) {
   if (showLoading) {
     if (requestController) requestController.abort();
@@ -958,8 +1054,8 @@ async function loadData(container, showLoading = true) {
   }
 
   const [salesResponse, returnsResponse, stateResponse] = await Promise.all([
-    fetch('/api/sales?limit=50', { signal }),
-    fetch('/api/returns?limit=20', { signal }),
+    fetch(`/api/sales?${salesQuery()}`, { signal }),
+    fetch('/api/returns?limit=1000', { signal }),
     fetch('/api/state', { signal })
   ]);
 
@@ -973,8 +1069,10 @@ async function loadData(container, showLoading = true) {
   ]);
 
   sales = Array.isArray(salesBody.sales) ? salesBody.sales : [];
-  /* [خارج الخطة] السيرفر بيقصّ limit على ٥٠. لو رجع ٥٠ بالظبط يبقى فيه فواتير أقدم مش محمّلة */
-  salesPageFull = sales.length >= 50;
+  salesTotal = Number(salesBody.total) || sales.length;
+  salesPages = Number(salesBody.pages) || 1;
+  salesSum = Number(salesBody.sum_total) || 0;
+  salesPageFull = sales.length >= salesLimit;
   returns = Array.isArray(returnsBody.returns) ? returnsBody.returns : [];
 
   if (stateResponse.ok) {
@@ -999,11 +1097,20 @@ async function loadData(container, showLoading = true) {
   container.dataset.irBound = 'true';
 
   container.addEventListener('click', async event => {
+    const pagerButton = event.target.closest('[data-page]');
+
+    if (pagerButton && !pagerButton.disabled) {
+      const step = pagerButton.dataset.page === 'next' ? 1 : -1;
+      salesOffset = Math.max(0, salesOffset + step * salesLimit);
+      await loadSales(container);
+      return;
+    }
+
     const filterButton = event.target.closest('[data-filter]');
 
     if (filterButton) {
       activeFilter = filterButton.dataset.filter;
-      refreshTable(container);
+      await resetAndLoad(container);
 
       container.querySelectorAll('[data-filter]').forEach(button => {
         button.classList.toggle(
@@ -1055,7 +1162,7 @@ async function loadData(container, showLoading = true) {
       const fields = container.querySelector('[data-advanced-fields]');
       if (fields) fields.hidden = true;
 
-      refreshTable(container);
+      await resetAndLoad(container);
       return;
     }
 
@@ -1188,7 +1295,7 @@ async function loadData(container, showLoading = true) {
     if (dateInput) {
       advancedDate = dateInput.value;
       activeFilter = 'advanced';
-      refreshTable(container);
+      await resetAndLoad(container);
       return;
     }
 
@@ -1224,12 +1331,14 @@ async function loadData(container, showLoading = true) {
     }
   });
 
-  container.addEventListener('input', event => {
+  container.addEventListener('input', async event => {
     const search = event.target.closest('[data-search]');
 
     if (search) {
       searchQuery = search.value;
-      refreshTable(container);
+
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { resetAndLoad(container); }, 350);
       return;
     }
 

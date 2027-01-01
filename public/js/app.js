@@ -42,7 +42,7 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '49';
+const ASSET_VERSION = '50';
 
 const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 
@@ -57,20 +57,24 @@ function mobileLabel(route) {
   return MOBILE_LABELS[route.id] || route.label;
 }
 
-const PAGES = {
-  dashboard: () => import('/pages/dashboard.js'),
-  sale: () => import('/pages/sale.js'),
-  stock: () => import('/pages/stock.js'),
-  invoices: () => import('/pages/returns.js'),
-  customers: () => import('/pages/customers.js'),
-  suppliers: () => import('/pages/suppliers.js'),
-  expenses: () => import('/pages/expenses.js'),
-  settings: () => import('/pages/settings.js'),
+/* كل صفحة بتتحمّل بنسخة ASSET_VERSION، وإلا المتصفح بيفضل على نسخة قديمة
+   من ملف الصفحة حتى بعد النشر (الـimport بمسار ثابت) */
+const pageModule = (path) => import(`${path}?v=${ASSET_VERSION}`);
 
-  products: () => import('/pages/products.js'),
-  returns: () => import('/pages/returns.js'),
-  purchases: () => import('/pages/purchases.js'),
-  reports: () => import('/pages/reports.js')
+const PAGES = {
+  dashboard: () => pageModule('/pages/dashboard.js'),
+  sale: () => pageModule('/pages/sale.js'),
+  stock: () => pageModule('/pages/stock.js'),
+  invoices: () => pageModule('/pages/returns.js'),
+  customers: () => pageModule('/pages/customers.js'),
+  suppliers: () => pageModule('/pages/suppliers.js'),
+  expenses: () => pageModule('/pages/expenses.js'),
+  settings: () => pageModule('/pages/settings.js'),
+
+  products: () => pageModule('/pages/products.js'),
+  returns: () => pageModule('/pages/returns.js'),
+  purchases: () => pageModule('/pages/purchases.js'),
+  reports: () => pageModule('/pages/reports.js')
 };
 
 const PAGE_STYLES = {

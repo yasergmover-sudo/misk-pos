@@ -262,7 +262,11 @@
     .ir-status.is-return{background:#fce9e9;color:#a32b2b}
     .ir-action{padding:6px 10px;font-size:12px}
     .ir-return-action{margin-inline-start:4px}
-    .ir-empty,.ir-hint{padding:18px;text-align:center;color:var(--muted,#777);font-size:13px}
+    .ir-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;border:1px solid var(--border,#e6dfd0);border-radius:12px;background:var(--surface-2,#faf6ec);font-size:13px;font-weight:600}
+.ir-pager span{color:var(--text,#2b2418);font-weight:700}
+.ir-pager button{border:1px solid var(--border,#e6dfd0);border-radius:10px;background:#fff;padding:6px 14px;font-family:inherit;font-size:13px;font-weight:700;color:inherit;cursor:pointer}
+.ir-pager button:disabled{opacity:.45;cursor:not-allowed}
+.ir-empty,.ir-hint{padding:18px;text-align:center;color:var(--muted,#777);font-size:13px}
     .ir-field{display:grid;gap:7px;min-width:0;font-size:13px;font-weight:700}
     .ir-field select,.ir-field textarea{width:100%;min-width:0;box-sizing:border-box;padding:11px;border:1px solid var(--border,#ddd);border-radius:9px;background:var(--surface,#fff);color:inherit;font:inherit}
     .ir-field select{min-height:43px}

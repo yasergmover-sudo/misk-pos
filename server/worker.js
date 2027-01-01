@@ -1980,13 +1980,12 @@ async function markNotificationsRead(request, env, currentUser) {
 
   if (!ids.length) return errorResponse("invalid_request", 400);
 
-  const placeholders = ids.map(() => '?').join(',');
   await env.DB.prepare(`
     UPDATE notifications SET read_at = ?
-    WHERE id IN (${placeholders})
+    WHERE id IN (SELECT value FROM json_each(?))
       AND read_at IS NULL
       AND ${audienceFilter}
-  `).bind(nowIso, ...ids).run();
+  `).bind(nowIso, JSON.stringify(ids)).run();
 
   return json({ ok: true, marked: ids.length });
 }
@@ -2271,6 +2270,9 @@ async function deleteProduct(request, env, id) {
   return json({ ok: true, deleted: true });
 }
 
+/* الباسورد الافتراضي اللي بيتحط في الدامب — أي حساب عليه بيتجبر يغيّره */
+const DEFAULT_ADMIN_PASSWORD = "admin";
+
 async function login(request, env) {
   const body = await readJson(request);
 
@@ -2353,6 +2355,23 @@ async function login(request, env) {
     return errorResponse("invalid_credentials", 401);
   }
 
+  /* أي حساب لسه على الباسورد الافتراضي (admin) بيتقفل عليه كل حاجة
+     لحد ما يحدد باسورد خاص بيه — الجيت في handleApi بتمنع أي روت تاني */
+  const usingDefaultPassword = await verifyPassword(
+    DEFAULT_ADMIN_PASSWORD,
+    user.password_hash
+  );
+
+  let mustChange = Number(user.must_change_password) === 1;
+
+  if (usingDefaultPassword && !mustChange) {
+    await env.DB.prepare(
+      "UPDATE users SET must_change_password = 1 WHERE id = ?"
+    ).bind(user.id).run();
+
+    mustChange = true;
+  }
+
   const token = randomHex(32);
   const expiresAt = new Date(
     nowMs + SESSION_MAX_AGE * 1000
@@ -2386,7 +2405,7 @@ async function login(request, env) {
       id: user.id,
       username: user.username,
       role: user.role,
-      must_change_password: user.must_change_password
+      must_change_password: mustChange ? 1 : 0
     }
   }, 200, {
     "set-cookie":
@@ -2598,16 +2617,17 @@ async function getState(env, currentUserOrRole) {
   let saleItems = [];
 
   if (salesRows.length) {
-    const placeholders = salesRows.map(() => "?").join(",");
-
+    /* بالتاريخ مش بقائمة IDs: يوم فيه ٤٠٠ فاتورة كان بيعدّي حد الباراميترز
+       فـ/api/state كان بيرجع 500 */
     const itemsResult = await env.DB.prepare(`
       SELECT
-        sale_id, name, type, qty, base_qty, price, cost,
-        line_total, net_line_total, line_discount
-      FROM sale_items
-      WHERE sale_id IN (${placeholders})
-      ORDER BY id ASC
-    `).bind(...salesRows.map(sale => sale.id)).all();
+        si.sale_id, si.name, si.type, si.qty, si.base_qty, si.price, si.cost,
+        si.line_total, si.net_line_total, si.line_discount
+      FROM sale_items si
+      JOIN sales s ON s.id = si.sale_id
+      WHERE s.created_at >= ? AND s.created_at < ?
+      ORDER BY si.id ASC
+    `).bind(todayRange.from, todayRange.until).all();
 
     saleItems = rows(itemsResult);
   }
@@ -2844,16 +2864,6 @@ async function saveState(request, env, currentUser) {
     }
 
     settingsChanges.push({ key, value, secret: secretPattern.test(key) });
-
-    statements.push(
-      env.DB.prepare(`
-        INSERT INTO settings (key, value, updated_at)
-        VALUES (?, ?, ?)
-        ON CONFLICT(key) DO UPDATE SET
-          value = excluded.value,
-          updated_at = excluded.updated_at
-      `).bind(key, JSON.stringify(value), now)
-    );
   }
 
   for (const product of body.products) {
@@ -2964,81 +2974,108 @@ async function saveState(request, env, currentUser) {
         p.id, p.cost_per_unit, p.avg_cost,
         (SELECT COUNT(*) FROM stock_movements m WHERE m.product_id = p.id) AS movements
       FROM products p
-      WHERE p.id IN (${ids.map(() => "?").join(",")})
-    `).bind(...ids).all();
+      WHERE p.id IN (SELECT value FROM json_each(?))
+    `).bind(JSON.stringify(ids)).all();
 
     for (const row of rows(costRows)) {
       existingCostMap.set(Number(row.id), row);
     }
   }
 
+  /* الأصناف الجديدة بتاخد ids من بعد آخر id — كده كل الكتابة بتحصل في
+     دفعة واحدة ذرّية، بدل إدخال صنف صنف قبل الدفعة (ده اللي كان بيخلّي
+     الحفظ ينصف ويضيّع أصناف من غير أي رسالة) */
+  const lastIdRow = await env.DB.prepare(
+    'SELECT COALESCE(MAX(id), 0) AS last_id FROM products'
+  ).first();
+
+  let nextId = n(lastIdRow?.last_id) + 1;
+
   for (const product of newProducts) {
-    const result = await env.DB.prepare(`
-      INSERT INTO products (
-        name, kind, unit, stock_qty,
-        cost_per_unit, avg_cost, last_cost,
-        sale_price, wholesale_price, size_ml,
-        category, min_qty,
-        code, barcode, manufacturer,
-        pack_unit, pack_factor, pack_price, allow_pack_break,
-        description, image_key, rev,
-        created_at, updated_at
-      )
-      VALUES (
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-      )
-    `).bind(
-      product.name,
-      product.kind,
-      product.unit,
-      product.stockQty,
-      product.costPerUnit,
-      product.costPerUnit,
-      product.costPerUnit,
-      product.salePrice,
-      product.wholesalePrice,
-      product.sizeMl,
-      product.category,
-      product.minQty,
-      product.code,
-      product.barcode,
-      product.manufacturer,
-      product.packUnit,
-      product.packFactor,
-      product.packPrice,
-      product.allowPackBreak,
-      product.description,
-      product.imageKey,
-      product.imageRev,
-      now,
-      now
-    ).run();
+    product.assignedId = nextId;
+    nextId += 1;
+  }
 
-    const newProductId = result.meta.last_row_id;
+  const openingMovements = [];
 
+  for (const product of newProducts) {
     if (product.stockQty > 0) {
-      statements.push(
-        env.DB.prepare(`
-          INSERT INTO stock_movements (
-            product_id, movement_type, qty, unit_cost,
-            reference_id, note, created_at, user_id
-          )
-          VALUES (?, 'stock_in', ?, ?, ?, ?, ?, ?)
-        `).bind(
-          newProductId,
-          product.stockQty,
-          product.costPerUnit,
-          `opening:${newProductId}`,
-          "رصيد افتتاحي",
-          now,
-          currentUser.id
-        )
-      );
+      openingMovements.push({
+        product_id: product.assignedId,
+        qty: product.stockQty,
+        cost: product.costPerUnit,
+        ref: `opening:${product.assignedId}`
+      });
     }
   }
 
+  const costAdjustments = [];
+
   for (const product of existingProducts) {
+    const beforeCost = existingCostMap.get(Number(product.id));
+    const oldCost = beforeCost ? n(beforeCost.cost_per_unit) : null;
+
+    if (
+      beforeCost &&
+      Math.abs(oldCost - n(product.costPerUnit)) > 1e-9 &&
+      (n(beforeCost.movements) > 0 || n(beforeCost.avg_cost) > 0)
+    ) {
+      costAdjustments.push({
+        product_id: Number(product.id),
+        cost: n(product.costPerUnit),
+        note: `تعديل تكلفة الصنف من شاشة المنتجات: ${oldCost} → ${n(product.costPerUnit)}`
+      });
+    }
+  }
+
+  const productJson = (product, withId) => ({
+    id: withId ? product.assignedId : product.id,
+    name: product.name,
+    kind: product.kind,
+    unit: product.unit,
+    stock_qty: product.stockQty,
+    cost_per_unit: product.costPerUnit,
+    sale_price: product.salePrice,
+    wholesale_price: product.wholesalePrice,
+    size_ml: product.sizeMl,
+    category: product.category,
+    min_qty: product.minQty,
+    code: product.code,
+    barcode: product.barcode,
+    manufacturer: product.manufacturer,
+    pack_unit: product.packUnit,
+    pack_factor: product.packFactor,
+    pack_price: product.packPrice,
+    allow_pack_break: product.allowPackBreak,
+    description: product.description,
+    image_key: product.imageKey,
+    rev: product.imageRev
+  });
+
+  const newProductRows = newProducts.map(product => productJson(product, true));
+  const existingProductRows = existingProducts.map(product => productJson(product, false));
+
+  if (settingsChanges.length) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO settings (key, value, updated_at)
+        SELECT json_extract(value, '$.key'), json_extract(value, '$.value'), ?
+        FROM json_each(?)
+        WHERE true
+        ON CONFLICT(key) DO UPDATE SET
+          value = excluded.value,
+          updated_at = excluded.updated_at
+      `).bind(
+        now,
+        JSON.stringify(settingsChanges.map(change => ({
+          key: change.key,
+          value: JSON.stringify(change.value)
+        })))
+      )
+    );
+  }
+
+  if (newProductRows.length) {
     statements.push(
       env.DB.prepare(`
         INSERT INTO products (
@@ -3051,15 +3088,80 @@ async function saveState(request, env, currentUser) {
           description, image_key, rev,
           created_at, updated_at
         )
-        VALUES (
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        SELECT
+          json_extract(value, '$.id'),
+          json_extract(value, '$.name'),
+          json_extract(value, '$.kind'),
+          json_extract(value, '$.unit'),
+          json_extract(value, '$.stock_qty'),
+          json_extract(value, '$.cost_per_unit'),
+          json_extract(value, '$.cost_per_unit'),
+          json_extract(value, '$.cost_per_unit'),
+          json_extract(value, '$.sale_price'),
+          json_extract(value, '$.wholesale_price'),
+          json_extract(value, '$.size_ml'),
+          json_extract(value, '$.category'),
+          json_extract(value, '$.min_qty'),
+          json_extract(value, '$.code'),
+          json_extract(value, '$.barcode'),
+          json_extract(value, '$.manufacturer'),
+          json_extract(value, '$.pack_unit'),
+          json_extract(value, '$.pack_factor'),
+          json_extract(value, '$.pack_price'),
+          json_extract(value, '$.allow_pack_break'),
+          json_extract(value, '$.description'),
+          json_extract(value, '$.image_key'),
+          json_extract(value, '$.rev'),
+          ?, ?
+        FROM json_each(?)
+      `).bind(now, now, JSON.stringify(newProductRows))
+    );
+  }
+
+  if (existingProductRows.length) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO products (
+          id, name, kind, unit, stock_qty,
+          cost_per_unit, avg_cost, last_cost,
+          sale_price, wholesale_price, size_ml,
+          category, min_qty,
+          code, barcode, manufacturer,
+          pack_unit, pack_factor, pack_price, allow_pack_break,
+          description, image_key, rev,
+          created_at, updated_at
+        )
+        SELECT
+          json_extract(value, '$.id'),
+          json_extract(value, '$.name'),
+          json_extract(value, '$.kind'),
+          json_extract(value, '$.unit'),
+          json_extract(value, '$.stock_qty'),
+          json_extract(value, '$.cost_per_unit'),
+          json_extract(value, '$.cost_per_unit'),
+          json_extract(value, '$.cost_per_unit'),
+          json_extract(value, '$.sale_price'),
+          json_extract(value, '$.wholesale_price'),
+          json_extract(value, '$.size_ml'),
+          json_extract(value, '$.category'),
+          json_extract(value, '$.min_qty'),
+          json_extract(value, '$.code'),
+          json_extract(value, '$.barcode'),
+          json_extract(value, '$.manufacturer'),
+          json_extract(value, '$.pack_unit'),
+          json_extract(value, '$.pack_factor'),
+          json_extract(value, '$.pack_price'),
+          json_extract(value, '$.allow_pack_break'),
+          json_extract(value, '$.description'),
+          json_extract(value, '$.image_key'),
+          json_extract(value, '$.rev'),
           COALESCE(
-            (SELECT created_at FROM products WHERE id = ?),
+            (SELECT created_at FROM products WHERE id = json_extract(value, '$.id')),
             ?
           ),
           ?
-        )
+        FROM json_each(?)
+        WHERE true
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           kind = excluded.kind,
@@ -3085,72 +3187,58 @@ async function saveState(request, env, currentUser) {
           image_key = excluded.image_key,
           rev = excluded.rev,
           updated_at = excluded.updated_at
-      `).bind(
-        product.id,
-        product.name,
-        product.kind,
-        product.unit,
-        product.stockQty,
-        product.costPerUnit,
-        product.costPerUnit,
-        product.costPerUnit,
-        product.salePrice,
-        product.wholesalePrice,
-        product.sizeMl,
-        product.category,
-        product.minQty,
-        product.code,
-        product.barcode,
-        product.manufacturer,
-        product.packUnit,
-        product.packFactor,
-        product.packPrice,
-        product.allowPackBreak,
-        product.description,
-        product.imageKey,
-        product.imageRev,
-        product.id,
-        now,
-        now
-      )
+      `).bind(now, now, JSON.stringify(existingProductRows))
     );
+  }
 
-    /* تغيّر التكلفة على صنف ليه تاريخ حركات: نسجّل الحركة، والمتوسط ما يتلمسش */
-    const beforeCost = existingCostMap.get(Number(product.id));
-    const oldCost = beforeCost ? n(beforeCost.cost_per_unit) : null;
-
-    if (
-      beforeCost &&
-      Math.abs(oldCost - n(product.costPerUnit)) > 1e-9 &&
-      (n(beforeCost.movements) > 0 || n(beforeCost.avg_cost) > 0)
-    ) {
-      statements.push(
-        env.DB.prepare(`
-          INSERT INTO stock_movements (
-            product_id, movement_type, qty, unit_cost,
-            reference_id, note, created_at, user_id
-          )
-          VALUES (?, 'cost_adjustment', 0, ?, NULL, ?, ?, ?)
-        `).bind(
-          Number(product.id),
-          n(product.costPerUnit),
-          `تعديل تكلفة الصنف من شاشة المنتجات: ${oldCost} → ${n(product.costPerUnit)}`,
-          now,
-          currentUser?.id ?? null
+  if (openingMovements.length) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO stock_movements (
+          product_id, movement_type, qty, unit_cost,
+          reference_id, note, created_at, user_id
         )
-      );
-    }
+        SELECT
+          json_extract(value, '$.product_id'),
+          'stock_in',
+          json_extract(value, '$.qty'),
+          json_extract(value, '$.cost'),
+          json_extract(value, '$.ref'),
+          'رصيد افتتاحي',
+          ?, ?
+        FROM json_each(?)
+      `).bind(now, currentUser.id, JSON.stringify(openingMovements))
+    );
+  }
+
+  if (costAdjustments.length) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO stock_movements (
+          product_id, movement_type, qty, unit_cost,
+          reference_id, note, created_at, user_id
+        )
+        SELECT
+          json_extract(value, '$.product_id'),
+          'cost_adjustment',
+          0,
+          json_extract(value, '$.cost'),
+          NULL,
+          json_extract(value, '$.note'),
+          ?, ?
+        FROM json_each(?)
+      `).bind(now, currentUser?.id ?? null, JSON.stringify(costAdjustments))
+    );
   }
 
   let settingsAudit = [];
 
   if (settingsChanges.length) {
     try {
-      const placeholders = settingsChanges.map(() => "?").join(",");
-
+      /* المفاتيح جاية من الطلب — قائمة JSON بباراميتر واحد بدل ? لكل مفتاح */
       const previousRows = await env.DB.prepare(
-        `SELECT key, value FROM settings WHERE key IN (${placeholders})`
-      ).bind(...settingsChanges.map(change => change.key)).all();
+        "SELECT key, value FROM settings WHERE key IN (SELECT value FROM json_each(?))"
+      ).bind(JSON.stringify(settingsChanges.map(change => change.key))).all();
 
       const previous = new Map();
 
@@ -3201,7 +3289,9 @@ async function saveState(request, env, currentUser) {
         return errorResponse('duplicate_product_barcode', 400);
       }
 
-      return errorResponse('server_error', 500);
+      console.error('[misk] POST /api/state failed: ' + message, error?.stack || '');
+
+      return errorResponse(`server_error: ${message.slice(0, 300)}`, 500);
     }
   }
 
@@ -3981,9 +4071,9 @@ async function listPurchases(url, env) {
       pr.name AS product_name, pr.unit
     FROM purchase_items pi
     LEFT JOIN products pr ON pr.id = pi.product_id
-    WHERE pi.purchase_id IN (${ids.map(() => "?").join(",")})
+    WHERE pi.purchase_id IN (SELECT value FROM json_each(?))
     ORDER BY pi.id ASC
-  `).bind(...ids).all();
+  `).bind(JSON.stringify(ids)).all();
 
   const itemsByPurchase = new Map();
 
@@ -4107,13 +4197,12 @@ async function listCustomerBlends(env, customerId) {
 
   if (productIdSet.size > 0) {
     const ids = [...productIdSet];
-    const placeholders = ids.map(() => "?").join(",");
 
     const productsResult = await env.DB.prepare(`
       SELECT id, name
       FROM products
-      WHERE id IN (${placeholders})
-    `).bind(...ids).all();
+      WHERE id IN (SELECT value FROM json_each(?))
+    `).bind(JSON.stringify(ids)).all();
 
     for (const product of rows(productsResult)) {
       productNames.set(Number(product.id), product.name || "");
@@ -5450,10 +5539,56 @@ async function cancelPurchase(request, env, currentUser, id) {
 }
 
 async function listSales(url, env) {
+  /* صفحة حقيقية: limit/offset (أو page) + بحث وتاريخ على السيرفر،
+     والإجمالي بيتحسب على كل الصفوف مش على الصفحة المحمّلة. */
   const limitParam = Number(url.searchParams.get("limit"));
   const limit = Number.isInteger(limitParam) && limitParam > 0
-    ? Math.min(limitParam, 50)
-    : 20;
+    ? Math.min(limitParam, 200)
+    : 50;
+
+  const offsetParam = Number(url.searchParams.get("offset"));
+  const pageParam = Number(url.searchParams.get("page"));
+
+  const offset = Number.isInteger(offsetParam) && offsetParam > 0
+    ? offsetParam
+    : (Number.isInteger(pageParam) && pageParam > 1 ? (pageParam - 1) * limit : 0);
+
+  const search = String(url.searchParams.get("q") || "").trim();
+  const from = String(url.searchParams.get("from") || "").trim();
+  const to = String(url.searchParams.get("to") || "").trim();
+
+  const where = [];
+  const params = [];
+
+  if (from) { where.push("s.created_at >= ?"); params.push(from); }
+  if (to) { where.push("s.created_at < ?"); params.push(to); }
+
+  if (search) {
+    /* البحث على رقم الفاتورة واسم العميل — مش على الـid،
+       عشان أي رقم صغير كان بيطابق كل الصفوف */
+    where.push(`(
+      CAST(COALESCE(s.invoice_no, 0) AS TEXT) LIKE ?
+      OR COALESCE(c.name, '') LIKE ?
+    )`);
+    const like = `%${search}%`;
+    params.push(like, like);
+  }
+
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+  const totalsRow = await env.DB.prepare(`
+    SELECT
+      COUNT(*) AS total,
+      COALESCE(SUM(s.total), 0) AS sum_total,
+      COALESCE(SUM(s.paid), 0) AS sum_paid,
+      COALESCE(SUM(s.remaining), 0) AS sum_remaining
+    FROM sales s
+    LEFT JOIN customers c ON c.id = s.customer_id
+    ${whereSql}
+  `).bind(...params).first();
+
+  const total = n(totalsRow?.total);
+  const pages = limit > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
 
   const salesResult = await env.DB.prepare(`
     SELECT
@@ -5463,14 +5598,25 @@ async function listSales(url, env) {
       c.name AS customer_name
     FROM sales s
     LEFT JOIN customers c ON c.id = s.customer_id
+    ${whereSql}
     ORDER BY s.created_at DESC, s.id DESC
-    LIMIT ?
-  `).bind(limit).all();
+    LIMIT ? OFFSET ?
+  `).bind(...params, limit, offset).all();
 
   const sales = rows(salesResult);
 
   if (!sales.length) {
-    return json({ sales: [] });
+    return json({
+      sales: [],
+      total,
+      pages,
+      limit,
+      offset,
+      page: Math.floor(offset / limit) + 1,
+      sum_total: money2(n(totalsRow?.sum_total)),
+      sum_paid: money2(n(totalsRow?.sum_paid)),
+      sum_remaining: money2(n(totalsRow?.sum_remaining))
+    });
   }
 
   const placeholders = sales.map(() => "?").join(",");
@@ -5483,17 +5629,17 @@ async function listSales(url, env) {
       p.unit AS base_unit, p.pack_unit AS pack_unit
     FROM sale_items si
     LEFT JOIN products p ON p.id = si.product_id
-    WHERE si.sale_id IN (${placeholders})
+    WHERE si.sale_id IN (SELECT value FROM json_each(?))
     ORDER BY si.id ASC
-  `).bind(...sales.map(sale => sale.id)).all();
+  `).bind(JSON.stringify(sales.map(sale => sale.id))).all();
 
   const returnedResult = await env.DB.prepare(`
     SELECT ri.sale_item_id, COALESCE(SUM(ri.qty), 0) AS returned
     FROM return_items ri
     JOIN returns r ON r.id = ri.return_id
-    WHERE r.sale_id IN (${placeholders})
+    WHERE r.sale_id IN (SELECT value FROM json_each(?))
     GROUP BY ri.sale_item_id
-  `).bind(...sales.map(sale => sale.id)).all();
+  `).bind(JSON.stringify(sales.map(sale => sale.id))).all();
 
   const returnedMap = new Map(
     rows(returnedResult).map(row => [Number(row.sale_item_id), n(row.returned)])
@@ -5529,6 +5675,14 @@ async function listSales(url, env) {
   }
 
   return json({
+    total,
+    pages,
+    limit,
+    offset,
+    page: Math.floor(offset / limit) + 1,
+    sum_total: money2(n(totalsRow?.sum_total)),
+    sum_paid: money2(n(totalsRow?.sum_paid)),
+    sum_remaining: money2(n(totalsRow?.sum_remaining)),
     sales: sales.map(sale => ({
       id: sale.id,
       at: sale.created_at,
@@ -5587,9 +5741,9 @@ async function listReturns(url, env) {
         ri.name, ri.qty, ri.price, ri.cost, ri.restocked,
         ri.unit_kind, ri.factor, ri.base_qty
       FROM return_items ri
-      WHERE ri.return_id IN (${placeholders})
+      WHERE ri.return_id IN (SELECT value FROM json_each(?))
       ORDER BY ri.id ASC
-    `).bind(...ids).all();
+    `).bind(JSON.stringify(ids)).all();
 
     for (const item of rows(itemsResult)) {
       if (!itemsByReturn.has(item.return_id)) {
@@ -5615,9 +5769,9 @@ async function listReturns(url, env) {
       SELECT return_id, COALESCE(SUM(amount), 0) AS amount,
              MAX(method) AS method
       FROM refunds
-      WHERE return_id IN (${placeholders})
+      WHERE return_id IN (SELECT value FROM json_each(?))
       GROUP BY return_id
-    `).bind(...ids).all();
+    `).bind(JSON.stringify(ids)).all();
 
     for (const row of rows(refundsResult)) {
       refundsByReturn.set(row.return_id, {
@@ -6244,8 +6398,8 @@ async function createReturn(request, env, currentUser) {
     ? await env.DB.prepare(`
         SELECT id, name, cost_per_unit, avg_cost, size_ml
         FROM products
-        WHERE id IN (${productIds.map(() => "?").join(",")})
-      `).bind(...productIds).all()
+        WHERE id IN (SELECT value FROM json_each(?))
+      `).bind(JSON.stringify(productIds)).all()
     : { results: [] };
 
   const productMap = new Map(
@@ -6692,8 +6846,8 @@ async function createSale(request, env, currentUser) {
       pack_unit, pack_factor, pack_price, allow_pack_break,
       active
     FROM products
-    WHERE id IN (${placeholders})
-  `).bind(...ids).all();
+    WHERE id IN (SELECT value FROM json_each(?))
+  `).bind(JSON.stringify(ids)).all();
 
   const productMap = new Map(
     rows(productResult).map(product => [product.id, product])
@@ -7947,14 +8101,16 @@ async function getCurrentShift(request, env) {
     new Date().toISOString()
   ).first();
 
+  /* المرتجع الكاش بيتخصم مرة واحدة بس: بيتسجل حركة cash_out في الدرج،
+     وبنخصمه هنا كمان كان بيخصم مرتين (500 + 2049 − 433.55 = 2115.45
+     كانت بتطلع 1681.90). الحركة هي مصدر الحقيقة للكاش اللي خرج. */
   const expectedCash = money2(
     Number(shift.opening_float) +
     Number(totals?.cash_in || 0) -
     Number(totals?.cash_out || 0) -
     Number(totals?.petty_expense || 0) +
     Number(cashSales?.amount || 0) -
-    Number(transferCollections?.amount || 0) -
-    Number(cashRefunds?.amount || 0)
+    Number(transferCollections?.amount || 0)
   );
 
   return json({
@@ -8135,7 +8291,9 @@ async function buildShiftSummary(env, shift) {
   const priorCollections = money2(n(priorCollectionsRow?.amount));
   const drawerInOther = money2(cashIn - priorCollections);
 
-  const netCash = money2(cashPaid - cashRefunds + cashIn - cashOut - petty);
+  /* cashRefunds مش جزء من الحساب: المرتجع الكاش موجود في cashOut كحركة،
+     وخصمه هنا تاني كان بيطلّع الدرج ناقص بقيمة المرتجع. */
+  const netCash = money2(cashPaid + cashIn - cashOut - petty);
   const openingFloat = money2(n(shift.opening_float));
   const expectedCash = money2(openingFloat + netCash);
 
@@ -10833,7 +10991,7 @@ async function buildReport(env, selectedMonth, rangeMode) {
     todayExpenseResult
   ] = await Promise.all([
     env.DB.prepare(`
-      SELECT id, created_at, total, cost, profit
+      SELECT id, created_at, total, cost, profit, discount
       FROM sales
       WHERE created_at >= ? AND created_at < ? AND cancelled_at IS NULL
       ORDER BY created_at ASC
@@ -10920,13 +11078,14 @@ async function buildReport(env, selectedMonth, rangeMode) {
         si.qty AS sale_qty,
         si.net_line_total AS sale_net_line_total,
         si.line_total AS sale_line_total,
+        si.sale_id AS sale_id,
         p.category
       FROM return_items ri
       LEFT JOIN sale_items si ON si.id = ri.sale_item_id
       LEFT JOIN products p ON p.id = si.product_id
-      WHERE ri.return_id IN (${returnIds.map(() => "?").join(",")})
+      WHERE ri.return_id IN (SELECT value FROM json_each(?))
       ORDER BY ri.id ASC
-    `).bind(...returnIds).all();
+    `).bind(JSON.stringify(returnIds)).all();
 
     returnItems = rows(returnItemsResult);
   }
@@ -10953,9 +11112,9 @@ async function buildReport(env, selectedMonth, rangeMode) {
         p.category
       FROM sale_items si
       LEFT JOIN products p ON p.id = si.product_id
-      WHERE si.sale_id IN (${placeholders})
+      WHERE si.sale_id IN (SELECT value FROM json_each(?))
       ORDER BY si.id ASC
-    `).bind(...saleIds).all();
+    `).bind(JSON.stringify(saleIds)).all();
 
     saleItems = rows(itemsResult);
   }
@@ -11063,6 +11222,32 @@ async function buildReport(env, selectedMonth, rangeMode) {
     }
   }
 
+  /* خصم الفاتورة (اللي على مستوى الفاتورة مش البند) لازم يتوزّع على البنود،
+     وإلا الأصنف والأقسام بتطلع ربح أعلى من الحقيقة. التوزيع نسبي على صافي
+     البند — نفس منطق نصيب المرتجع. كده مجموع الأصناف = صافي الفاتورة بالظبط. */
+  const saleById = new Map(sales.map(sale => [sale.id, sale]));
+  const netSumBySale = new Map();
+
+  for (const item of saleItems) {
+    const key = item.sale_id;
+    netSumBySale.set(
+      key,
+      (netSumBySale.get(key) || 0) + (n(item.net_line_total) || n(item.line_total))
+    );
+  }
+
+  const invoiceDiscountRatio = (saleId) => {
+    const sale = saleById.get(saleId);
+    const sum = netSumBySale.get(saleId) || 0;
+    const discount = sale ? n(sale.discount) : 0;
+
+    if (!sale || sum <= 0 || discount <= 0) return 0;
+
+    return Math.min(1, discount / sum);
+  };
+
+  const itemsBySaleForUnits = new Map();
+
   for (const item of saleItems) {
     const categoryName = item.category || (
       item.type === "bottle" ? "تركيبات" : "أخرى"
@@ -11079,8 +11264,11 @@ async function buildReport(env, selectedMonth, rangeMode) {
 
     const category = categories.get(categoryName);
     const soldBase = n(item.base_qty) || n(item.qty) || 0;
-    category.s += n(item.line_total);
-    category.net += n(item.line_total) - n(item.cost) * soldBase;
+    const lineNet = n(item.net_line_total) || n(item.line_total);
+    const effective = lineNet * (1 - invoiceDiscountRatio(item.sale_id));
+
+    category.s += effective;
+    category.net += effective - n(item.cost) * soldBase;
     category.u += soldBase;
 
     if (!topItems.has(item.name)) {
@@ -11094,10 +11282,15 @@ async function buildReport(env, selectedMonth, rangeMode) {
 
     const top = topItems.get(item.name);
     top.qty += soldBase;
-    top.s += n(item.net_line_total) || n(item.line_total);
+    top.s += effective;
     top.c += n(item.cost) * soldBase;
 
-    const sale = sales.find(row => row.id === item.sale_id);
+    itemsBySaleForUnits.set(
+      item.sale_id,
+      (itemsBySaleForUnits.get(item.sale_id) || 0) + soldBase
+    );
+
+    const sale = saleById.get(item.sale_id);
 
     if (sale) {
       const day = cairoDate(new Date(sale.created_at));
@@ -11224,8 +11417,14 @@ async function buildReport(env, selectedMonth, rangeMode) {
 
     const category = categories.get(categoryName);
     const returnedBase = n(item.base_qty) || n(item.qty);
-    category.s -= n(item.qty) * n(item.price);
-    category.net -= n(item.qty) * n(item.price) - n(item.cost);
+    const saleQty0 = n(item.sale_qty);
+    const netLine0 = n(item.sale_net_line_total) || n(item.sale_line_total);
+    const returnedNet0 = (saleQty0 > 0
+      ? netLine0 * (n(item.qty) / saleQty0)
+      : n(item.qty) * n(item.price)) * (1 - invoiceDiscountRatio(item.sale_id));
+
+    category.s -= returnedNet0;
+    category.net -= returnedNet0 - n(item.cost);
     category.u -= returnedBase;
 
     if (!topItems.has(item.name)) {
@@ -11240,9 +11439,9 @@ async function buildReport(env, selectedMonth, rangeMode) {
     const saleQty = n(item.sale_qty);
     const netLine = n(item.sale_net_line_total) || n(item.sale_line_total);
     // من غير تقريب هنا: التقريب بيحصل مرة واحدة عند الخرج (money2 في productRows).
-    const returnedShare = saleQty > 0
+    const returnedShare = (saleQty > 0
       ? netLine * (n(item.qty) / saleQty)
-      : n(item.qty) * n(item.price);
+      : n(item.qty) * n(item.price)) * (1 - invoiceDiscountRatio(item.sale_id));
 
     top.s -= returnedShare;
     top.c -= n(item.cost);
@@ -11293,11 +11492,7 @@ async function buildReport(env, selectedMonth, rangeMode) {
 
   const todayUnits = sales
     .filter(sale => cairoDate(new Date(sale.created_at)) === today)
-    .reduce((total, sale) => {
-      return total + saleItems
-        .filter(item => item.sale_id === sale.id)
-        .reduce((qty, item) => qty + (n(item.base_qty) || n(item.qty)), 0);
-    }, 0);
+    .reduce((total, sale) => total + (itemsBySaleForUnits.get(sale.id) || 0), 0);
 
   const monthSales = salesByMonth.get(month) || {
     s: 0,
@@ -11462,8 +11657,18 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       try {
         return await handleApi(request, env);
-      } catch {
-        return errorResponse("server_error", 500);
+      } catch (error) {
+        /* لازم نعرف الخطأ الحقيقي: رسالة "server_error" لوحدها مش بتقول
+           لأي حد إيه اللي حصل، والسجل هو اللي بيوصلنا للسبب */
+        const raw = String(error?.message || error || "unknown_error");
+        const detail = raw.slice(0, 300);
+
+        console.error(
+          `[misk] ${request.method} ${url.pathname} failed: ${detail}`,
+          error?.stack || ""
+        );
+
+        return errorResponse(`server_error: ${detail}`, 500);
       }
     }
 
