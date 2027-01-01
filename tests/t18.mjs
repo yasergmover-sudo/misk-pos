@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import { D1, makeEnv } from './d1-shim.mjs';
 import { hashPassword } from './lib.mjs';
-const W = process.env.W ? new URL(process.env.W, 'file://' + process.cwd() + '/').href : new URL('./worker.js', import.meta.url).href;
+import { buildDatabase } from './migrate.mjs';
+const W = process.env.W ? new URL(process.env.W, 'file://' + process.cwd() + '/').href : new URL('../server/worker.js', import.meta.url).href;
 const dbPath = '/tmp/misk-t18.sqlite';
 try { fs.unlinkSync(dbPath); } catch {}
 const db = new D1(dbPath); db.db.exec('PRAGMA foreign_keys = ON;');
-db.db.exec(fs.readFileSync('schema.sql', 'utf8'));
-for (const f of fs.readdirSync('server/migrations').filter(f => f.endsWith('.sql')).sort()) { if (Number(f.slice(0,3))<=12) continue; try { db.db.exec(fs.readFileSync('server/migrations/'+f,'utf8')); } catch {} }
+buildDatabase(db.db);
 // simulate a LIVE shop DB: 010 already created error_log in the OLD shape before 044 ever ran
 db.db.exec('DROP TABLE IF EXISTS error_log');
 db.db.exec('CREATE TABLE error_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, method TEXT, path TEXT, message TEXT, stack TEXT)');

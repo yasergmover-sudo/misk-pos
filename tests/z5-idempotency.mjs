@@ -4,13 +4,13 @@
 import fs from 'node:fs';
 import { D1, makeEnv } from './d1-shim.mjs';
 import { hashPassword } from './lib.mjs';
+import { buildDatabase } from './migrate.mjs';
 const W = new URL('../server/worker.js', import.meta.url).href;
 const dbPath = '/tmp/misk-z5.sqlite';
 try { fs.unlinkSync(dbPath); } catch {}
 const db = new D1(dbPath);
+buildDatabase(db.db);
 db.db.exec('PRAGMA foreign_keys = ON;');
-db.db.exec(fs.readFileSync('schema.sql', 'utf8'));
-for (const f of fs.readdirSync('server/migrations').filter(f => f.endsWith('.sql')).sort()) { if (Number(f.slice(0,3)) <= 12) continue; try { db.db.exec(fs.readFileSync('server/migrations/' + f, 'utf8')); } catch {} }
 const env = makeEnv(db);
 const worker = (await import(W + '?l=' + Date.now())).default;
 const uid = db.db.prepare('SELECT id FROM users ORDER BY id LIMIT 1').get().id;

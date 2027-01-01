@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import { D1, makeEnv } from './d1-shim.mjs';
 import { hashPassword } from './lib.mjs';
-const W = process.env.W ? new URL(process.env.W, 'file://' + process.cwd() + '/').href : new URL('./worker.js', import.meta.url).href;
+import { buildDatabase } from './migrate.mjs';
+const W = process.env.W ? new URL(process.env.W, 'file://' + process.cwd() + '/').href : new URL('../server/worker.js', import.meta.url).href;
 const dbPath='/tmp/misk-t23.sqlite'; try{fs.unlinkSync(dbPath);}catch{}
 const db=new D1(dbPath); db.db.exec('PRAGMA foreign_keys = ON;');
-db.db.exec(fs.readFileSync('schema.sql','utf8'));
-for (const f of fs.readdirSync('server/migrations').filter(f=>f.endsWith('.sql')).sort()){ if(Number(f.slice(0,3))<=12) continue; try{db.db.exec(fs.readFileSync('server/migrations/'+f,'utf8'));}catch{} }
+buildDatabase(db.db);
 const env=makeEnv(db); const worker=(await import(W+'?t='+Date.now())).default;
 async function call(m,p,{body,cookie}={}){const h={};if(cookie)h.Cookie=cookie;let b;if(body!==undefined){h['content-type']='application/json';b=JSON.stringify(body);}const r=await worker.fetch(new Request('https://misk.test'+p,{method:m,headers:h,body:b}),env);const t=await r.text();let j;try{j=JSON.parse(t);}catch{j=t;}return{status:r.status,json:j,headers:r.headers};}
 const now=new Date().toISOString();

@@ -4,6 +4,7 @@ import { D1, makeEnv } from './d1-shim.mjs';
 import { hashPassword } from './lib.mjs';
 
 import path from 'node:path';
+import { buildDatabase } from './migrate.mjs';
 const WORKER = process.env.W
   ? path.resolve(process.cwd(), process.env.W)
   : new URL('../server/worker.js', import.meta.url).pathname;
@@ -11,11 +12,7 @@ const dbPath = process.env.DB || '/tmp/misk-t9.sqlite';
 try { fs.unlinkSync(dbPath); } catch {}
 const db = new D1(dbPath);
 db.db.exec('PRAGMA foreign_keys = ON;');
-db.db.exec(fs.readFileSync('schema.sql', 'utf8'));
-for (const f of fs.readdirSync('server/migrations').filter(f => f.endsWith('.sql')).sort()) {
-  if (Number(f.slice(0, 3)) <= 12) continue;
-  try { db.db.exec(fs.readFileSync('server/migrations/' + f, 'utf8')); } catch {}
-}
+buildDatabase(db.db);
 const env = makeEnv(db);
 const worker = (await import(WORKER + '?v=' + Date.now())).default;
 async function call(method, path, { body, cookie } = {}) {
