@@ -1,0 +1,201 @@
+name: build-windows
+
+# Two shells from one tree:
+#   win7-electron22 -> Electron 22.3.27, the last line that runs on Windows 7 (ABI 110)
+#   modern          -> current Electron (ABI 130), Windows 10/11
+# The only thing that differs is the Electron version and the better-sqlite3 build.
+
+on:
+  push:
+    branches: [desktop]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  win7-electron22:
+    runs-on: windows-latest
+    env:
+      ELECTRON_VERSION: 22.3.27
+      BETTER_SQLITE3_VERSION: 8.5.2
+      BETTER_SQLITE3_ABI: v110
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: install local server dependencies
+        working-directory: local
+        run: npm install --no-audit --no-fund
+
+      - name: put the Electron 22 prebuilt driver in place
+        shell: pwsh
+        run: |
+          $url = "https://github.com/WiseLibs/better-sqlite3/releases/download/v$env:BETTER_SQLITE3_VERSION/better-sqlite3-v$env:BETTER_SQLITE3_VERSION-electron-$env:BETTER_SQLITE3_ABI-win32-x64.tar.gz"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\driver.tar.gz"
+          Remove-Item -Recurse -Force local\node_modules\better-sqlite3\build -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path local\node_modules\better-sqlite3\build | Out-Null
+          tar -xzf "$env:RUNNER_TEMP\driver.tar.gz" -C local\node_modules\better-sqlite3
+          if (-not (Test-Path local\node_modules\better-sqlite3\build\Release\better_sqlite3.node)) {
+            throw "the prebuilt driver did not land where the server expects it"
+          }
+
+      - name: install shell dependencies
+        working-directory: app
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund --no-save electron@22.3.27
+
+      - name: build the installer
+        working-directory: app
+        run: npx electron-builder --win nsis --x64 --config.electronVersion=22.3.27
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: misk-windows7
+          path: dist/*.exe
+          if-no-files-found: error
+
+  modern:
+    runs-on: windows-latest
+    env:
+      ELECTRON_VERSION: 33.4.11
+      BETTER_SQLITE3_VERSION: 11.10.0
+      BETTER_SQLITE3_ABI: v130
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: install local server dependencies
+        working-directory: local
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund better-sqlite3@11.10.0
+
+      - name: put the modern prebuilt driver in place
+        shell: pwsh
+        run: |
+          $url = "https://github.com/WiseLibs/better-sqlite3/releases/download/v$env:BETTER_SQLITE3_VERSION/better-sqlite3-v$env:BETTER_SQLITE3_VERSION-electron-$env:BETTER_SQLITE3_ABI-win32-x64.tar.gz"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\driver.tar.gz"
+          Remove-Item -Recurse -Force local\node_modules\better-sqlite3\build -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path local\node_modules\better-sqlite3\build | Out-Null
+          tar -xzf "$env:RUNNER_TEMP\driver.tar.gz" -C local\node_modules\better-sqlite3
+          if (-not (Test-Path local\node_modules\better-sqlite3\build\Release\better_sqlite3.node)) {
+            throw "the prebuilt driver did not land where the server expects it"
+          }
+
+      - name: install shell dependencies
+        working-directory: app
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund --no-save electron@33.4.11
+
+      - name: build the installer
+        working-directory: app
+        run: npx electron-builder --win nsis --x64 --config.electronVersion=33.4.11
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: misk-modern
+          path: dist/*.exe
+          if-no-files-found: error
+
+  draft-release:
+    needs: [win7-electron22, modern]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: list the installers
+        run: find artifacts -type f -name '*.exe' -printf '%p %s bytes\n' | sort
+
+      - name: create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find artifacts -type f -name '*.exe' | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "no installers were produced" >&2
+            exit 1
+          fi
+          printf '%s\n' "${files[@]}"
+          if gh release view v0.1.0-desktop >/dev/null 2>&1; then
+            gh release upload v0.1.0-desktop "${files[@]}" --clobber
+          else
+            gh release create v0.1.0-desktop --draft \
+              --title "Misk desktop v0.1.0 — test build" \
+              --notes "Test build for review. Not a published release. Two installers: Windows 7 (Electron 22.3.27, better-sqlite3 8.5.2) and Windows 10/11 (Electron 33.4.11, better-sqlite3 11.10.0)." \
+              "${files[@]}"
+          fi
+
+  build-status:
+    needs: [win7-electron22, modern, draft-release]
+    if: always() && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: desktop
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          path: artifacts
+
+      - name: write BUILD-STATUS.md
+        env:
+          WIN7: ${{ needs.win7-electron22.result }}
+          MODERN: ${{ needs.modern.result }}
+          REL: ${{ needs.draft-release.result }}
+        run: |
+          set -euo pipefail
+          {
+            echo "# Build status"
+            echo
+            echo "- time (UTC): $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            echo "- run: ${{ github.run_id }} (attempt ${{ github.run_attempt }})"
+            echo "- commit: ${{ github.sha }}"
+            echo "- ref: ${{ github.ref_name }}"
+            echo
+            echo "| job | conclusion |"
+            echo "| --- | --- |"
+            echo "| win7-electron22 | $WIN7 |"
+            echo "| modern | $MODERN |"
+            echo "| draft-release | $REL |"
+            echo
+            echo "## installers"
+            echo
+            if find artifacts -name '*.exe' 2>/dev/null | grep -q .; then
+              find artifacts -name '*.exe' -printf '- `%p` - %s bytes\n' | sort
+            else
+              echo "none"
+            fi
+          } > BUILD-STATUS.md
+          cat BUILD-STATUS.md
+
+      - name: commit the status back to desktop
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add BUILD-STATUS.md
+          if git diff --cached --quiet; then
+            echo "nothing changed"
+            exit 0
+          fi
+          git commit -m "build status: run ${{ github.run_id }} [skip ci]"
+          git pull --rebase origin desktop || true
+          git push origin HEAD:desktop
