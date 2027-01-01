@@ -2,11 +2,9 @@
 // must stay whole piasters. The client has to send gross prices plus the
 // discount instead of folding the discount into each line price.
 import fs from 'node:fs';
-import path from 'node:path';
 import { freshDb, addProduct, check, summary, q, one } from './h.mjs';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
-const SRC_PATH = process.env.SALE_JS || path.join(ROOT, 'public/pages/sale.js');
+const SRC_PATH = process.env.SALE_JS || '/workspace/misk-fix/public/pages/sale.js';
 const SRC = fs.readFileSync(SRC_PATH, 'utf8');
 
 function slice(startMarker, endMarker) {

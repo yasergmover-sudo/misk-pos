@@ -465,7 +465,11 @@ function renderReceiptPaper() {
     getFieldValue('shop_name') ||
     'اسم المحل';
 
-  const footer = getFieldValue('receipt_footer') || 'شكرًا لزيارتكم';
+  /* مصدر واحد: اللي محفوظ في البراندنج الأول، وبعده حقل الإيصال، وبعده الافتراضي */
+  const brand = (typeof window !== 'undefined' && window.MiskBranding && window.MiskBranding.brand) || {};
+  const footer = String(brand.receipt_footer || '').trim()
+    || getFieldValue('receipt_footer')
+    || 'شكرًا لزيارتكم';
 
   return `
     <h3>${escapeHtml(title)}</h3>

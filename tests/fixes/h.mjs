@@ -1,15 +1,11 @@
 // Shared harness for the fix tests: every test starts from a copy of the
 // pre-deploy production dump, migrated exactly like production (008 + 009).
 import fs from 'node:fs';
-import path from 'node:path';
 import {
   loadWorker, applySqlFile, applySqlText, hashPassword, q, one, loginCookie
 } from '../lib.mjs';
 
-// المسارات نسبة لجذر الريبو مش للجهاز — عشان السويت تشتغل من أي checkout
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
-export const DUMP = process.env.MISK_PROD_DUMP || path.join(ROOT, 'prod/misk-prod-backup.sql');
-export const MIGRATIONS_DIR = process.env.MISK_MIGRATIONS || path.join(ROOT, 'server/migrations');
+export const DUMP = '/workspace/misk-fix/prod/misk-prod-backup.sql';
 
 let failures = 0;
 let checks = 0;
@@ -42,7 +38,7 @@ export async function freshDb(name, options = {}) {
   w.db.db.exec(fs.readFileSync(DUMP, 'utf8'));
   applySqlFile(w.db, '008-users-da50bda9.sql');
   applySqlFile(w.db, '009-images-1af83809.sql');
-  for (const extra of fs.readdirSync(MIGRATIONS_DIR)) {
+  for (const extra of fs.readdirSync('/workspace/misk-fix/server/migrations')) {
     // 001-009 are already in the dump; from 010 on the dump is behind.
     if (Number(extra.slice(0, 3)) >= 10) applySqlFile(w.db, extra);
   }

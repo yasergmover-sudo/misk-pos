@@ -42,7 +42,7 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '66';
+const ASSET_VERSION = '67';
 
 const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 
@@ -633,6 +633,7 @@ function topbarHtml(active) {
     <header class="topbar">
       <div class="topbar-brand">
         <img class="topbar-logo" data-brand-logo src="/brand/misk-word-purple.png" alt="مسك للعطور" width="900" height="420">
+        <span class="topbar-tagline" data-brand-tagline hidden></span>
       </div>
 
       <div class="topbar-actions">
@@ -650,7 +651,7 @@ function topbarHtml(active) {
         <button type="button" class="topbar-bell"
           data-topbar-bell
           data-action="toggle-notifications"
-          aria-label="الإشعارات"
+          aria-label="الإشعارات${Number(notifications.unread) > 0 ? '، ' + escapeHtml(String(notifications.unread)) + ' إشعار' : ''}"
           aria-haspopup="dialog"
           aria-expanded="${notifPanelOpen ? 'true' : 'false'}">
           <span class="topbar-bell-icon" aria-hidden="true">

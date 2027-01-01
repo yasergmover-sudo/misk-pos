@@ -115,7 +115,7 @@ function renderSuppliersCards(list) {
     <div class="sup-cards">
       ${list.map(item => `
         <article class="sup-card">
-          <h3 class="sup-card-name">${escapeHtml(item.name)}</h3>
+          <h2 class="sup-card-name">${escapeHtml(item.name)}</h2>
           <p class="sup-card-row"><span>التليفون</span><b><bdi dir="ltr">${escapeHtml(item.phone || '—')}</bdi></b></p>
           <p class="sup-card-row"><span>الرصيد</span><b class="num"><bdi dir="ltr">${money(item.balance)}</bdi> ${escapeHtml(currency)}</b></p>
           <p class="sup-card-row"><span>آخر توريد</span><b>${item.last_purchase_date ? dateLabel(item.last_purchase_date) : '—'}</b></p>

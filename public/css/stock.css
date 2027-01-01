@@ -1555,3 +1555,13 @@
     width: 100%;
   }
 }
+
+/* على الموبايل التبويبات بتلف لسطر تاني بدل ما تطلع برة الشاشة.
+   «قرب تنتهي» كان بيدخل في x سالب ومقطوع. */
+@media (max-width: 480px) {
+  .stock-tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    row-gap: 2px;
+  }
+}

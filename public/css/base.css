@@ -254,3 +254,22 @@ select:focus:not(:focus-visible) {
   --text-secondary: #5C5449; /* 7.45:1 على الأبيض، 6.73:1 على الكريمي */
   --text-soft: #5C5240;      /* 6.28:1 على #EDE8DC، 7.68:1 على الأبيض */
 }
+
+/* سطر المحل تحت الاسم — بيظهر بس لما يكون مكتوب في البراندنج */
+[data-brand-tagline] {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted, #57514A);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+[data-brand-tagline][hidden] {
+  display: none;
+}
+
+.topbar-tagline {
+  max-width: 220px;
+  text-align: center;
+}

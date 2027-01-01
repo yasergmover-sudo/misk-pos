@@ -206,3 +206,71 @@
     display: none !important;
   }
 }
+
+/* تحت 900px الجدول بيسكرول جوه نفسه بدل ما يطلع برة الكارت.
+   كان العرض 836px جوه 768، فعمود «إجراءات» وزرار «كشف حساب» كانوا مقصوصين. */
+@media (max-width: 900px) {
+  .suppliers-table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* تحت 900px: كارت لكل مورد بدل جدول بيتقص. عمود «إجراءات» وزرار «كشف»
+   كانوا مقصوصين جوه الكارت من غير أي طريقة للوصول ليهم. */
+@media (max-width: 900px) {
+  .suppliers-table {
+    display: block;
+    overflow: visible;
+  }
+
+  .suppliers-table thead {
+    display: none;
+  }
+
+  .suppliers-table tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .suppliers-table tr {
+    display: block;
+    padding: 10px;
+    border: 1px solid var(--border, #e8e3ed);
+    border-radius: 12px;
+    background: var(--surface, #fff);
+    height: auto !important;
+  }
+
+  .suppliers-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 2px;
+    border: 0;
+    white-space: normal;
+    text-align: start;
+    height: auto !important;
+  }
+
+  .suppliers-table td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--text-muted, #57514A);
+    font-size: 12px;
+  }
+
+  .suppliers-table td[data-label="إجراءات"]::before {
+    content: none;
+  }
+
+  .suppliers-table td[data-label="إجراءات"] {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}

@@ -2638,12 +2638,14 @@ async function getState(env, currentUserOrRole) {
       ORDER BY name COLLATE NOCASE ASC
     `).all(),
 
+    /* الرصيد المستحق من جدول العملاء مش من الفواتير: الاستعلام القديم كان
+       بيمشي على تاريخ الفواتير كله (٢٠,٠٠٠ صف لـ٢٠,٠٠٠ فاتورة) في كل تحميل
+       للصفحة عشان يرجع رقمين. customers.balance محدَّث بالفعل ومصدره هو. */
     env.DB.prepare(`
       SELECT
-        COALESCE(SUM(remaining), 0) AS outstanding,
-        COUNT(DISTINCT CASE WHEN remaining > 0 THEN customer_id END) AS debtors
-      FROM sales
-      WHERE customer_id IS NOT NULL AND cancelled_at IS NULL
+        COALESCE(SUM(balance), 0) AS outstanding,
+        COALESCE(SUM(CASE WHEN balance > 0 THEN 1 ELSE 0 END), 0) AS debtors
+      FROM customers
     `).first(),
 
     env.DB.prepare(`
@@ -2837,12 +2839,19 @@ async function getState(env, currentUserOrRole) {
 async function saveState(request, env, currentUser) {
   const body = await readJson(request);
 
+  if (!body || !Array.isArray(body.products)) {
+    return errorResponse("invalid_request", 400);
+  }
+
+  /* طلب كتابة أصناف صافي ممكن ييجي من غير settings — بنعامله كإعدادات فاضية. */
+  if (body.settings === undefined && String(body.intent || '') === 'products') {
+    body.settings = {};
+  }
+
   if (
-    !body ||
     !body.settings ||
     typeof body.settings !== "object" ||
-    Array.isArray(body.settings) ||
-    !Array.isArray(body.products)
+    Array.isArray(body.settings)
   ) {
     return errorResponse("invalid_request", 400);
   }
@@ -2853,9 +2862,16 @@ async function saveState(request, env, currentUser) {
      لورا. فبنطنّش الأصناف في الحالة دي، وتعديل الأصناف بيفضل لطلبات
      الأصناف لوحدها. */
   const productsIntent = String(body.intent || '') === 'products';
-  const products = (productsIntent || Object.keys(body.settings).length === 0)
-    ? body.products
-    : [];
+  const settingsGiven = Object.keys(body.settings).length > 0;
+
+  /* طلب فيه إعدادات + قائمة أصناف من غير نية صريحة = عميل قديم مش عارف
+     يفرّق. بنرفضه بصوت عالي بدل ما نطنّش الأصناف ونسيب الشاشة تقول
+     «اتحفظ» — ضياع صامت لمدخلات المحل أسوأ من رسالة تحديث الصفحة. */
+  if (!productsIntent && settingsGiven && body.products.length > 0) {
+    return errorResponse("ambiguous_product_write", 400);
+  }
+
+  const products = (productsIntent || !settingsGiven) ? body.products : [];
 
   const statements = [];
   const newProducts = [];

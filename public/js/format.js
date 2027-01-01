@@ -24,6 +24,7 @@ export function fixNumbers(root) {
       if (NUM_RE.test(part) && /^[\u0660-\u0669\u06F0-\u06F9\d]/.test(part)) {
         const bdi = document.createElement('bdi');
         bdi.className = 'num';
+        bdi.setAttribute('dir', 'ltr');
         bdi.textContent = part;
         frag.appendChild(bdi);
       } else {
