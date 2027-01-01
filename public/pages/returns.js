@@ -400,8 +400,15 @@ function renderSaleOptions() {
 }
 
 function renderReturnItems() {
-  if (!selectedSale()) {
+  const activeSale = selectedSale();
+
+  if (!activeSale) {
     return '<p class="ir-hint">اختار الفاتورة عشان تظهر بنودها.</p>';
+  }
+
+  /* فاتورة ملغية: المخزون والفلوس رجعوا وقت الإلغاء — مفيش مرتجع عليها */
+  if (activeSale.cancelled_at) {
+    return '<p class="ir-message" data-kind="error">الفاتورة دي ملغية — مينفعش يتعمل عليها مرتجع.</p>';
   }
 
   if (!selectedSaleItems.length) {
@@ -651,6 +658,10 @@ async function loadSaleItems(saleId, container) {
 
     const body = await response.json();
     selectedSaleItems = Array.isArray(body.items) ? body.items : [];
+
+    if (body.sale && body.sale.cancelled_at) {
+      selectedSaleItems = [];
+    }
 
     if (String(selectedSaleId) !== String(container.querySelector('[data-return-sale]')?.value || '')) {
       return;

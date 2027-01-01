@@ -3305,6 +3305,7 @@ async function getSale(request, env, id) {
       s.discount, s.override, s.customer_id, s.paid, s.remaining,
       s.line_discount_total, s.payment_method,
       s.invoice_no, s.invoice_type,
+      s.cancelled_at, s.cancel_reason,
       COALESCE(s.tax_rate, 0) AS tax_rate,
       COALESCE(s.tax_amount, 0) AS tax_amount,
       c.name AS customer_name, c.phone AS customer_phone
@@ -3374,6 +3375,8 @@ async function getSale(request, env, id) {
       payment_method: sale.payment_method || "cash",
       invoice_no: sale.invoice_no == null ? null : Number(sale.invoice_no),
       invoice_type: sale.invoice_type || "sale",
+      cancelled_at: sale.cancelled_at || null,
+      cancel_reason: sale.cancel_reason || "",
       tax_rate: n(sale.tax_rate),
       tax_amount: n(sale.tax_amount)
     },
@@ -5983,7 +5986,7 @@ async function cancelSale(request, env, currentUser, saleId) {
         INSERT INTO drawer_movements (
           shift_id, kind, amount, reason, reference, user_id, created_at
         )
-        VALUES (?, 'cash_in', ?, ?, ?, ?, ?)
+        VALUES (?, 'cash_out', ?, ?, ?, ?, ?)
       `).bind(
         openShift.id,
         paidAmount,
@@ -6063,6 +6066,7 @@ async function createReturn(request, env, currentUser) {
   const sale = await env.DB.prepare(`
     SELECT id, created_at, total, subtotal, discount, line_discount_total,
            paid, remaining, customer_id, payment_method,
+           cancelled_at, cancel_reason,
            COALESCE(tax_rate, 0) AS tax_rate, COALESCE(tax_amount, 0) AS tax_amount
     FROM sales
     WHERE id = ?
@@ -6071,6 +6075,12 @@ async function createReturn(request, env, currentUser) {
 
   if (!sale) {
     return errorResponse("sale_not_found", 404);
+  }
+
+  /* فاتورة ملغية = المخزون رجع والفلوس رجعت وقت الإلغاء.
+     مرتجع عليها كان بيرجّع المخزون تاني ويدفع للعميل تاني. */
+  if (sale.cancelled_at) {
+    return errorResponse("sale_cancelled", 409);
   }
 
   const saleTotal = money2(n(sale.total));
@@ -6829,10 +6839,12 @@ async function createSale(request, env, currentUser) {
   const placeholders = ids.map(() => "?").join(",");
 
   const productResult = await env.DB.prepare(`
+    /* size_ml مطلوبة لبند البيع — من غيرها كل سطر فاتورة بيتسجل بـNULL */
     SELECT
       id, name, kind, unit, stock_qty,
       cost_per_unit, avg_cost, sale_price, category,
       pack_unit, pack_factor, pack_price, allow_pack_break,
+      size_ml,
       active
     FROM products
     WHERE id IN (SELECT value FROM json_each(?))
@@ -6949,6 +6961,11 @@ async function createSale(request, env, currentUser) {
   // صلاحيات سعر السطر وخصمه — قبل أي كتابة في القاعدة
   const canLinePrice = await hasPermission(env, currentUser, "line_price");
   const canLineDiscount = await hasPermission(env, currentUser, "line_discount");
+
+  /* خصم الفاتورة نفس صلاحية خصم السطر: الكاشير ما ينفعش يحط خصم على الفاتورة كلها */
+  if (discount > 0 && !canLineDiscount) {
+    return errorResponse("forbidden_discount", 403);
+  }
 
   for (const item of normalizedItems) {
     if (item.discount_value > 0 && !canLineDiscount) {
@@ -8053,12 +8070,14 @@ async function getCurrentShift(request, env) {
     WHERE shift_id = ?
   `).bind(shift.id).first();
 
+  /* الكاش المدفوع بيتحسب حتى على الفواتير الملغية: الفلوس دخلت الدرج فعلًا،
+     والإلغاء بيسجّل حركة cash_out بنفس المبلغ فبيتساووا. الإيراد وحده هو اللي
+     بيستثني الملغي. */
   const cashSales = await env.DB.prepare(`
     SELECT COALESCE(SUM(paid), 0) AS amount
     FROM sales
     WHERE payment_method = 'cash'
       AND invoice_type = 'sale'
-      AND cancelled_at IS NULL
       AND created_at >= ?
       AND created_at <= ?
   `).bind(
@@ -8175,14 +8194,16 @@ async function buildShiftSummary(env, shift) {
   }
 
   const salesRow = await env.DB.prepare(`
+    /* الملغي مستثنى من الإيراد والتكلفة والربح والآجل، لكن الكاش المدفوع
+       بيفضل محسوب لأنه فلوس دخلت الدرج فعلًا (وخروجها مسجّل كحركة). */
     SELECT
-      COUNT(*) AS count,
-      COALESCE(SUM(total), 0) AS total,
-      COALESCE(SUM(cost), 0) AS cost,
-      COALESCE(SUM(profit), 0) AS profit,
+      COALESCE(SUM(CASE WHEN cancelled_at IS NULL THEN 1 ELSE 0 END), 0) AS count,
+      COALESCE(SUM(CASE WHEN cancelled_at IS NULL THEN total ELSE 0 END), 0) AS total,
+      COALESCE(SUM(CASE WHEN cancelled_at IS NULL THEN cost ELSE 0 END), 0) AS cost,
+      COALESCE(SUM(CASE WHEN cancelled_at IS NULL THEN profit ELSE 0 END), 0) AS profit,
       COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN paid ELSE 0 END), 0) AS cash_paid,
-      COALESCE(SUM(remaining), 0) AS credit_remaining,
-      COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN 0 ELSE total END), 0) AS non_cash_total
+      COALESCE(SUM(CASE WHEN cancelled_at IS NULL THEN remaining ELSE 0 END), 0) AS credit_remaining,
+      COALESCE(SUM(CASE WHEN cancelled_at IS NULL AND payment_method <> 'cash' THEN total ELSE 0 END), 0) AS non_cash_total
     FROM sales
     WHERE invoice_type = 'sale'
       AND created_at >= ?
@@ -8401,13 +8422,8 @@ async function closeShift(request, env, currentUser, shiftId) {
             AND cp.created_at >= shifts.opened_at
             AND cp.created_at <= ?
         ), 0)
-      - COALESCE((
-          SELECT SUM(r.amount)
-          FROM refunds r
-          WHERE r.method = 'cash'
-            AND r.created_at >= shifts.opened_at
-            AND r.created_at <= ?
-        ), 0)
+      /* مفيش خصم للمرتجعات هنا: المرتجع الكاش أصلاً حركة cash_out في الدرج.
+         خصمه هنا كان بيخصمه مرتين (الشاشة 2115.45 والإقفال 1681.90). */
     )
   `;
 
@@ -8438,20 +8454,18 @@ async function closeShift(request, env, currentUser, shiftId) {
       status
   `;
 
+  /* ١٣ بارامتر بالترتيب: closed_at, counted, (expr), difference, (expr), note, id, (expr), note */
   const result = await env.DB.prepare(sql).bind(
     now,
     countedCash,
     now,
     now,
-    now,
     countedCash,
-    now,
     now,
     now,
     closeNote,
     id,
     countedCash,
-    now,
     now,
     now,
     closeNote
