@@ -6,3 +6,14 @@ node_modules/
 *.sql.bak
 backup-*.sql
 prod-export.sql
+
+# ممنوع أي داتا أو أسرار في الشجرة
+prod/*.sql
+*-backup*
+*.sql.bak
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+.dev.vars
