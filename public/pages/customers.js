@@ -358,7 +358,9 @@ const LEDGER_LABELS = {
   opening: 'رصيد افتتاحي',
   sale: 'فاتورة',
   sale_paid: 'مدفوع مع الفاتورة',
-  payment: 'دفعة'
+  payment: 'دفعة',
+  return: 'مرتجع',
+  refund_paid: 'استرداد نقدي'
 };
 
 function renderStatement() {

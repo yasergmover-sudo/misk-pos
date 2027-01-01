@@ -3183,7 +3183,35 @@ async function getSale(request, env, id) {
     ORDER BY si.id ASC
   `).bind(id).all();
 
+  const saleReturnsResult = await env.DB.prepare(`
+    SELECT
+      r.id, r.created_at, r.total, COALESCE(r.tax_amount, 0) AS tax_amount,
+      r.reason,
+      (SELECT COALESCE(SUM(f.amount), 0) FROM refunds f WHERE f.return_id = r.id) AS refund_amount,
+      (SELECT COUNT(*) FROM return_items ri WHERE ri.return_id = r.id) AS items_count
+    FROM returns r
+    WHERE r.sale_id = ? AND r.status = 'posted'
+    ORDER BY r.created_at ASC, r.id ASC
+  `).bind(id).all();
+
+  const saleReturns = rows(saleReturnsResult).map(item => ({
+    id: item.id,
+    at: item.created_at,
+    total: money2(n(item.total) + n(item.tax_amount)),
+    reason: item.reason || "",
+    refund: money2(n(item.refund_amount)),
+    items_count: n(item.items_count)
+  }));
+
+  const saleGross = money2(n(sale.total) + n(sale.tax_amount));
+  const returnsGross = money2(
+    saleReturns.reduce((sum, item) => money2(sum + n(item.total)), 0)
+  );
+
   return json({
+    returns: saleReturns,
+    returns_total: returnsGross,
+    net_after_returns: money2(Math.max(0, saleGross - returnsGross)),
     sale: {
       id: sale.id,
       at: sale.created_at,
@@ -4362,9 +4390,10 @@ async function getCustomer(env, id, options = {}) {
     ? String(options.to)
     : null;
 
-  const [salesResult, paymentsResult, totals] = await Promise.all([
+  const [salesResult, paymentsResult, refundsResult, returnsResult, totals] = await Promise.all([
     env.DB.prepare(`
-      SELECT id, invoice_no, created_at, total, paid, remaining, profit
+      SELECT id, invoice_no, created_at, total, paid, remaining, profit,
+             COALESCE(tax_amount, 0) AS tax_amount
       FROM sales
       WHERE customer_id = ?
         AND (? IS NULL OR date(created_at) >= date(?))
@@ -4379,6 +4408,31 @@ async function getCustomer(env, id, options = {}) {
         AND (? IS NULL OR date(created_at) >= date(?))
         AND (? IS NULL OR date(created_at) <= date(?))
       ORDER BY created_at DESC, id DESC
+    `).bind(customerId, from, from, to, to).all(),
+
+    env.DB.prepare(`
+      SELECT
+        f.id, f.amount, f.created_at, f.return_id,
+        s.invoice_no
+      FROM refunds f
+      LEFT JOIN sales s ON s.id = f.sale_id
+      WHERE f.customer_id = ?
+        AND (? IS NULL OR date(f.created_at) >= date(?))
+        AND (? IS NULL OR date(f.created_at) <= date(?))
+      ORDER BY f.created_at DESC, f.id DESC
+    `).bind(customerId, from, from, to, to).all(),
+
+    env.DB.prepare(`
+      SELECT
+        r.id, r.created_at, COALESCE(r.total, 0) AS total,
+        COALESCE(r.tax_amount, 0) AS tax_amount,
+        s.invoice_no
+      FROM returns r
+      JOIN sales s ON s.id = r.sale_id
+      WHERE s.customer_id = ? AND r.status = 'posted'
+        AND (? IS NULL OR date(r.created_at) >= date(?))
+        AND (? IS NULL OR date(r.created_at) <= date(?))
+      ORDER BY r.created_at DESC, r.id DESC
     `).bind(customerId, from, from, to, to).all(),
 
     env.DB.prepare(`
@@ -4413,7 +4467,14 @@ async function getCustomer(env, id, options = {}) {
     const at = String(sale.created_at || "");
     const ref = sale.invoice_no == null ? "" : String(sale.invoice_no);
 
-    ledger.push({ at, kind: "sale", ref, debit: n(sale.total), credit: 0 });
+    /* مدين الفاتورة = الصافي + الضريبة (الإجمالي اللي على العميل فعلاً) */
+    ledger.push({
+      at,
+      kind: "sale",
+      ref,
+      debit: money2(n(sale.total) + n(sale.tax_amount)),
+      credit: 0
+    });
 
     const paidAtSale = money2(
       n(sale.paid) - (paidPerSale.get(String(sale.id)) || 0)
@@ -4434,6 +4495,27 @@ async function getCustomer(env, id, options = {}) {
     });
   }
 
+  /* المرتجع بيقلل قيمة الفاتورة (دائن)، والكاش اللي اترد للعميل مدين */
+  for (const item of rows(returnsResult)) {
+    ledger.push({
+      at: String(item.created_at || ""),
+      kind: "return",
+      ref: item.invoice_no == null ? "" : String(item.invoice_no),
+      debit: 0,
+      credit: money2(n(item.total) + n(item.tax_amount))
+    });
+  }
+
+  for (const refund of rows(refundsResult)) {
+    ledger.push({
+      at: String(refund.created_at || ""),
+      kind: "refund_paid",
+      ref: refund.invoice_no == null ? "" : String(refund.invoice_no),
+      debit: n(refund.amount),
+      credit: 0
+    });
+  }
+
   ledger.sort((a, b) => String(a.at).localeCompare(String(b.at)));
 
   /* رصيد افتتاحي: كل حركة قبل «من» بتتحسب عشان الكشف ما يبدأش من صفر */
@@ -4441,7 +4523,7 @@ async function getCustomer(env, id, options = {}) {
 
   if (from) {
     const beforeSalesResult = await env.DB.prepare(`
-      SELECT id, total, paid
+      SELECT id, total, paid, COALESCE(tax_amount, 0) AS tax_amount
       FROM sales
       WHERE customer_id = ?
         AND date(created_at) < date(?)
@@ -4454,11 +4536,26 @@ async function getCustomer(env, id, options = {}) {
         AND date(created_at) < date(?)
     `).bind(customerId, from).first();
 
-    let beforeDebit = 0;
-    let beforeCredit = 0;
+    const beforeRefunds = await env.DB.prepare(`
+      SELECT COALESCE(SUM(amount), 0) AS total
+      FROM refunds
+      WHERE customer_id = ?
+        AND date(created_at) < date(?)
+    `).bind(customerId, from).first();
+
+    const beforeReturns = await env.DB.prepare(`
+      SELECT COALESCE(SUM(r.total + COALESCE(r.tax_amount, 0)), 0) AS total
+      FROM returns r
+      JOIN sales s ON s.id = r.sale_id
+      WHERE s.customer_id = ? AND r.status = 'posted'
+        AND date(r.created_at) < date(?)
+    `).bind(customerId, from).first();
+
+    let beforeDebit = n(beforeRefunds?.total);
+    let beforeCredit = n(beforeReturns?.total);
 
     for (const sale of rows(beforeSalesResult)) {
-      beforeDebit = money2(beforeDebit + n(sale.total));
+      beforeDebit = money2(beforeDebit + n(sale.total) + n(sale.tax_amount));
 
       const paidAtSale = money2(
         n(sale.paid) - (paidPerSale.get(String(sale.id)) || 0)
@@ -5295,10 +5392,15 @@ async function listSales(url, env) {
 }
 
 async function listReturns(url, env) {
+  /* مفيش سقف ٢٠/٥٠: بنجيب الكل افتراضيًا، وlimit اختياري لحد ١٠٠٠ */
   const limitParam = Number(url.searchParams.get("limit"));
   const limit = Number.isInteger(limitParam) && limitParam > 0
-    ? Math.min(limitParam, 50)
-    : 20;
+    ? Math.min(limitParam, 1000)
+    : 1000;
+
+  const totalRow = await env.DB.prepare(
+    `SELECT COUNT(*) AS c FROM returns`
+  ).first();
 
   const returnsResult = await env.DB.prepare(`
     SELECT
@@ -5369,11 +5471,14 @@ async function listReturns(url, env) {
   }
 
   return json({
+    total_count: n(totalRow?.c),
     returns: returns.map(item => {
       const refund = refundsByReturn.get(item.id) || { amount: 0, method: "" };
       return {
         id: item.id,
         sale_id: item.sale_id,
+        customer_id: item.customer_id == null ? null : Number(item.customer_id),
+        customer_name: item.customer_name || null,
         at: item.created_at,
         total: n(item.total),
         tax_rate: n(item.tax_rate),
@@ -5607,7 +5712,10 @@ async function createReturn(request, env, currentUser) {
   // refunds.method مقيدة بـ('cash','transfer') في الـschema: الكارت = غير نقدي.
   const refundMethod = paymentMethod === "card" ? "transfer" : "cash";
 
-  // الكاش بيخرج من الدرج، فلازم وردية مفتوحة (زي المصروف الكاش).
+  // الكاش بيخرج من الدرج، فلازم وردية مفتوحة (زي المصروف الكاش)،
+  // وبنسجّل الحركة نفسها في نفس الـbatch.
+  let refundShiftId = null;
+
   if (refundAmount > 0 && refundMethod === "cash") {
     const openShift = await env.DB.prepare(`
       SELECT id FROM shifts WHERE status = 'open' ORDER BY opened_at DESC LIMIT 1
@@ -5616,6 +5724,8 @@ async function createReturn(request, env, currentUser) {
     if (!openShift) {
       return errorResponse("no_open_shift", 409);
     }
+
+    refundShiftId = openShift.id;
   }
 
   const returnId = randomHex(16);
@@ -5624,11 +5734,22 @@ async function createReturn(request, env, currentUser) {
   const statements = [
     env.DB.prepare(`
       INSERT INTO returns (
-        id, sale_id, total, cost, reason, note, status, created_at,
+        id, sale_id, customer_id, total, cost, reason, note, status, created_at,
         tax_rate, tax_amount
       )
-      VALUES (?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?)
-    `).bind(returnId, saleId, total, totalCost, reason, note, now, saleTaxRate, returnTax)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?)
+    `).bind(
+      returnId,
+      saleId,
+      sale.customer_id ?? null,
+      total,
+      totalCost,
+      reason,
+      note,
+      now,
+      saleTaxRate,
+      returnTax
+    )
   ];
 
   const requiredByProduct = new Map();
@@ -5738,6 +5859,25 @@ async function createReturn(request, env, currentUser) {
     );
   }
 
+  /* حركة الدرج للاسترداد الكاش — جوه نفس الـbatch */
+  if (refundAmount > 0 && refundShiftId) {
+    statements.push(
+      env.DB.prepare(`
+        INSERT INTO drawer_movements (
+          shift_id, kind, amount, reason, reference, user_id, created_at
+        )
+        VALUES (?, 'cash_out', ?, ?, ?, ?, ?)
+      `).bind(
+        refundShiftId,
+        refundAmount,
+        "استرداد مرتجع",
+        `return:${returnId}`,
+        currentUser?.id ?? null,
+        now
+      )
+    );
+  }
+
   statements.push(
     env.DB.prepare(`
       UPDATE sales
@@ -5746,15 +5886,25 @@ async function createReturn(request, env, currentUser) {
     `).bind(remaining, saleId)
   );
 
+  /* رصيد العميل جوه نفس الـbatch — مفيش حساب بره */
+  if (sale.customer_id) {
+    statements.push(
+      env.DB.prepare(`
+        UPDATE customers
+        SET balance = COALESCE((
+              SELECT SUM(remaining) FROM sales WHERE customer_id = ?
+            ), 0),
+            updated_at = ?
+        WHERE id = ?
+      `).bind(sale.customer_id, now, sale.customer_id)
+    );
+  }
+
   try {
     await env.DB.batch(statements);
   } catch (error) {
     console.error("Misk: create return failed.", error);
     return errorResponse("return_failed", 500);
-  }
-
-  if (sale.customer_id) {
-    await recalcCustomerBalance(env, sale.customer_id);
   }
 
   const refund = {
@@ -9290,14 +9440,27 @@ if (
 }
 
   if (pathname === "/api/sales" && method === "GET") {
+    if (!(await hasPermission(env, currentUser, "sales"))) {
+      return errorResponse("forbidden", 403);
+    }
+
     return stripResponseForRole(await listSales(url, env), currentUser.role);
   }
 
   if (pathname === "/api/returns" && method === "GET") {
+    if (!(await hasPermission(env, currentUser, "returns"))) {
+      return errorResponse("forbidden", 403);
+    }
+
     return stripResponseForRole(await listReturns(url, env), currentUser.role);
   }
 
   if (pathname === "/api/returns" && method === "POST") {
+    /* المرتجع بيلمس فلوس ومخزون — ممنوع يبقى مفتوح لأي مستخدم مسجل */
+    if (!(await hasPermission(env, currentUser, "returns"))) {
+      return errorResponse("forbidden", 403);
+    }
+
     return createReturn(request, env, currentUser);
   }
 
@@ -9464,6 +9627,10 @@ if (
 
   const saleMatch = pathname.match(/^\/api\/sales\/([A-Za-z0-9-]+)$/);
   if (saleMatch && method === "GET") {
+    if (!(await hasPermission(env, currentUser, "sales"))) {
+      return errorResponse("forbidden", 403);
+    }
+
     return stripResponseForRole(await getSale(request, env, saleMatch[1]), currentUser.role);
   }
 

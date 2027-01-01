@@ -161,7 +161,8 @@ function allRows() {
       row_type: 'return',
       row_id: `return-${item.id}`,
       id: item.id,
-      invoice_number: shortId,
+      /* رقم الفاتورة الأصلية — مش معرّف المرتجع (hex بيطلع متبعتر على الشاشة) */
+      invoice_number: original ? invoiceNumber(original, numbers) : '—',
       invoice_number_full: item.id,
       date: item.created_at || item.at,
       amount: number(item.total),
@@ -551,130 +552,8 @@ function render(container) {
     </section>
   `;
 
-  ensureStyles();
 }
-function ensureStyles() {
-  if (document.getElementById('ir-page-styles')) return;
 
-  const style = document.createElement('style');
-  style.id = 'ir-page-styles';
-  style.textContent = `
-    .ir-page{display:grid;gap:16px;min-width:0;color:var(--text,var(--text-primary,inherit))}
-    .ir-heading h1{margin:0;font-size:22px;font-weight:800}
-    .ir-panel{min-width:0;padding:18px;border:1px solid var(--border,#ddd);border-radius:14px;background:var(--surface,#fff)}
-    .ir-panel h2{margin:0 0 15px;font-size:17px;font-weight:800}
-    .ir-panel-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
-    .ir-panel-heading h2{margin:0}
-    .ir-panel-heading>span{font-size:13px;color:var(--muted,#777)}
-    .ir-filters{display:grid;gap:12px}
-    .ir-filter-buttons,.ir-search-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-    .ir-filter-buttons button,.ir-clear,.ir-action{border:1px solid var(--border,#ddd);border-radius:9px;background:var(--surface,#fff);color:inherit;padding:9px 14px;font:inherit;cursor:pointer}
-    .ir-filter-buttons button.is-active{background:var(--primary,var(--accent,#75551b));border-color:var(--primary,var(--accent,#75551b));color:#fff}
-    .ir-search{display:flex;align-items:center;gap:8px;flex:1;min-width:220px;padding:0 12px;border:1px solid var(--border,#ddd);border-radius:9px;background:var(--surface,#fff)}
-    .ir-search input{width:100%;min-width:0;height:42px;border:0;outline:0;background:transparent;color:inherit;font:inherit}
-    .ir-advanced-fields label{display:grid;gap:5px;font-size:12px}
-    .ir-advanced-fields input{height:42px;padding:0 10px;border:1px solid var(--border,#ddd);border-radius:9px;background:var(--surface,#fff);color:inherit;font:inherit}
-    .ir-clear{white-space:nowrap}
-    .ir-table-wrap,.ir-lines-wrap{width:100%;overflow-x:auto}
-    .ir-table,.ir-lines{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}
-    .ir-table th,.ir-table td,.ir-lines th,.ir-lines td{padding:12px 10px;border-bottom:1px solid var(--border,#e5e5e5);font-size:13px}
-    .ir-table th,.ir-lines th{font-weight:700;color:var(--muted,#777);background:var(--surface-alt,#f8f8f8)}
-    .ir-table tbody tr:last-child td,.ir-lines tbody tr:last-child td{border-bottom:0}
-    .ir-number,.ir-money{font-variant-numeric:tabular-nums}
-    .ir-status{display:inline-block;padding:4px 9px;border-radius:20px;background:var(--surface-alt,#eee);font-size:12px}
-    .ir-status.is-return{background:#fce9e9;color:#a32b2b}
-    .ir-action{padding:6px 10px;font-size:12px}
-    .ir-return-action{margin-inline-start:4px}
-    .ir-empty,.ir-hint{padding:18px;text-align:center;color:var(--muted,#777);font-size:13px}
-    .ir-field{display:grid;gap:7px;min-width:0;font-size:13px;font-weight:700}
-    .ir-field select,.ir-field textarea{width:100%;min-width:0;box-sizing:border-box;padding:11px;border:1px solid var(--border,#ddd);border-radius:9px;background:var(--surface,#fff);color:inherit;font:inherit}
-    .ir-field select{min-height:43px}
-    .ir-field textarea{resize:vertical}
-    .ir-return-panel{display:grid;gap:14px}
-    .ir-return-panel>h2{margin:0}
-    .ir-return-fields{display:grid;grid-template-columns:1fr 2fr;gap:12px}
-    .ir-return-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-    .ir-return-footer p{margin:0;font-size:14px}
-    .ir-return-footer button{border:0;border-radius:9px;padding:12px 20px;background:var(--primary,var(--accent,#75551b));color:#fff;font:inherit;font-weight:700;cursor:pointer}
-    .ir-return-footer button:disabled{opacity:.55;cursor:not-allowed}
-    .ir-message{min-height:20px;margin:0;font-size:13px}
-    .ir-message[data-kind=error]{color:#c33}
-    .ir-message[data-kind=success]{color:#16834b}
-    .ir-recent-list{display:grid;gap:10px}
-    .ir-recent-item{padding:12px;border:1px solid var(--border,#ddd);border-radius:10px}
-    .ir-recent-item>div{display:flex;justify-content:space-between;gap:10px}
-    .ir-recent-item span,.ir-recent-item p{color:var(--muted,#777);font-size:12px}
-    .ir-recent-item p{margin:8px 0 0}
-    .ir-modal-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:16px;background:#0009}
-    .ir-modal{width:min(760px,100%);max-height:90dvh;overflow:auto;padding:20px;border-radius:14px;background:var(--surface,#fff);color:var(--text,inherit)}
-    .ir-modal-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
-    .ir-modal-head h2{margin:0;font-size:19px}
-    .ir-modal-close{border:1px solid var(--border,#ddd);border-radius:8px;padding:7px 12px;background:transparent;color:inherit;cursor:pointer}
-    .ir-modal-info{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
-    .ir-modal-info>div{padding:10px;border-radius:8px;background:var(--surface-alt,#f5f5f5)}
-    .ir-modal-info span{display:block;margin-bottom:5px;color:var(--muted,#777);font-size:11px}
-    .ir-modal-info strong{font-size:13px}
-    .ir-modal-actions{display:flex;justify-content:flex-end;margin-top:16px}
-    .ir-modal-actions button{border:0;border-radius:9px;padding:11px 18px;background:var(--primary,var(--accent,#75551b));color:#fff;font:inherit;cursor:pointer}
-    .ir-modal-error{padding:20px;text-align:center;color:#c33}
-    @media(max-width:600px){
-      .ir-panel{padding:13px}
-      .ir-heading h1{font-size:19px}
-      .ir-filter-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-      .ir-filter-buttons button{padding:10px 5px}
-      .ir-search-row{align-items:stretch}
-      .ir-search{flex-basis:100%;box-sizing:border-box}
-      .ir-advanced-fields{flex:1}
-      .ir-advanced-fields label{width:100%}
-      .ir-clear{flex:1}
-      .ir-table-wrap{overflow:visible}
-      .ir-table,.ir-table tbody,.ir-table tr,.ir-table td{display:block;width:100%;box-sizing:border-box}
-      .ir-table thead{display:none}
-      .ir-table tbody{display:grid;gap:10px}
-      .ir-table tr{padding:10px;border:1px solid var(--border,#ddd);border-radius:10px;background:var(--surface,#fff)}
-      .ir-table td{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 2px;border:0;white-space:normal;text-align:start}
-      .ir-table td::before{content:attr(data-label);flex-shrink:0;color:var(--muted,#777);font-size:12px}
-      .ir-table td[data-label=إجراءات]{justify-content:flex-start}
-      .ir-table td[data-label=إجراءات]::before{margin-inline-end:auto}
-      .ir-return-fields{grid-template-columns:1fr}
-      .ir-lines-wrap{overflow:visible}
-      .ir-lines,.ir-lines tbody,.ir-lines tr,.ir-lines td{display:block;width:100%;box-sizing:border-box}
-      .ir-lines thead{display:none}
-      .ir-lines tbody{display:grid;gap:10px}
-      .ir-lines tr{padding:10px;border:1px solid var(--border,#ddd);border-radius:9px}
-      .ir-lines td{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border:0;white-space:normal}
-      .ir-lines td::before{content:attr(data-label);font-size:12px;color:var(--muted,#777);flex-shrink:0}
-      .ir-lines input{width:95px;max-width:45%;box-sizing:border-box;padding:8px;border:1px solid var(--border,#ddd);border-radius:7px;background:var(--surface,#fff);color:inherit;font:inherit}
-      .ir-modal-info{grid-template-columns:repeat(2,minmax(0,1fr))}
-    }
-    @media(max-width:360px){
-      .ir-modal-info{grid-template-columns:1fr}
-    }
-
-    /* [البند ٩] الفواتير: سكرول واحد.
-       misk-ui.css فيه .ir-panel:has(table){max-height:calc(100vh - 210px);overflow-y:auto}
-       فمع ٢٧ فاتورة كان بيطلع سكرول جوه سكرول (٧ باينة من ٢٧) والفلاتر بتسكرول مع الصفحة.
-       هنا: الصفحة هي السكرول الوحيد، والفلاتر ثابتة تحت الشريط العلوي. */
-    .ir-page > .ir-panel:has(table){
-      min-height:0;
-      max-height:none;
-      overflow-y:visible;
-    }
-    .ir-page > .ir-panel:has(table) thead th{
-      position:static;
-    }
-    .ir-page .ir-filters{
-      position:sticky;
-      top:var(--topbar-height,70px);
-      z-index:3;
-      padding:10px 0;
-      background:var(--bg,var(--surface,#fff));
-      border-bottom:1px solid var(--border,#ddd);
-    }
-  `;
-
-  document.head.appendChild(style);
-}
 
 function setMessage(container, message, kind = '') {
   const box = container.querySelector('[data-ir-message]');
@@ -766,27 +645,54 @@ async function showInvoice(saleId, container) {
     const sale = body.sale;
     const items = Array.isArray(body.items) ? body.items : [];
 
+    /* الإجمالي اللي على العميل = الصافي + الضريبة (زي الإيصال بالظبط) */
+    const saleTaxAmount = Number(sale.tax_amount) || 0;
+    const saleGross = (Number(sale.total) || 0) + saleTaxAmount;
+
     if (!sale) throw new Error('بيانات الفاتورة غير متاحة.');
 
     const numbers = invoiceNumberMap();
     const invoiceNo = invoiceNumber(sale, numbers);
 
+    const shop = shopSettings || {};
+    const narrow = String(shop.paper_size || '') === '80mm';
+    const shopName = String(shop.shop_name || '').trim();
+    const shopPhone = String(shop.shop_phone || '').trim();
+    const shopAddress = String(shop.shop_address || '').trim();
+    const receiptTitle = String(shop.receipt_title || '').trim();
+    const receiptFooter = String(shop.receipt_footer || '').trim();
+
     modalHost.innerHTML = `
       <div class="ir-modal-backdrop" data-modal-backdrop>
-        <section class="ir-modal" role="dialog" aria-modal="true"
+        <section class="ir-modal${narrow ? ' is-80mm' : ''}" role="dialog" aria-modal="true"
           aria-labelledby="ir-modal-title">
           <div class="ir-modal-head">
             <h2 id="ir-modal-title">فاتورة #${escapeHtml(digits(invoiceNo))}</h2>
             <button type="button" class="ir-modal-close" data-close-modal>إغلاق</button>
           </div>
 
+          ${(receiptTitle || shopName || shopPhone || shopAddress) ? `
+            <div class="ir-modal-shop">
+              ${receiptTitle ? `<p class="ir-modal-shop-title">${escapeHtml(receiptTitle)}</p>` : ''}
+              ${shopName ? `<h3>${escapeHtml(shopName)}</h3>` : ''}
+              ${shopPhone ? `<p><bdi dir="ltr">${escapeHtml(shopPhone)}</bdi></p>` : ''}
+              ${shopAddress ? `<p>${escapeHtml(shopAddress)}</p>` : ''}
+            </div>
+          ` : ''}
+
           <div class="ir-modal-info">
             <div><span>التاريخ</span><strong>${escapeHtml(dateLabel(sale.at))}</strong></div>
             <div><span>العميل</span><strong>${escapeHtml(sale.customer_name || 'عميل نقدي')}</strong></div>
             <div><span>طريقة الدفع</span><strong>${escapeHtml(paymentLabel(sale.payment_method))}</strong></div>
-            <div><span>الإجمالي</span><strong>${moneyText(sale.total)} ${escapeHtml(currency)}</strong></div>
+            <div><span>الإجمالي (شامل الضريبة)</span><strong>${moneyText(saleGross)} ${escapeHtml(currency)}</strong></div>
             <div><span>المدفوع</span><strong>${moneyText(sale.paid)} ${escapeHtml(currency)}</strong></div>
             <div><span>المتبقي</span><strong>${moneyText(sale.remaining)} ${escapeHtml(currency)}</strong></div>
+            ${(Number(sale.tax_amount) || 0) > 0 ? `
+              <div class="ir-modal-tax">
+                <span>قبل الضريبة</span>
+                <strong>${moneyText(sale.total)} ${escapeHtml(currency)} + ضريبة ${moneyText(sale.tax_amount)} ${escapeHtml(currency)}</strong>
+              </div>
+            ` : ''}
           </div>
 
           ${(() => {
@@ -826,6 +732,45 @@ async function showInvoice(saleId, container) {
               </div>
             `;
           })()}
+
+          ${(() => {
+            const saleReturns = Array.isArray(body.returns) ? body.returns : [];
+            if (!saleReturns.length) return '';
+            const returnsTotal = Number(body.returns_total) || 0;
+            const net = Number(body.net_after_returns) || 0;
+
+            return `
+              <section class="ir-modal-returns">
+                <h3>مرتجعات على الفاتورة</h3>
+                <table class="ir-lines ir-returns-lines">
+                  <thead>
+                    <tr>
+                      <th>التاريخ</th>
+                      <th>قيمة المرتجع</th>
+                      <th>المردود</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${saleReturns.map(item => `
+                      <tr>
+                        <td data-label="التاريخ"><bdi dir="ltr">${escapeHtml(dateLabel(item.at))}</bdi></td>
+                        <td data-label="قيمة المرتجع">${moneyText(item.total)} ${escapeHtml(currency)}</td>
+                        <td data-label="المردود">${moneyText(item.refund)} ${escapeHtml(currency)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+                <p class="ir-returns-total">
+                  إجمالي المرتجعات: <strong>− ${moneyText(returnsTotal)} ${escapeHtml(currency)}</strong>
+                </p>
+                <p class="ir-returns-net">
+                  الصافي بعد المرتجعات: <strong>${moneyText(net)} ${escapeHtml(currency)}</strong>
+                </p>
+              </section>
+            `;
+          })()}
+
+          ${receiptFooter ? `<p class="ir-modal-footer">${escapeHtml(receiptFooter)}</p>` : ''}
 
           <div class="ir-modal-actions">
             <button type="button" data-print-invoice="${escapeHtml(sale.id)}"
@@ -915,7 +860,13 @@ async function submitReturn(container) {
         code === 'invalid_reason' ? 'سبب المرتجع غير صالح.' :
         code === 'sale_not_found' ? 'الفاتورة مش موجودة.' :
         code === 'no_open_shift' ? 'مفيش وردية مفتوحة — افتح وردية الأول عشان تقدر ترد كاش.' :
-        `حصل خطأ (${response.status})`
+        code === 'invalid_item' ? 'بند من البنود المختارة مش تابع للفاتورة دي.' :
+        code === 'too_many_items' ? 'عدد البنود في المرتجع أكبر من المسموح (١٠٠ بند).' :
+        code === 'invalid_return_total' ? 'قيمة المرتجع أكبر من الباقي على الفاتورة.' :
+        code === 'return_failed' ? 'المرتجع ما اتسجلش — العملية اترجعت بالكامل. جرّب تاني.' :
+        code === 'forbidden' ? 'مالكش صلاحية تنفيذ مرتجع.' :
+        code === 'invalid_request' ? 'بيانات المرتجع ناقصة.' :
+        `حصل خطأ (${response.status}) — جرّب تاني أو كلّم المدير.`
       );
     }
 

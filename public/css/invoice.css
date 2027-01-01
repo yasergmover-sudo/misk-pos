@@ -312,3 +312,54 @@ dialog.invoice-dialog::backdrop {
     table-layout: fixed;
   }
 }
+
+/* ===== قسم المرتجعات في الإيصال ===== */
+.invoice-returns {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line, #e6e1f0);
+}
+
+.invoice-returns-title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.invoice-returns-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.invoice-returns-table th,
+.invoice-returns-table td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--line, #e6e1f0);
+  text-align: start;
+}
+
+.invoice-returns-table .money {
+  text-align: end;
+}
+
+.invoice-net-row strong {
+  font-size: 1.05em;
+}
+
+@media print {
+  .invoice-returns-table th,
+  .invoice-returns-table td {
+    border-bottom: 1px solid #999;
+  }
+}
+
+/* صفوف المرتجعات: العنوان والمبلغ على طرفي السطر — المسافة مضمونة في الطباعة */
+.invoice-returns .invoice-total-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}

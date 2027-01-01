@@ -65,6 +65,15 @@ export async function openInvoice(saleId, {
 
   const { sale, items } = data;
 
+  const saleReturns = Array.isArray(data.returns) ? data.returns : [];
+  const returnsGross = saleReturns.reduce(
+    (sum, item) => sum + (Number(item.total) || 0),
+    0
+  );
+  const invoiceGross = (Number(sale.total) || 0) +
+    ((Number(sale.tax_rate) || 0) > 0 ? (Number(sale.tax_amount) || 0) : 0);
+  const netAfterReturns = Math.max(0, invoiceGross - returnsGross);
+
   const narrow = paperSize === '80mm';
 
   const dialog = document.createElement('dialog');
@@ -162,6 +171,32 @@ export async function openInvoice(saleId, {
         })()}
         <div class="invoice-total-row"><span>الإجمالي</span><strong>${money((Number(sale.tax_rate) || 0) > 0 ? (Number(sale.total) || 0) + (Number(sale.tax_amount) || 0) : sale.total, currency)}</strong></div>
       </footer>
+
+      ${saleReturns.length ? `
+        <section class="invoice-returns">
+          <p class="invoice-returns-title">مرتجعات</p>
+          <table class="invoice-returns-table">
+            <thead>
+              <tr>
+                <th scope="col">التاريخ</th>
+                <th scope="col" class="money">قيمة المرتجع</th>
+                <th scope="col" class="money">المردود</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${saleReturns.map(item => `
+                <tr>
+                  <td>${escapeHtml(timeText(item.at))}</td>
+                  <td class="money">${money(item.total, currency)}</td>
+                  <td class="money">${money(item.refund, currency)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <div class="invoice-total-row"><span>مرتجع</span><strong>&minus;&nbsp;${money(returnsGross, currency)}</strong></div>
+          <div class="invoice-total-row invoice-net-row"><span>الصافي بعد المرتجع&nbsp;</span><strong>&nbsp;${money(netAfterReturns, currency)}</strong></div>
+        </section>
+      ` : ''}
 
       ${receiptFooter.trim() ? `<p class="invoice-footer">${escapeHtml(receiptFooter.trim())}</p>` : ''}
 

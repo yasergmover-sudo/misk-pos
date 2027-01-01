@@ -235,3 +235,218 @@
   color: #7c3aed;
   font-weight: 600;
 }
+
+    .ir-page{display:grid;gap:16px;min-width:0;color:var(--text,var(--text-primary,inherit))}
+    .ir-heading h1{margin:0;font-size:22px;font-weight:800}
+    .ir-panel{min-width:0;padding:18px;border:1px solid var(--border,#ddd);border-radius:14px;background:var(--surface,#fff)}
+    .ir-panel h2{margin:0 0 15px;font-size:17px;font-weight:800}
+    .ir-panel-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+    .ir-panel-heading h2{margin:0}
+    .ir-panel-heading>span{font-size:13px;color:var(--muted,#777)}
+    .ir-filters{display:grid;gap:12px}
+    .ir-filter-buttons,.ir-search-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .ir-filter-buttons button,.ir-clear,.ir-action{border:1px solid var(--border,#ddd);border-radius:9px;background:var(--surface,#fff);color:inherit;padding:9px 14px;font:inherit;cursor:pointer}
+    .ir-filter-buttons button.is-active{background:var(--primary,var(--accent,#75551b));border-color:var(--primary,var(--accent,#75551b));color:#fff}
+    .ir-search{display:flex;align-items:center;gap:8px;flex:1;min-width:220px;padding:0 12px;border:1px solid var(--border,#ddd);border-radius:9px;background:var(--surface,#fff)}
+    .ir-search input{width:100%;min-width:0;height:42px;border:0;outline:0;background:transparent;color:inherit;font:inherit}
+    .ir-advanced-fields label{display:grid;gap:5px;font-size:12px}
+    .ir-advanced-fields input{height:42px;padding:0 10px;border:1px solid var(--border,#ddd);border-radius:9px;background:var(--surface,#fff);color:inherit;font:inherit}
+    .ir-clear{white-space:nowrap}
+    .ir-table-wrap,.ir-lines-wrap{width:100%;overflow-x:auto}
+    .ir-table,.ir-lines{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}
+    .ir-table th,.ir-table td,.ir-lines th,.ir-lines td{padding:12px 10px;border-bottom:1px solid var(--border,#e5e5e5);font-size:13px}
+    .ir-table th,.ir-lines th{font-weight:700;color:var(--muted,#777);background:var(--surface-alt,#f8f8f8)}
+    .ir-table tbody tr:last-child td,.ir-lines tbody tr:last-child td{border-bottom:0}
+    .ir-number,.ir-money{font-variant-numeric:tabular-nums}
+    .ir-status{display:inline-block;padding:4px 9px;border-radius:20px;background:var(--surface-alt,#eee);font-size:12px}
+    .ir-status.is-return{background:#fce9e9;color:#a32b2b}
+    .ir-action{padding:6px 10px;font-size:12px}
+    .ir-return-action{margin-inline-start:4px}
+    .ir-empty,.ir-hint{padding:18px;text-align:center;color:var(--muted,#777);font-size:13px}
+    .ir-field{display:grid;gap:7px;min-width:0;font-size:13px;font-weight:700}
+    .ir-field select,.ir-field textarea{width:100%;min-width:0;box-sizing:border-box;padding:11px;border:1px solid var(--border,#ddd);border-radius:9px;background:var(--surface,#fff);color:inherit;font:inherit}
+    .ir-field select{min-height:43px}
+    .ir-field textarea{resize:vertical}
+    .ir-return-panel{display:grid;gap:14px}
+    .ir-return-panel>h2{margin:0}
+    .ir-return-fields{display:grid;grid-template-columns:1fr 2fr;gap:12px}
+    .ir-return-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+    .ir-return-footer p{margin:0;font-size:14px}
+    .ir-return-footer button{border:0;border-radius:9px;padding:12px 20px;background:var(--primary,var(--accent,#75551b));color:#fff;font:inherit;font-weight:700;cursor:pointer}
+    .ir-return-footer button:disabled{opacity:.55;cursor:not-allowed}
+    .ir-message{min-height:20px;margin:0;font-size:13px}
+    .ir-message[data-kind=error]{color:#c33}
+    .ir-message[data-kind=success]{color:#16834b}
+    .ir-recent-list{display:grid;gap:10px}
+    .ir-recent-item{padding:12px;border:1px solid var(--border,#ddd);border-radius:10px}
+    .ir-recent-item>div{display:flex;justify-content:space-between;gap:10px}
+    .ir-recent-item span,.ir-recent-item p{color:var(--muted,#777);font-size:12px}
+    .ir-recent-item p{margin:8px 0 0}
+    .ir-modal-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:16px;background:#0009}
+    .ir-modal{width:min(760px,100%);max-height:90dvh;overflow:auto;padding:20px;border-radius:14px;background:var(--surface,#fff);color:var(--text,inherit)}
+    .ir-modal.is-80mm{width:min(360px,100%)}
+    .ir-modal-shop{display:grid;gap:2px;margin:12px 0 4px;text-align:center}
+    .ir-modal-shop h3{margin:0;font-size:16px;font-weight:800}
+    .ir-modal-shop p{margin:0;font-size:12px;color:var(--muted,#777)}
+    .ir-modal-shop .ir-modal-shop-title{font-size:13px;font-weight:800;color:var(--text,inherit)}
+    .ir-modal-footer{margin:14px 0 0;padding-top:10px;border-top:1px dashed var(--border,#ddd);font-size:12px;color:var(--muted,#777);text-align:center}
+    .ir-modal-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+    .ir-modal-head h2{margin:0;font-size:19px}
+    .ir-modal-close{border:1px solid var(--border,#ddd);border-radius:8px;padding:7px 12px;background:transparent;color:inherit;cursor:pointer}
+    .ir-modal-info{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
+    .ir-modal-info>div{padding:10px;border-radius:8px;background:var(--surface-alt,#f5f5f5)}
+    .ir-modal-info span{display:block;margin-bottom:5px;color:var(--muted,#777);font-size:11px}
+    .ir-modal-info strong{font-size:13px}
+    .ir-modal-actions{display:flex;justify-content:flex-end;margin-top:16px}
+    .ir-modal-actions button{border:0;border-radius:9px;padding:11px 18px;background:var(--primary,var(--accent,#75551b));color:#fff;font:inherit;cursor:pointer}
+    .ir-modal-error{padding:20px;text-align:center;color:#c33}
+    @media(max-width:600px){
+      .ir-panel{padding:13px}
+      .ir-heading h1{font-size:19px}
+      .ir-filter-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+      .ir-filter-buttons button{padding:10px 5px}
+      .ir-search-row{align-items:stretch}
+      .ir-search{flex-basis:100%;box-sizing:border-box}
+      .ir-advanced-fields{flex:1}
+      .ir-advanced-fields label{width:100%}
+      .ir-clear{flex:1}
+      .ir-table-wrap{overflow:visible}
+      .ir-table,.ir-table tbody,.ir-table tr,.ir-table td{display:block;width:100%;box-sizing:border-box}
+      .ir-table thead{display:none}
+      .ir-table tbody{display:grid;gap:10px}
+      .ir-table tr{padding:10px;border:1px solid var(--border,#ddd);border-radius:10px;background:var(--surface,#fff)}
+      .ir-table td{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 2px;border:0;white-space:normal;text-align:start}
+      .ir-table td::before{content:attr(data-label);flex-shrink:0;color:var(--muted,#777);font-size:12px}
+      .ir-table td[data-label=إجراءات]{justify-content:flex-start}
+      .ir-table td[data-label=إجراءات]::before{margin-inline-end:auto}
+      .ir-return-fields{grid-template-columns:1fr}
+      .ir-lines-wrap{overflow:visible}
+      .ir-lines,.ir-lines tbody,.ir-lines tr,.ir-lines td{display:block;width:100%;box-sizing:border-box}
+      .ir-lines thead{display:none}
+      .ir-lines tbody{display:grid;gap:10px}
+      .ir-lines tr{padding:10px;border:1px solid var(--border,#ddd);border-radius:9px}
+      .ir-lines td{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border:0;white-space:normal}
+      .ir-lines td::before{content:attr(data-label);font-size:12px;color:var(--muted,#777);flex-shrink:0}
+      .ir-lines input{width:95px;max-width:45%;box-sizing:border-box;padding:8px;border:1px solid var(--border,#ddd);border-radius:7px;background:var(--surface,#fff);color:inherit;font:inherit}
+      .ir-modal-info{grid-template-columns:repeat(2,minmax(0,1fr))}
+    }
+    @media(max-width:360px){
+      .ir-modal-info{grid-template-columns:1fr}
+    }
+
+    /* [البند ٩] الفواتير: سكرول واحد.
+       misk-ui.css فيه .ir-panel:has(table){max-height:calc(100vh - 210px);overflow-y:auto}
+       فمع ٢٧ فاتورة كان بيطلع سكرول جوه سكرول (٧ باينة من ٢٧) والفلاتر بتسكرول مع الصفحة.
+       هنا: الصفحة هي السكرول الوحيد، والفلاتر ثابتة تحت الشريط العلوي. */
+    .ir-page > .ir-panel:has(table){
+      min-height:0;
+      max-height:none;
+      overflow-y:visible;
+    }
+    .ir-page > .ir-panel:has(table) thead th{
+      position:static;
+    }
+    .ir-page .ir-filters{
+      position:sticky;
+      top:var(--topbar-height,70px);
+      z-index:3;
+      padding:10px 0;
+      background:var(--bg,var(--surface,#fff));
+      border-bottom:1px solid var(--border,#ddd);
+    }
+/* ===== قسم المرتجعات في نافذة الفاتورة ===== */
+.ir-modal-returns {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border, #ddd);
+}
+
+.ir-modal-returns h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ir-returns-total,
+.ir-returns-net {
+  margin: 0;
+  font-size: 13px;
+}
+
+.ir-returns-net strong {
+  font-size: 15px;
+}
+
+/* ===== موبايل: الجدول بيتحول كروت — لازم نلغي ارتفاع الصف/الخلية الثابت
+   اللي جاي من misk-ui.css (table tbody tr { height:48px !important })
+   وإلا الكارت بيتقص وبيبان منه أول خانة بس ===== */
+@media (max-width: 600px) {
+  .ir-page .ir-table tbody tr,
+  .ir-page .ir-table tbody td {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .ir-page .ir-table tbody tr {
+    padding: 12px 12px 8px !important;
+  }
+
+  .ir-page .ir-table tbody td {
+    padding: 6px 0 !important;
+    line-height: 1.5;
+  }
+
+  .ir-page .ir-table tbody td::before {
+    font-weight: 600;
+  }
+
+  .ir-page .ir-table tbody td[data-label="إجراءات"] {
+    padding-top: 10px !important;
+    border-top: 1px dashed var(--border, #e6e1f0);
+    margin-top: 4px;
+  }
+
+  .ir-modal-tax {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ===== موبايل: جداول المودال (البنود والمرتجعات) نفس مشكلة ارتفاع الصف الثابت ===== */
+@media (max-width: 600px) {
+  .ir-modal .ir-lines tbody tr,
+  .ir-modal .ir-lines tbody td,
+  .ir-modal-returns .ir-lines tbody tr,
+  .ir-modal-returns .ir-lines tbody td {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 6px 2px !important;
+    line-height: 1.5;
+  }
+
+  .ir-modal .ir-lines tbody tr {
+    padding: 10px !important;
+    border: 1px solid var(--border, #ddd);
+    border-radius: 10px;
+    margin-bottom: 8px;
+  }
+
+  .ir-modal-info {
+    grid-template-columns: 1fr !important;
+  }
+
+  .ir-modal-returns {
+    margin-top: 10px;
+  }
+
+  .ir-returns-total,
+  .ir-returns-net {
+    font-size: 13px;
+    line-height: 1.7;
+  }
+}
