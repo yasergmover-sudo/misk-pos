@@ -12,7 +12,7 @@
 | قاعدة البيانات | Cloudflare D1 (SQLite) |
 | الواجهة | `public/` — HTML + JS عادي بدون build step + CSS + خطوط محلية |
 | السكيما الكاملة | `schema.sql` (في جذر الريبو) |
-| الترحيلات | `server/migrations/` — 34 ملف من `001-admin-user-e9e00b61.sql` لـ `038-return-note.sql` |
+| الترحيلات | `server/migrations/` — 38 ملف من `001-admin-user-e9e00b61.sql` لـ `042-sale-cancel.sql` (بالترتيب، في فجوات في الأرقام مش ملفات ناقصة) |
 | إعداد النشر | `wrangler.staging.toml` (نسخة الاختبار) و`wrangler.prod.toml` (الإنتاج) |
 | الاختبارات | `tests/fixes/` — 42 ملف (41 اختبار مرقّم + `h.mjs` المساعد) + `tests/*.test.mjs` |
 
@@ -76,6 +76,31 @@
 
 ![ملخص آخر وردية](docs/screenshots/shift-summary.png)
 
+## الفرق بين الإنتاج ومسك ٢
+
+| | الإنتاج | مسك ٢ (التجربة) |
+| --- | --- | --- |
+| الووركر | `misk` → https://misk.yasergmover.workers.dev | `misk-2` → https://misk-2.yasergmover.workers.dev |
+| قاعدة البيانات | `misk-db` (`cf2ccd4e-…`) | `misk-2-db` (`bbf6db4c-…`) |
+| إعداد النشر | `wrangler.prod.toml` | `wrangler.staging.toml` |
+| الداتا | بيانات المحل الحقيقية | بيانات تجريبية بتتغيّر كل يوم |
+
+**كل حزمة بتتجرّب على مسك ٢ الأول.** الإنتاج ما بيتلمسش غير لما يتطلب الأمر صراحةً، والترحيلات بتتطبّق قبل الووركر.
+
+## الإعدادات المطلوبة
+
+الإعدادات كلها في جدول `settings` (مفتاح/قيمة، والقيمة JSON):
+
+| المفتاح | لازم؟ | الغرض |
+| --- | --- | --- |
+| `admin_password_hash` | إجباري | هاش كلمة سر المدير (`pbkdf2$…`) — في الريبو مكانه `REPLACE_WITH_YOUR_OWN_HASH` |
+| `admin_username` | إجباري | اسم مستخدم المدير (الافتراضي `admin`) |
+| `shop_name` / `currency` | إجباري | اسم المحل والعملة اللي بيظهروا في الواجهة والإيصال |
+| `paper_size` | اختياري | `A4` (الافتراضي) أو `80mm` |
+| `tax_enabled` / `tax_rate` | اختياري | تفعيل الضريبة ونسبتها |
+| `notif.*` | اختياري | تشغيل/إيقاف كل نوع إشعار (`notif.low_stock`, `notif.expiring`, `notif.customer_debt`, …) |
+| `data_settlement_stock_20270101` / `data_reconcile_stock_20270101` | علامات | بتمنع تكرار تسوية/مطابقة بيانات اتعملت مرة واحدة على مسك ٢ |
+
 ## تشغيل محلي
 
 ```bash
@@ -135,5 +160,6 @@ npx wrangler deploy --config wrangler.prod.toml
 ## ملاحظات أمان
 
 - مفيش كلمات سر ولا توكنات ولا نسخ من قاعدة البيانات في الريبو. مكان هاش كلمة السر فيه `REPLACE_WITH_YOUR_OWN_HASH`.
+- كان فيه ملف `prod/misk-prod-backup.sql` (نسخة من قاعدة الإنتاج فيها هاش كلمة سر الأدمن) — **اتشال من الشجرة**، و`.gitignore` بقى بيمنع `prod/*.sql` و`*-backup*` و`*.db` و`*.sqlite` و`.env` و`.dev.vars`. الملف لسه موجود في تاريخ الكوميتات القديمة، والريبو private.
 - الـsecrets في الإنتاج متخزّنة في متغيّرات الووركر، مش في الكود.
 - كل كتابة بتتحقق من الجلسة والصلاحية على الخادم، والـrate limit على تسجيل الدخول موجود (5 محاولات لكل 15 دقيقة).
