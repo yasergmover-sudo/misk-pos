@@ -42,7 +42,7 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '40';
+const ASSET_VERSION = '41';
 
 const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 
@@ -257,7 +257,7 @@ function sidebarHtml(active) {
   return `
     <aside class="sidebar" aria-label="القائمة الرئيسية">
       <div class="brand">
-        <img class="brand-logo" src="/brand/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
+        <img class="brand-logo" data-brand-logo src="/brand/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
         <div class="brand-copy">
           <span>${escapeHtml(shopLabel())}</span>
         </div>
@@ -629,7 +629,7 @@ function topbarHtml(active) {
   return `
     <header class="topbar">
       <div class="topbar-brand">
-        <img class="topbar-logo" src="/brand/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
+        <img class="topbar-logo" data-brand-logo src="/brand/misk-lockup-horizontal-gold.png" alt="مسك للعطور" width="640" height="200">
       </div>
 
       <div class="topbar-actions">
@@ -1593,8 +1593,19 @@ function renderShell() {
     detail: { route: active }
   }));
 
+  /* اللوجو المرفوع بيتطبق على الشل بعد كل رسم */
+  if (window.MiskBranding && typeof window.MiskBranding.apply === 'function') {
+    window.MiskBranding.apply(root);
+  }
+
   mountRoute(active);
 }
+
+document.addEventListener('misk:branding', () => {
+  if (window.MiskBranding && typeof window.MiskBranding.apply === 'function') {
+    window.MiskBranding.apply(root);
+  }
+});
 
 function applyNumberFix() {
   const screen = document.getElementById('screen');

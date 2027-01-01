@@ -91,6 +91,12 @@ export async function openInvoice(saleId, {
 
   dialog.innerHTML = `
     <div class="invoice-sheet">
+      <div class="invoice-logo-row">
+        <img class="invoice-logo" data-brand-logo
+          src="/brand/misk-lockup-horizontal-gold.png"
+          alt="${escapeHtml(shopName.trim() || 'شعار المحل')}">
+      </div>
+
       <header class="invoice-head">
         <div>
           ${receiptTitle.trim() ? `<p class="invoice-title">${escapeHtml(receiptTitle.trim())}</p>` : ''}
@@ -245,6 +251,10 @@ export async function openInvoice(saleId, {
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) dialog.close();
   });
+
+  if (window.MiskBranding && typeof window.MiskBranding.apply === 'function') {
+    window.MiskBranding.apply(dialog);
+  }
 
   dialog.showModal();
 }

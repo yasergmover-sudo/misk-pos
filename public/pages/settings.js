@@ -11,6 +11,7 @@ const TAB_STORAGE_KEY = 'misk-settings-tab';
 
 const TABS = [
   { id: 'store', label: 'بيانات المنشأة والفاتورة', desc: 'الهوية · الإيصال والطباعة', icon: '🏢', manager: true },
+  { id: 'brand', label: 'العلامة التجارية', desc: 'اللوجو · الهوية البصرية', icon: '🏷️', manager: true },
   { id: 'look', label: 'المظهر وتجربة الكاشير', desc: 'الثيم · الإشعارات', icon: '🎨', manager: true },
   { id: 'people', label: 'المستخدمون والصلاحيات', desc: 'الحسابات · الرتب والمنح', icon: '👥', manager: true },
   { id: 'audit', label: 'سجل المراجعة', desc: 'آخر العمليات', icon: '🕓', manager: true },
@@ -1415,6 +1416,163 @@ function renderBackup() {
   `;
 }
 
+const BRAND_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
+const BRAND_MAX_BYTES = 1024 * 1024;
+const BRAND_DEFAULT_LOGO = '/brand/misk-lockup-horizontal-gold.png';
+
+function brandCurrentLogo() {
+  const branding = window.MiskBranding;
+
+  if (branding && branding.custom && branding.url) {
+    return branding.url;
+  }
+
+  return BRAND_DEFAULT_LOGO;
+}
+
+function setBrandStatus(message, isError) {
+  const node = activeContainer?.querySelector('[data-brand-status]');
+  if (!node) return;
+
+  node.textContent = message || '';
+  node.classList.toggle('is-error', Boolean(isError));
+}
+
+function brandFileProblem(file) {
+  if (!file) return 'اختار ملف صورة الأول.';
+
+  const type = String(file.type || '').toLowerCase();
+
+  if (!BRAND_ALLOWED_TYPES.includes(type)) {
+    return 'نوع الملف غير مدعوم. المسموح: PNG أو JPG أو WebP أو SVG.';
+  }
+
+  if (!file.size) return 'الملف فاضي.';
+
+  if (file.size > BRAND_MAX_BYTES) {
+    return 'حجم اللوجو أكبر من ١ ميجا. اختار صورة أصغر.';
+  }
+
+  return '';
+}
+
+function refreshBrandPreview() {
+  const image = activeContainer?.querySelector('[data-brand-preview-img]');
+  const reset = activeContainer?.querySelector('[data-action="brand-reset"]');
+  const branding = window.MiskBranding;
+  const custom = Boolean(branding && branding.custom);
+
+  if (image) image.src = brandCurrentLogo();
+  if (reset) reset.disabled = !custom;
+}
+
+async function uploadBrandLogo(file) {
+  const problem = brandFileProblem(file);
+
+  if (problem) {
+    setBrandStatus(problem, true);
+    return;
+  }
+
+  setBrandStatus('جاري رفع اللوجو...', false);
+
+  try {
+    const response = await fetch('/api/branding/logo', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': file.type, Accept: 'application/json' },
+      body: file
+    });
+
+    const body = await response.json().catch(() => null);
+
+    if (!response.ok || !body || body.ok !== true) {
+      setBrandStatus((body && body.error) || 'تعذّر رفع اللوجو.', true);
+      return;
+    }
+
+    if (window.MiskBranding && typeof window.MiskBranding.refresh === 'function') {
+      window.MiskBranding.refresh();
+    }
+
+    const image = activeContainer?.querySelector('[data-brand-preview-img]');
+    if (image && body.rev) image.src = '/api/branding/logo?v=' + encodeURIComponent(body.rev);
+
+    const reset = activeContainer?.querySelector('[data-action="brand-reset"]');
+    if (reset) reset.disabled = false;
+
+    setBrandStatus('اتحفظ. اللوجو بقى في كل الشاشات والإيصال.', false);
+  } catch {
+    setBrandStatus('تعذّر الاتصال بالسيرفر.', true);
+  }
+}
+
+async function resetBrandLogo() {
+  setBrandStatus('جاري الرجوع للوجو الأصلي...', false);
+
+  try {
+    const response = await fetch('/api/branding/logo', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+
+    const body = await response.json().catch(() => null);
+
+    if (!response.ok || !body || body.ok !== true) {
+      setBrandStatus((body && body.error) || 'تعذّر الرجوع للوجو الأصلي.', true);
+      return;
+    }
+
+    if (window.MiskBranding && typeof window.MiskBranding.refresh === 'function') {
+      window.MiskBranding.refresh();
+    }
+
+    refreshBrandPreview();
+    setBrandStatus('رجع اللوجو الأصلي.', false);
+  } catch {
+    setBrandStatus('تعذّر الاتصال بالسيرفر.', true);
+  }
+}
+
+function renderBranding() {
+  const custom = Boolean(window.MiskBranding && window.MiskBranding.custom);
+
+  return `
+    <section class="settings-card settings-card-full" aria-labelledby="settings-brand-title">
+      <div class="settings-card-heading">
+        <span class="ico-tile" aria-hidden="true">🏷️</span>
+        <div>
+          <h2 id="settings-brand-title">العلامة التجارية</h2>
+          <p>لوجو المحل — بيتغيّر في شاشة الدخول واللودينج وهيدر البرنامج والتاب والإيصال المطبوع.</p>
+        </div>
+      </div>
+
+      <div class="settings-brand">
+        <div class="settings-brand-preview" data-brand-preview>
+          <img src="${escapeHtml(brandCurrentLogo())}" alt="لوجو المحل الحالي" data-brand-preview-img>
+        </div>
+
+        <div class="settings-brand-side">
+          <div class="settings-brand-actions">
+            <label class="settings-primary-button settings-brand-upload">
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                data-action="brand-file" hidden>
+              <span>ارفع لوجو جديد</span>
+            </label>
+
+            <button type="button" class="settings-secondary-button"
+              data-action="brand-reset" ${custom ? '' : 'disabled'}>رجّع اللوجو الأصلي</button>
+          </div>
+
+          <p class="settings-brand-hint">PNG أو JPG أو WebP أو SVG — بحد أقصى ١ ميجا. لو مفيش لوجو مرفوع، البرنامج بيستخدم اللوجو الأصلي.</p>
+          <p class="settings-brand-status" data-brand-status role="status"></p>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
 function renderTabs() {
   const tabs = getManagerTabs();
 
@@ -1444,6 +1602,7 @@ function renderTabs() {
 
 function renderPanelContent(tabId) {
   if (tabId === 'store') return `${renderIdentity()}${renderReceipt()}`;
+  if (tabId === 'brand') return renderBranding();
   if (tabId === 'look') return `${renderAppearance()}${renderNotificationsSettings()}`;
   if (tabId === 'people') return `${renderUsersCard()}${renderRoles()}`;
   if (tabId === 'audit') return renderAuditLog();
@@ -2414,6 +2573,8 @@ export function mount(container, initialState) {
       return;
     }
 
+    if (action === 'brand-reset') { resetBrandLogo(); return; }
+
     if (action === 'save') {
       saveChanges();
     }
@@ -2421,6 +2582,11 @@ export function mount(container, initialState) {
 
   inputHandler = event => {
     const target = event.target;
+
+    if (target.dataset.action === 'brand-file' && target.files && target.files[0]) {
+      uploadBrandLogo(target.files[0]);
+      return;
+    }
 
     if (target.dataset.action === 'notif-setting-toggle') {
       toggleNotificationSetting(target.dataset.type, target.checked === true);

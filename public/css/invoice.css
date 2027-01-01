@@ -467,3 +467,43 @@ dialog.invoice-dialog::backdrop {
     text-align: end;
   }
 }
+
+/* ── لوجو الإيصال (بيتقري من العلامة التجارية) ── */
+.invoice-logo-row {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.invoice-logo {
+  display: block;
+  max-width: 58%;
+  max-height: 54px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.invoice-dialog.is-80mm .invoice-logo {
+  max-width: 62%;
+  max-height: 40px;
+}
+
+@media print {
+  /* أي قاعدة طباعة لازم تكون محددة بالعنصر — مفيش body * */
+  .invoice-dialog:has(.invoice-sheet) .invoice-logo-row {
+    display: flex;
+    justify-content: center;
+    margin: 0 0 6px;
+  }
+
+  .invoice-dialog:has(.invoice-sheet) .invoice-logo {
+    max-width: 58%;
+    max-height: 46px;
+  }
+
+  .invoice-dialog.is-80mm:has(.invoice-sheet) .invoice-logo {
+    max-width: 64%;
+    max-height: 34px;
+  }
+}

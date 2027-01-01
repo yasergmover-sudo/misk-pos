@@ -806,3 +806,72 @@ input[inputmode="decimal"] {
   accent-color: var(--accent, #c8963e);
   cursor: pointer;
 }
+
+/* ── العلامة التجارية: اللوجو ── */
+.settings-brand {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.settings-brand-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 148px;
+  padding: 16px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.settings-brand-preview img {
+  max-width: 100%;
+  max-height: 120px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.settings-brand-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-brand-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.settings-brand-upload {
+  position: relative;
+  cursor: pointer;
+}
+
+.settings-brand-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.settings-brand-status {
+  margin: 0;
+  min-height: 1.2em;
+  color: var(--ok-600, #2f7d32);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.settings-brand-status.is-error {
+  color: var(--danger-600, #c62828);
+}
+
+@media (max-width: 760px) {
+  .settings-brand {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

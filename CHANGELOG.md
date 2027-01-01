@@ -1,3 +1,11 @@
+## 2027-01-01 — العلامة التجارية: لوجو قابل للتغيير من الإعدادات (ميجريشن 043)
+- ما اتغير: جدول `branding` (صف واحد، الصورة + rev للكاش)، `GET /api/branding` مفتوح من غير تسجيل دخول، `GET/POST/DELETE /api/branding/logo` (المدير بس)، اللوجو بيظهر في شاشة الدخول والسايدبار والـfavicon والإيصال (A4 و٨٠mm)، ولو مفيش صف بيرجع اللوجو المدمج.
+- الملفات: `server/migrations/043-branding.sql`, `server/worker.js`, `public/js/branding.js`, `public/js/app.js` (ASSET_VERSION 41), `public/index.html`, `public/login.html`, `public/change-password.html`, `public/pages/settings.js`, `public/css/misk-login.css`, `public/css/settings.css`, `public/css/invoice.css`, `public/js/invoice.js`.
+- الميجريشن اتطبقت قبل الووركر: `sales 27 · settings 16 · products 14` قبل وبعد زي ما هي، وجدول `branding` اتعمل فاضي.
+- اتجرب على الحي: `/api/branding` من غير دخول `200 {"custom":false}`؛ رفع PNG → `custom:true` و`rev 63c61d04` واللوجو ظهر في الدخول (170px)، السايدبار (34px)، الـfavicon (`/api/branding/logo?v=…`)، وإيصال ٨٠mm (صفحة واحدة 227.04×841.92)؛ ملف `text/plain` → `415`، ملف أكبر من ١ ميجا → `413`، ملف نصي بنوع PNG → `415`؛ بعد الحذف رجع اللوجو المدمج (`brand/misk-lockup-gold-1024.png`) والـfavicon `/favicon.ico`، والجدول بقى ٠ صفوف.
+- فحص قاعدة الطباعة: **صفر** محدّد `body *` جوه أي `@media print` في `invoice.css` و`statement-print.css` و`misk-ui.css` (المذكور في التعليقات بس).
+- الانحدار: الإعدادات والبيع والفواتير والمخزون بيفتحوا بصفر أخطاء كونسول.
+
 ## 2027-01-01 — لوحة التحكم (إصلاح العيبين): شارت بلا تسميات بره الحدود + أسماء أصناف كاملة
 - ما اتغير: شارت المبيعات بقى الفاصل بين الأعمدة متغيّر والتسميات بتتحسب من العرض المتاح (٦ تسميات على ١٠٢٤ و٣ على ٣٩٠ بدل ما تتقص)، وجدولا الأصناف بقوا فوق بعض تحت ١٢٨٠px والاسم بيلف بدل «…». `ASSET_VERSION` فضل 40 و`app.js`/`index.html` ما اتلمسوش.
 - الملفات: `public/pages/dashboard.js`, `public/css/dashboard.css`, `public/css/misk-ui.css`.

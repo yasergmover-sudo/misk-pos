@@ -167,3 +167,10 @@
 .misk-login-lockup .misk-login-sep {
   display: none;
 }
+
+/* لوجو الموبايل: لوحة الهوية بتختفي تحت ١٠٠٠px، فاللوجو بيظهر فوق الفورم */
+.misk-login-mobile-brand{display:none}
+.misk-login-mobile-logo{display:block;width:auto;height:auto;max-height:64px;max-width:70%;object-fit:contain}
+@media (max-width:1000px){
+  .misk-login-mobile-brand{display:flex;justify-content:center;margin:0 0 14px}
+}

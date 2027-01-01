@@ -9651,6 +9651,191 @@ async function serveProductImage(request, env, url) {
   return new Response("Not Found", { status: 404 });
 }
 
+/* ── العلامة التجارية: لوجو قابل للتغيير من الإعدادات ─────────────
+   صف واحد في جدول branding. لو مفيش صف، الواجهة بتستخدم اللوجو المدمج. */
+
+const BRAND_LOGO_MAX_BYTES = 1024 * 1024;
+
+const BRAND_LOGO_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/svg+xml'
+];
+
+function brandLogoLooksValid(mime, bytes) {
+  const head = bytes.slice(0, 64);
+  const text = () => new TextDecoder().decode(head).trim().toLowerCase();
+
+  if (mime === 'image/png') {
+    return head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+  }
+
+  if (mime === 'image/jpeg') {
+    return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  }
+
+  if (mime === 'image/webp') {
+    return String.fromCharCode(head[0], head[1], head[2], head[3]) === 'RIFF' &&
+      String.fromCharCode(head[8], head[9], head[10], head[11]) === 'WEBP';
+  }
+
+  if (mime === 'image/svg+xml') {
+    const start = text();
+    return start.startsWith('<svg') || start.startsWith('<?xml') || start.startsWith('<!--');
+  }
+
+  return false;
+}
+
+function svgIsSafe(bytes) {
+  const body = new TextDecoder().decode(bytes).toLowerCase();
+
+  return !/<script|<foreignobject|javascript:|onload=|onerror=|onclick=/.test(body);
+}
+
+async function getBrandingMeta(env) {
+  const row = await env.DB.prepare(
+    'SELECT mime, rev, updated_at FROM branding WHERE id = 1 LIMIT 1'
+  ).first();
+
+  if (!row) {
+    return json(
+      { custom: false, rev: null, mime: null, updated_at: null },
+      200,
+      { 'cache-control': 'no-store' }
+    );
+  }
+
+  return json(
+    { custom: true, rev: row.rev, mime: row.mime, updated_at: row.updated_at },
+    200,
+    { 'cache-control': 'no-store' }
+  );
+}
+
+async function serveBrandingLogo(request, env) {
+  const url = new URL(request.url);
+  const requestedRev = url.searchParams.get('v');
+
+  const row = await env.DB.prepare(
+    'SELECT mime, bytes, rev FROM branding WHERE id = 1 LIMIT 1'
+  ).first();
+
+  if (!row) {
+    return new Response('Not Found', {
+      status: 404,
+      headers: { 'cache-control': 'no-store' }
+    });
+  }
+
+  if (requestedRev && requestedRev !== row.rev) {
+    return new Response('Not Found', {
+      status: 404,
+      headers: { 'cache-control': 'no-store' }
+    });
+  }
+
+  const etag = `"${row.rev}"`;
+
+  if (request.headers.get('if-none-match') === etag) {
+    return new Response(null, {
+      status: 304,
+      headers: { etag, 'cache-control': 'public, max-age=31536000, immutable' }
+    });
+  }
+
+  return new Response(new Uint8Array(row.bytes), {
+    status: 200,
+    headers: {
+      'content-type': row.mime,
+      'cache-control': 'public, max-age=31536000, immutable',
+      etag,
+      'x-content-type-options': 'nosniff'
+    }
+  });
+}
+
+async function uploadBrandingLogo(request, env) {
+  const manager = await requireManager(request, env);
+
+  if (!manager) {
+    return errorResponse('forbidden', 403);
+  }
+
+  const mime = (request.headers.get('content-type') || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+
+  if (!BRAND_LOGO_TYPES.includes(mime)) {
+    return errorResponse('نوع الملف غير مدعوم. المسموح: PNG أو JPG أو WebP أو SVG.', 415);
+  }
+
+  const declaredLength = Number(request.headers.get('content-length') || 0);
+
+  if (declaredLength > BRAND_LOGO_MAX_BYTES) {
+    return errorResponse('حجم اللوجو أكبر من ١ ميجا.', 413);
+  }
+
+  let bytes;
+
+  try {
+    bytes = new Uint8Array(await request.arrayBuffer());
+  } catch {
+    return errorResponse('تعذّر قراءة الملف.', 400);
+  }
+
+  if (!bytes.byteLength) {
+    return errorResponse('الملف فاضي.', 400);
+  }
+
+  if (bytes.byteLength > BRAND_LOGO_MAX_BYTES) {
+    return errorResponse('حجم اللوجو أكبر من ١ ميجا.', 413);
+  }
+
+  if (!brandLogoLooksValid(mime, bytes)) {
+    return errorResponse('الملف مش صورة صالحة بالنوع المعلن.', 415);
+  }
+
+  if (mime === 'image/svg+xml' && !svgIsSafe(bytes)) {
+    return errorResponse('ملف SVG فيه كود غير مسموح.', 415);
+  }
+
+  const randomBytes = new Uint8Array(4);
+  crypto.getRandomValues(randomBytes);
+
+  const rev = Array.from(randomBytes)
+    .map(byte => byte.toString(16).padStart(2, '0'))
+    .join('');
+
+  const nowIso = new Date().toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO branding (id, mime, bytes, rev, updated_at)
+    VALUES (1, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      mime = excluded.mime,
+      bytes = excluded.bytes,
+      rev = excluded.rev,
+      updated_at = excluded.updated_at
+  `).bind(mime, bytes, rev, nowIso).run();
+
+  return json({ ok: true, rev, mime, updated_at: nowIso });
+}
+
+async function deleteBrandingLogo(request, env) {
+  const manager = await requireManager(request, env);
+
+  if (!manager) {
+    return errorResponse('forbidden', 403);
+  }
+
+  await env.DB.prepare('DELETE FROM branding WHERE id = 1').run();
+
+  return json({ ok: true, custom: false });
+}
+
 async function handleApi(request, env) {
   const url = new URL(request.url);
   const pathname = url.pathname;
@@ -9662,6 +9847,14 @@ async function handleApi(request, env) {
 
   if (pathname === "/api/logout" && method === "POST") {
     return logout(request, env);
+  }
+
+  if (pathname === "/api/branding" && method === "GET") {
+    return getBrandingMeta(env);
+  }
+
+  if (pathname === "/api/branding/logo" && method === "GET") {
+    return serveBrandingLogo(request, env);
   }
 
   const currentUser = await requireSession(request, env);
@@ -9692,6 +9885,16 @@ async function handleApi(request, env) {
       return errorResponse("must_change_password", 403);
     }
   }
+
+// POST /api/branding/logo — رفع لوجو (مدير)
+if (pathname === "/api/branding/logo" && method === "POST") {
+  return uploadBrandingLogo(request, env);
+}
+
+// DELETE /api/branding/logo — رجوع للوجو الأصلي (مدير)
+if (pathname === "/api/branding/logo" && method === "DELETE") {
+  return deleteBrandingLogo(request, env);
+}
 
 if (pathname === "/api/me" && method === "GET") {
     const roleRow = await env.DB.prepare(`
