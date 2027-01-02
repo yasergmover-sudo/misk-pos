@@ -261,15 +261,57 @@ export async function openInvoice(saleId, {
   /* مقاس الورق: A4 افتراضيًا زي invoice.css، و80mm لو الإعداد كده */
   const pageStyle = document.createElement('style');
   pageStyle.id = 'invoice-page-size';
-  pageStyle.textContent = paperSize === '80mm'
-    /* كروم بيتجاهل auto — لازم قيمتين صريحتين */
-    ? '@media print { @page { size: 80mm 297mm; margin: 4mm; } }'
-    : '@media print { @page { size: A4; margin: 12mm; } }';
   document.head.append(pageStyle);
+
+  /* ارتفاع ورق 80mm = ارتفاع الإيصال نفسه. قبل كده كان 297mm ثابت، فكل
+     إيصال قصير كان بيطلّع ~٣٠ سم ورق فاضي وراه والبكرة بتخلص بسرعة.
+     القياس بيحصل بعرض الطباعة الحقيقي (72mm) مش بعرض الشاشة، وبعدين بنحوّل
+     البكسل لمليمتر (96 بكسل = بوصة). */
+  const sheet = dialog.querySelector('.invoice-sheet');
+  const MM_PER_PX = 25.4 / 96;
+  const MIN_PAGE_HEIGHT_MM = 60;
+  const PAGE_MARGIN_MM = 4;
+
+  function receiptHeightMm() {
+    if (!sheet) return 120;
+
+    const previousWidth = sheet.style.width;
+    const previousMaxHeight = sheet.style.maxHeight;
+
+    sheet.style.width = '72mm';
+    sheet.style.maxHeight = 'none';
+
+    const heightPx = sheet.getBoundingClientRect().height;
+
+    sheet.style.width = previousWidth;
+    sheet.style.maxHeight = previousMaxHeight;
+
+    return Math.ceil(heightPx * MM_PER_PX) + 2;
+  }
+
+  function applyPageSize() {
+    if (paperSize !== '80mm') {
+      pageStyle.textContent = '@media print { @page { size: A4; margin: 12mm; } }';
+      return;
+    }
+
+    const height = Math.max(
+      MIN_PAGE_HEIGHT_MM,
+      receiptHeightMm() + PAGE_MARGIN_MM * 2
+    );
+
+    pageStyle.textContent = `@media print { @page { size: 80mm ${height}mm; margin: ${PAGE_MARGIN_MM}mm; } }`;
+  }
+
+  applyPageSize();
+  /* إعادة القياس قبل الطباعة: الصور والخطوط ممكن تكون اتأخرت عن اللحظة
+     اللي الديالوج اتفتح فيها. */
+  window.addEventListener('beforeprint', applyPageSize);
 
   dialog.addEventListener('close', () => {
     dialog.remove();
     pageStyle.remove();
+    window.removeEventListener('beforeprint', applyPageSize);
   });
 
   dialog.querySelector('.invoice-print').addEventListener('click', () => window.print());

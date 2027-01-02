@@ -51,10 +51,15 @@ const shiftId = open.json?.shift?.id;
 console.log('shift open', open.status, 'id', shiftId);
 
 let physical = 500;
+/* أي سطر بيطلع MISMATCH بيفشّل السكربت. قبل كده كان بيطبع MISMATCH
+   ويخرج بصفر، فالسويت كانت بتبان خضرا والدرج مش مظبوط. */
+let walkFailures = 0;
 async function expected(label) {
   const cur = await call('GET', '/api/shifts/current', { cookie });
   const e = cur.json?.expected_cash;
-  console.log(`  ${label.padEnd(46)} server=${String(e).padStart(9)}  drawer=${String(physical).padStart(9)}  ${Number(e) === Number(physical) ? 'OK' : 'MISMATCH ' + (Number(e) - Number(physical)).toFixed(2)}`);
+  const same = Number(e) === Number(physical);
+  if (!same) walkFailures += 1;
+  console.log(`  ${label.padEnd(46)} server=${String(e).padStart(9)}  drawer=${String(physical).padStart(9)}  ${same ? 'OK' : 'MISMATCH ' + (Number(e) - Number(physical)).toFixed(2)}`);
   return Number(e);
 }
 const sell = (body, ck = cookie) => call('POST', '/api/sales', { cookie: ck, body });
@@ -112,3 +117,28 @@ console.log('  summary expected_calc', close.json?.summary?.expected_cash_calc, 
 console.log('  summary sales.count', close.json?.summary?.sales?.count, 'sales.total', close.json?.summary?.sales?.total, 'profit', close.json?.summary?.profit);
 const realSales = db.db.prepare(`SELECT COUNT(*) c, SUM(total) t FROM sales WHERE cancelled_at IS NULL`).get();
 console.log('  DB non-cancelled sales', JSON.stringify(realSales));
+
+/* ===== تأكيدات: السكربت بيفشل لو أي رقم مش مطابق ===== */
+let failures = walkFailures;
+function check(label, ok, detail) {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${detail === undefined ? '' : ' — ' + detail}`);
+  if (!ok) failures += 1;
+}
+console.log('\n--- تأكيدات');
+check('كل سطور الدرج مطابقة (walk)', walkFailures === 0, `mismatches=${walkFailures}`);
+check('الإقفال نجح', close.status === 200, close.status);
+check('الفرق صفر عند الإقفال بالرقم اللي الكاشير شافه',
+  Number(close.json?.shift?.difference) === 0, `difference=${close.json?.shift?.difference}`);
+check('expected المخزّن = الرقم اللي الكاشير شافه',
+  Number(close.json?.shift?.expected_cash) === counted, `${close.json?.shift?.expected_cash} vs ${counted}`);
+check('الملخص: عدد الفواتير = القاعدة',
+  Number(close.json?.summary?.sales?.count) === Number(realSales.c),
+  `summary=${close.json?.summary?.sales?.count} db=${realSales.c}`);
+check('الملخص: إجمالي المبيعات = القاعدة',
+  Number(close.json?.summary?.sales?.total) === Number(realSales.t || 0),
+  `summary=${close.json?.summary?.sales?.total} db=${realSales.t}`);
+check('الملخص: expected_cash_calc = cash.expected',
+  Number(close.json?.summary?.expected_cash_calc) === Number(close.json?.summary?.cash?.expected),
+  `${close.json?.summary?.expected_cash_calc} vs ${close.json?.summary?.cash?.expected}`);
+console.log(`\n${failures === 0 ? 'PASS' : 'FAIL'} t9 (${failures} فشل)`);
+process.exit(failures === 0 ? 0 : 1);

@@ -1153,6 +1153,18 @@ async function loadSnapshot(env, snapshotId) {
 
     const tables = {};
 
+    /* الجداول اللي كانت فاضية وقت النسخة مالهاش شرائح، فكانت بتغيب عن
+       الاسترجاع وتفضل زي ما هي بعد الرجوع (وتمنع الحذف بمفتاح أجنبي).
+       الـmanifest بيسجّل كل جدول بعدّه، فبنفتح له مصفوفة فاضية هنا. */
+    const recorded = manifest.tables && typeof manifest.tables === 'object' ? manifest.tables : {};
+    const missingTables = new Set(Array.isArray(manifest.missing) ? manifest.missing.map(String) : []);
+
+    for (const table of Object.keys(recorded)) {
+      if (!RESTORE_TABLES.includes(table)) continue;
+      if (missingTables.has(table)) continue;
+      if (!tables[table]) tables[table] = [];
+    }
+
     for (const chunk of rows(chunkRowsResult)) {
       const table = String(chunk.table_name);
 
@@ -5566,11 +5578,15 @@ async function getCustomer(env, id, options = {}) {
         AND created_at < ?
     `).bind(customerId, fromUtc).all();
 
+    /* سطر «تخصيص مرتجع» مش دفعة: سطر المرتجع نفسه هو اللي خفّض الرصيد،
+       ولو دخل الرصيد الافتتاحي الفلوس بتتحسب مرتين (الكشف كان بيطلع
+       -60 لعميل رصيده صفر). نفس الاستثناء اللي في بناء الكشف تحت. */
     const beforePayments = await env.DB.prepare(`
       SELECT COALESCE(SUM(amount), 0) AS total
       FROM customer_payments
       WHERE customer_id = ?
         AND created_at < ?
+        AND COALESCE(note, '') NOT LIKE 'تخصيص مرتجع%'
     `).bind(customerId, fromUtc).first();
 
     const beforeRefunds = await env.DB.prepare(`
@@ -9226,6 +9242,8 @@ async function getCurrentShift(request, env) {
     new Date().toISOString()
   ).first();
 
+  /* نفس شرط الإقفال بالظبط: التحويل بيتخصم بس من فاتورة كاش اتعملت جوه
+     الوردية، لأن دي الوحيدة اللي الـpaid بتاعها داخل cashSales فوق. */
   const transferCollections = await env.DB.prepare(`
     SELECT COALESCE(SUM(cp.amount), 0) AS amount
     FROM customer_payments cp
@@ -9234,9 +9252,13 @@ async function getCurrentShift(request, env) {
       AND cp.created_at >= ?
       AND cp.created_at <= ?
       AND s.invoice_type = 'sale'
+      AND s.payment_method = 'cash'
+      AND s.created_at >= ?
+      AND s.created_at <= cp.created_at
   `).bind(
     shift.opened_at,
-    new Date().toISOString()
+    new Date().toISOString(),
+    shift.opened_at
   ).first();
 
   const cashRefunds = await env.DB.prepare(`
@@ -9422,6 +9444,9 @@ async function buildShiftSummary(env, shift) {
 
   // «الصافي النقدي» = نفس مكوّنات النقدية المتوقعة بالحرف، من غير الفكة:
   // مبيعات كاش المدفوعة + داخل الدرج − خارج الدرج − النثري − مرتجعات كاش.
+  /* تحويل على فاتورة قديمة مش جزء من كاش الوردية: الفاتورة دي مش في
+     SUM(paid) بتاع الوردية أصلاً، فخصمه كان بيطلّع فرق وهمي في الدرج.
+     بنخصم بس التحويلات اللي بتخص فاتورة كاش اتعملت جوه الوردية. */
   const transferCollectionsRow = await env.DB.prepare(`
     SELECT COALESCE(SUM(cp.amount), 0) AS amount
     FROM customer_payments cp
@@ -9430,7 +9455,10 @@ async function buildShiftSummary(env, shift) {
       AND cp.created_at >= ?
       AND cp.created_at <= ?
       AND s.invoice_type = 'sale'
-  `).bind(from, until).first();
+      AND s.payment_method = 'cash'
+      AND s.created_at >= ?
+      AND s.created_at <= cp.created_at
+  `).bind(from, until, from).first();
 
   const cashPaidRaw = money2(n(salesRow?.cash_paid));
   const transferCollections = money2(n(transferCollectionsRow?.amount));
@@ -9562,14 +9590,20 @@ async function closeShift(request, env, currentUser, shiftId) {
             AND s.created_at >= shifts.opened_at
             AND s.created_at <= ?
         ), 0)
+      /* التحويل بيتخصم بس من فاتورة كاش اتعملت جوه نفس الوردية — هي الوحيدة
+         اللي الـpaid بتاعها داخل SUM فوق. تحويل على فاتورة قديمة أو آجلة
+         مش دخل الدرج، فمايتخصمش (كان بيعمل فرق وهمي في كل وردية). */
       - COALESCE((
           SELECT SUM(cp.amount)
           FROM customer_payments cp
           JOIN sales s2 ON s2.id = cp.sale_id
           WHERE cp.method = 'transfer'
             AND s2.invoice_type = 'sale'
+            AND s2.payment_method = 'cash'
             AND cp.created_at >= shifts.opened_at
             AND cp.created_at <= ?
+            AND s2.created_at >= shifts.opened_at
+            AND s2.created_at <= cp.created_at
         ), 0)
       /* مفيش خصم للمرتجعات هنا: المرتجع الكاش أصلاً حركة cash_out في الدرج.
          خصمه هنا كان بيخصمه مرتين (الشاشة 2115.45 والإقفال 1681.90). */

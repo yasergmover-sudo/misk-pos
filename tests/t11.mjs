@@ -26,7 +26,8 @@ await call('POST','/api/sales',{cookie,body:{items:[{type:'item',product_id:pid,
 await call('POST','/api/expenses',{cookie,body:{category:'كهربا',amount:30,payment_method:'cash'}});
 
 const counts = () => Object.fromEntries(['sales','sale_items','products','customers','expenses','users','shifts','drawer_movements','settings','audit_log'].map(t => [t, db.db.prepare(`SELECT COUNT(*) c FROM ${t}`).get().c]));
-console.log('before', JSON.stringify(counts()));
+const beforeCounts = counts();
+console.log('before', JSON.stringify(beforeCounts));
 const exp = await call('GET','/api/backup/export',{cookie});
 console.log('export', exp.status, 'tables', Object.keys(exp.json.tables||{}).length, '| has users?', Array.isArray(exp.json.tables?.users), '| password_hash in users?', JSON.stringify(exp.json.tables?.users?.[0]||{}).includes('password_hash'));
 console.log('  users row keys', Object.keys(exp.json.tables?.users?.[0]||{}).join(','));
@@ -59,3 +60,28 @@ const lg3 = await call('POST','/api/login',{body:{username:'admin',password:'att
 console.log('  login with the file-supplied password ->', lg3.status);
 const lg4 = await call('POST','/api/login',{body:{username:'admin',password:'testpass1'}});
 console.log('  login with the original password ->', lg4.status);
+
+/* ===== تأكيدات: السكربت كان بيطبع الأرقام ويخرج بصفر مهما حصل ===== */
+let failures = 0;
+function check(label, ok, detail) {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${detail === undefined ? '' : ' — ' + detail}`);
+  if (!ok) failures += 1;
+}
+console.log('\n--- تأكيدات');
+check('export 200 وفيه جداول', exp.status === 200 && Object.keys(exp.json.tables || {}).length > 0, exp.status);
+check('النسخة مش فيها password_hash', !JSON.stringify(exp.json.tables?.users?.[0] || {}).includes('password_hash'));
+check('الاسترجاع نجح', res.status === 200, res.status);
+const dataCounts = c => { const copy = { ...c }; delete copy.audit_log; return JSON.stringify(copy); };
+check('كل عدادات البيانات رجعت زي ما كانت (سجل المراجعة بيكبر بالاسترجاع نفسه)',
+  dataCounts(counts()) === dataCounts(beforeCounts),
+  `${dataCounts(beforeCounts)} -> ${dataCounts(counts())}`);
+check('سجل المراجعة ما نقصش', Number(counts().audit_log) >= Number(beforeCounts.audit_log),
+  `${beforeCounts.audit_log} -> ${counts().audit_log}`);
+check('الباسورد فضل شغال بعد الاسترجاع', lg2.status === 200, lg2.status);
+check('نسخة الأمان قبل الاسترجاع موجودة', !!snap, snap ? 'yes' : 'no');
+check('اسم عمود خبيث اترفض', h1.status === 400, `${h1.status} ${JSON.stringify(h1.json).slice(0, 80)}`);
+check('جدول users لسه موجود', db.db.prepare("SELECT COUNT(*) c FROM sqlite_master WHERE type='table' AND name='users'").get().c === 1);
+check('باسورد جاي من الملف مش بيتقبل', lg3.status === 401, lg3.status);
+check('الباسورد الأصلي لسه شغال', lg4.status === 200, lg4.status);
+console.log(`\n${failures === 0 ? 'PASS' : 'FAIL'} t11 (${failures} فشل)`);
+process.exit(failures === 0 ? 0 : 1);
