@@ -1499,7 +1499,7 @@ function getAudioCtx() {
   }
 }
 
-function beep(freq, start, duration, gainValue) {
+function beep(freq, start, duration, gainValue, waveType) {
   const ctx = getAudioCtx();
 
   if (!ctx) return;
@@ -1507,7 +1507,7 @@ function beep(freq, start, duration, gainValue) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
 
-  osc.type = 'sine';
+  osc.type = waveType || 'sine';
   osc.frequency.setValueAtTime(freq, start);
   gain.gain.setValueAtTime(0.0001, start);
   gain.gain.exponentialRampToValueAtTime(gainValue, start + 0.008);
@@ -1540,7 +1540,7 @@ function playAddSound() {
 
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
-    beep(880, ctx.currentTime, 0.08, 0.05);
+    beep(880, ctx.currentTime, 0.08, 0.09);
   } catch {
     /* الصوت مش حرج */
   }
@@ -1556,8 +1556,9 @@ function playErrorSound() {
 
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
-    beep(300, ctx.currentTime, 0.07, 0.05);
-    beep(200, ctx.currentTime + 0.09, 0.07, 0.05);
+    /* [البند ٣] صوت الخطأ: مربّع (أوضح سماعًا من الجيب) وبمكسب أعلى من نغمة النجاح */
+    beep(300, ctx.currentTime, 0.09, 0.14, 'square');
+    beep(200, ctx.currentTime + 0.11, 0.09, 0.14, 'square');
   } catch {
     /* الصوت مش حرج */
   }
