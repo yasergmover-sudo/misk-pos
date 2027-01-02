@@ -1101,6 +1101,28 @@ function render(container) {
     renderResults(container);
   });
 
+  /* [البند ١٣] الباركود اللي بيتكتب في خانة البحث: Enter بكود صنف بيختار الصف ويفتح الجرد */
+  search.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+
+    const code = search.value.trim();
+
+    if (!code) return;
+
+    const product = (currentProducts || []).find(
+      item => String(item.barcode || '') === code
+    );
+
+    if (!product) return;
+
+    event.preventDefault();
+    clearScanMiss();
+    selectStockRow(product.id);
+    openProductDetails(product, 'adjust').then(() => {
+      focusAdjustQty(0);
+    });
+  });
+
   renderResults(container);
 }
 
