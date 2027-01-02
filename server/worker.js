@@ -5566,11 +5566,15 @@ async function getCustomer(env, id, options = {}) {
         AND created_at < ?
     `).bind(customerId, fromUtc).all();
 
+    /* سطر «تخصيص مرتجع» مش دفعة: سطر المرتجع نفسه هو اللي خفّض الرصيد،
+       ولو دخل الرصيد الافتتاحي الفلوس بتتحسب مرتين (الكشف كان بيطلع
+       -60 لعميل رصيده صفر). نفس الاستثناء اللي في بناء الكشف تحت. */
     const beforePayments = await env.DB.prepare(`
       SELECT COALESCE(SUM(amount), 0) AS total
       FROM customer_payments
       WHERE customer_id = ?
         AND created_at < ?
+        AND COALESCE(note, '') NOT LIKE 'تخصيص مرتجع%'
     `).bind(customerId, fromUtc).first();
 
     const beforeRefunds = await env.DB.prepare(`
