@@ -3883,3 +3883,13 @@ body:has(.sale-page) .topbar .icon-btn {
   flex: 0 0 auto;
   min-width: 0;
 }
+
+/* [البند ١٧] الأرقام معزولة LTR زي .num/.money في base.css */
+.n-pcard-price,
+.n-pcard-price-row .v,
+.cl-amt,
+.cl-qty,
+.totals .v {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
