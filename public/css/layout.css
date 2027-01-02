@@ -801,6 +801,29 @@ img.brand-logo {
   }
 }
 /* ===== [بند ٥] اللوجو الأفقي في السايدبار ===== */
+/* سطر المحل تحت اللوجو في السايدبار — الهيدر الموبايل عنده نسخته، وده
+   المكان اللي بيبان على الشاشات الكبيرة */
+.sidebar .brand {
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 11px;
+  row-gap: 2px;
+}
+
+.sidebar-tagline[data-brand-tagline] {
+  flex: 1 1 100%;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.sidebar-tagline[data-brand-tagline][hidden] {
+  display: none;
+}
+
+
 .sidebar .brand-logo {
   height: 40px;
   width: auto;

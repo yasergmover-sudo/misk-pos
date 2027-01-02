@@ -42,7 +42,7 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '73';
+const ASSET_VERSION = '75';
 
 const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 
@@ -262,6 +262,7 @@ function sidebarHtml(active) {
     <aside class="sidebar" aria-label="القائمة الرئيسية">
       <div class="brand">
         <img class="brand-logo" data-brand-logo src="/brand/misk-word-cream.png" alt="مسك للعطور" width="900" height="420">
+        <span class="sidebar-tagline" data-brand-tagline hidden></span>
       </div>
 
       <p class="nav-caption">القائمة الرئيسية</p>
