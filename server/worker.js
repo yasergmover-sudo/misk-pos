@@ -1153,6 +1153,18 @@ async function loadSnapshot(env, snapshotId) {
 
     const tables = {};
 
+    /* الجداول اللي كانت فاضية وقت النسخة مالهاش شرائح، فكانت بتغيب عن
+       الاسترجاع وتفضل زي ما هي بعد الرجوع (وتمنع الحذف بمفتاح أجنبي).
+       الـmanifest بيسجّل كل جدول بعدّه، فبنفتح له مصفوفة فاضية هنا. */
+    const recorded = manifest.tables && typeof manifest.tables === 'object' ? manifest.tables : {};
+    const missingTables = new Set(Array.isArray(manifest.missing) ? manifest.missing.map(String) : []);
+
+    for (const table of Object.keys(recorded)) {
+      if (!RESTORE_TABLES.includes(table)) continue;
+      if (missingTables.has(table)) continue;
+      if (!tables[table]) tables[table] = [];
+    }
+
     for (const chunk of rows(chunkRowsResult)) {
       const table = String(chunk.table_name);
 
