@@ -42,7 +42,7 @@ if (!root) {
 }
 
 // رقم نسخة أصول الشاشات — يترفع مع كل نشر عشان الكاش ما يرجّعش نسخة قديمة
-const ASSET_VERSION = '75';
+const ASSET_VERSION = '76';
 
 const MOBILE_ROUTES = ['dashboard', 'sale', 'stock', 'invoices'];
 

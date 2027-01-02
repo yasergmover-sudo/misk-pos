@@ -273,3 +273,14 @@ select:focus:not(:focus-visible) {
   max-width: 220px;
   text-align: center;
 }
+
+/* [البند ٥] أرضية مقاس اللمس: مفيش زر أصغر من 44×44 (2027-01-02) */
+button,
+[role="button"],
+.btn,
+select,
+input[type="submit"],
+input[type="button"] {
+  min-height: 44px !important;
+  min-width: 44px !important;
+}
